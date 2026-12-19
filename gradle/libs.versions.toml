@@ -30,6 +30,9 @@ androidxTestRunner   = "1.7.0"
 uiautomator          = "2.4.0"
 # Robolectric runs Room on the JVM, so DAO and migration tests need no device. Test-only.
 robolectric          = "4.17"
+# roborazzi: JVM Compose screenshot & layout regression tests over Robolectric RNG.
+# Resolved 2026-12-19 against Maven Central (Apache-2.0).
+roborazzi            = "1.82.0"
 # Glance (home-screen widget): 1.2.0 verified 2026-09-15 as newest stable via
 # curl https://dl.google.com/dl/android/maven2/androidx/glance/glance-appwidget/maven-metadata.xml
 # (1.3.0-alpha02 is newest overall but alpha-only; the 1.2.0 POM and AAR both return HTTP 200).
@@ -95,6 +98,8 @@ compose-ui                   = { module = "androidx.compose.ui:ui" }
 compose-ui-graphics          = { module = "androidx.compose.ui:ui-graphics" }
 compose-ui-tooling           = { module = "androidx.compose.ui:ui-tooling" }
 compose-ui-tooling-preview   = { module = "androidx.compose.ui:ui-tooling-preview" }
+compose-ui-test-junit4       = { module = "androidx.compose.ui:ui-test-junit4" }
+compose-ui-test-manifest     = { module = "androidx.compose.ui:ui-test-manifest" }
 compose-material3            = { module = "androidx.compose.material3:material3" }
 # Lists, grids and gestures for the library screens. BOM-managed, so no version to pin here.
 compose-foundation           = { module = "androidx.compose.foundation:foundation" }
@@ -139,6 +144,9 @@ glance-appwidget           = { module = "androidx.glance:glance-appwidget", vers
 # test-only: renders Glance compositions in JVM unit tests.
 glance-appwidget-testing   = { module = "androidx.glance:glance-appwidget-testing", version.ref = "glance" }
 robolectric                  = { module = "org.robolectric:robolectric", version.ref = "robolectric" }
+roborazzi                    = { module = "io.github.takahirom.roborazzi:roborazzi", version.ref = "roborazzi" }
+roborazzi-compose            = { module = "io.github.takahirom.roborazzi:roborazzi-compose", version.ref = "roborazzi" }
+roborazzi-junit-rule         = { module = "io.github.takahirom.roborazzi:roborazzi-junit-rule", version.ref = "roborazzi" }
 androidx-test-core           = { module = "androidx.test:core", version.ref = "androidxTestCore" }
 room-testing                 = { module = "androidx.room:room-testing", version.ref = "room" }
 kotlinx-coroutines-test      = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-test", version.ref = "coroutines" }
@@ -154,3 +162,4 @@ kotlin-compose      = { id = "org.jetbrains.kotlin.plugin.compose", version.ref 
 ksp                 = { id = "com.google.devtools.ksp", version.ref = "ksp" }
 hilt                = { id = "com.google.dagger.hilt.android", version.ref = "hilt" }
 detekt              = { id = "dev.detekt", version.ref = "detekt" }
+roborazzi           = { id = "io.github.takahirom.roborazzi", version.ref = "roborazzi" }

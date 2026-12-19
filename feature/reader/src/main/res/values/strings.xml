@@ -100,4 +100,6 @@
     <string name="reader_custom_brightness">Custom brightness</string>
     <string name="reader_extra_dim">Extra dim overlay</string>
     <string name="reader_show_hud">Show page HUD</string>
+    <string name="reader_hud_status">%1$d / %2$d · %3$d%% · %4$s</string>
+    <string name="reader_percent_value">%1$d%%</string>
 </resources>

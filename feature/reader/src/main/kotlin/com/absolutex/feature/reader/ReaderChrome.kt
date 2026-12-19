@@ -251,7 +251,7 @@ private fun MinimalReadingHud(page: Int, pageCount: Int, percent: Int) {
         shape = RoundedCornerShape(14.dp),
     ) {
         Text(
-            text = "$page / $pageCount · $percent% · $clock",
+            text = stringResource(R.string.reader_hud_status, page, pageCount, percent, clock),
             style = MaterialTheme.typography.labelSmall,
             color = Color.White.copy(alpha = 0.9f),
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
@@ -603,7 +603,7 @@ private fun LightQuickPanel(
             modifier = Modifier.weight(1f),
         )
         Text(
-            text = "${(extraDim * 100).roundToInt()}%",
+            text = stringResource(R.string.reader_percent_value, (extraDim * 100).roundToInt()),
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
