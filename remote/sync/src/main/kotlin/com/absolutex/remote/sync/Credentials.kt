@@ -97,7 +97,11 @@ internal fun hashService(service: String): String =
  * on the same filesystem, so readers always see either the old file or the fully-written new one.
  */
 internal fun writeFileAtomically(target: File, bytes: ByteArray) {
-    val tmp = File(target.parentFile, target.name + ".tmp")
+    val parent = target.parentFile
+    if (parent != null && !parent.exists() && !parent.mkdirs() && !parent.isDirectory) {
+        throw IOException("cannot create credential directory: ${parent.name}")
+    }
+    val tmp = File(parent, target.name + ".tmp")
     tmp.writeBytes(bytes)
     if (!tmp.renameTo(target)) throw IOException("atomic rename failed: ${target.name}")
 }

@@ -25,7 +25,7 @@ class CoreComicSourceTest {
     // Entry bytes plus at most three 64 KiB block-cache runs (header, entry, alignment):
     // the structural ceiling for one page, whatever the payload compresses to.
     private companion object {
-        const val MAX_PAGE_TRAFFIC_BYTES = 3L * 64 * 1024
+        const val MAX_PAGE_TRAFFIC_BYTES = 3L * BlockCache.DEFAULT_BLOCK_SIZE
     }
 
     private fun cdOffsetOf(bytes: ByteArray): Int =
@@ -49,8 +49,8 @@ class CoreComicSourceTest {
         // is fetched at most once — traffic never exceeds the file.
         assertTrue("open took ${transport.ranges.size} round trips", transport.ranges.size <= 3)
         assertEquals(0L, transport.ranges[0].offset)
-        assertEquals(4, transport.ranges[0].length)
-        assertTrue("indexed ${transport.bytesServed} of ${bytes.size}", transport.bytesServed <= bytes.size + 4)
+        assertEquals(5, transport.ranges[0].length)
+        assertTrue("indexed ${transport.bytesServed} of ${bytes.size}", transport.bytesServed <= bytes.size + 5)
     }
 
     @Test fun `page fetch costs the entry plus bounded block overhead`() {
@@ -120,6 +120,21 @@ class CoreComicSourceTest {
         assertTrue(result is RemoteOpenResult.Ready)
         assertEquals(0, transport.closes)
         (result as RemoteOpenResult.Ready).source.close()
+        assertEquals(1, transport.closes)
+    }
+
+
+    @Test fun `pdf magic opens as streaming ReadyPdf and owns transport`() {
+        val bytes = "%PDF-1.7\n".toByteArray() + ByteArray(4096) { 0x20 }
+        val transport = FakeRangeTransport(bytes)
+        val result = CoreComicSource.open(transport, "book.pdf")
+        assertTrue(result is RemoteOpenResult.ReadyPdf)
+        val pdf = result as RemoteOpenResult.ReadyPdf
+        assertEquals(0, transport.closes)
+        assertEquals(bytes.size.toLong(), pdf.sizeBytes)
+        assertEquals("book.pdf", pdf.displayName)
+        assertTrue(pdf.reader.readAt(0, 5).contentEquals("%PDF-".toByteArray()))
+        pdf.close()
         assertEquals(1, transport.closes)
     }
 
@@ -260,9 +275,9 @@ class CoreComicSourceTest {
         // block the open fetched, so the worker's first read must hit the transport.
         // (A small archive would serve everything from the block cache and never stall.)
         val bytes = ZipBytes.cbz(
-            "page001.jpg" to ByteArray(100_000) { it.toByte() },
+            "page001.jpg" to ByteArray(300_000) { it.toByte() },
             "page002.jpg" to ZipBytes.pageBytes(2),
-            "page003.jpg" to ByteArray(100_000) { it.toByte() },
+            "page003.jpg" to ByteArray(300_000) { it.toByte() },
             stored = true,
         )
         val entered = CountDownLatch(1)
@@ -322,9 +337,9 @@ class CoreComicSourceTest {
         // block and before the tail window, so its first read must hit the transport.
         // STORED keeps sizes exact (no compression guesswork).
         val bytes = ZipBytes.cbz(
-            "page001.jpg" to ByteArray(100_000) { it.toByte() },
+            "page001.jpg" to ByteArray(300_000) { it.toByte() },
             "page002.jpg" to ZipBytes.pageBytes(2),
-            "page003.jpg" to ByteArray(100_000) { it.toByte() },
+            "page003.jpg" to ByteArray(300_000) { it.toByte() },
             stored = true,
         )
         val entered = CountDownLatch(1)

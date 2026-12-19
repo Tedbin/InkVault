@@ -84,4 +84,20 @@
     <string name="reader_upscaler_mitchell">Mitchell</string>
     <string name="reader_upscaler_lanczos">Lanczos</string>
     <string name="reader_display_enhance_hint">Enhance is on. Controls show your saved settings. Changing colour or upscaler turns Enhance off.</string>
+    <string name="reader_dock_mode">Mode</string>
+    <string name="reader_dock_rotate_auto">Auto</string>
+    <string name="reader_dock_rotate_portrait">Portrait</string>
+    <string name="reader_dock_rotate_landscape">Landscape</string>
+    <string name="reader_dock_light">Light</string>
+    <string name="reader_dock_pages">Pages</string>
+    <string name="reader_dock_display">Display</string>
+    <string name="reader_prev_book">Previous book</string>
+    <string name="reader_next_book">Next book</string>
+    <string name="reader_section_flow">Reading direction</string>
+    <string name="reader_section_layout">Page layout</string>
+    <string name="reader_section_fit">Scale type</string>
+    <string name="reader_section_extras">Reading aids</string>
+    <string name="reader_custom_brightness">Custom brightness</string>
+    <string name="reader_extra_dim">Extra dim overlay</string>
+    <string name="reader_show_hud">Show page HUD</string>
 </resources>

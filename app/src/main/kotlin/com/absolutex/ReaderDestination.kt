@@ -16,6 +16,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import com.absolutex.feature.reader.ReaderScreen
 import com.absolutex.feature.reader.ReaderViewModel
+import com.absolutex.remote.core.REMOTE_URI_SCHEME
+import com.absolutex.remote.core.RemoteReadingQueue
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -39,6 +41,12 @@ internal fun ReaderDestination(
     val haptics = rememberHaptics()
     val back = LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
     var finished by remember(uri) { mutableStateOf<Finished?>(null) }
+    val prevRemote = remember(uri) {
+        if (uri.scheme == REMOTE_URI_SCHEME) RemoteReadingQueue.previousOf(uri.toString()) else null
+    }
+    val nextRemote = remember(uri) {
+        if (uri.scheme == REMOTE_URI_SCHEME) RemoteReadingQueue.nextOf(uri.toString()) else null
+    }
     // Cancelling the password prompt is a choice to leave, not a failed open: go back the way the
     // system Back would. Over the library that closes the book sheet; for a book launched from
     // another app the reader is the start destination, so nothing is left to pop and the activity
@@ -49,6 +57,8 @@ internal fun ReaderDestination(
             uri = uri,
             vm = readerVm,
             onSettings = onSettings,
+            onPrevBook = prevRemote?.let { target -> { open(Uri.parse(target)) } },
+            onNextBook = nextRemote?.let { target -> { open(Uri.parse(target)) } },
             onFinished = {
                 // Auto-advance goes straight on; otherwise the end card offers the next book.
                 advanceFromReader(readerScope, vm, open, readerVm.ui.value.bookId, advanceInFlight)

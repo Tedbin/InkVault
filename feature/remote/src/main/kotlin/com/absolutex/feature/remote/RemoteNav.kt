@@ -41,12 +41,14 @@ fun NavGraphBuilder.remoteDestination(
     onOpenBrowse: (String) -> Unit = {},
     onOpenBook: (String) -> Unit = {},
     onBrowseBack: () -> Unit = {},
+    onListBack: (() -> Unit)? = null,
 ) {
     composable(REMOTE_LIST_ROUTE) {
         ServerListScreen(
             onAddServer = { onOpenForm(null) },
             onEditServer = { onOpenForm(it) },
             onOpenServer = onOpenBrowse,
+            onBack = onListBack,
         )
     }
     composable(

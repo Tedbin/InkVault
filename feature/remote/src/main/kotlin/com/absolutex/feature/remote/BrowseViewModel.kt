@@ -6,6 +6,7 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.absolutex.remote.core.TransportCoverFetcher
+import com.absolutex.remote.core.RemoteReadingQueue
 import com.absolutex.remote.core.encodeRemoteUri
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
@@ -87,11 +88,32 @@ class BrowseViewModel @Inject constructor(
     }
 
     /** Row tap: folders descend, books open in the reader through [readerUriFor]. */
-    fun onEntryTap(entry: RemoteEntry, onOpenBook: (String) -> Unit) {
+    fun onEntryTap(
+        entry: RemoteEntry,
+        onOpenBook: (String) -> Unit,
+        orderedBooks: List<RemoteEntry>? = null,
+    ) {
         if (entry.isDirectory) {
             openDir(entry.path)
         } else {
+            val siblings = orderedBooks ?: (state.value as? BrowseState.Content)
+                ?.entries
+                ?.filter { !it.isDirectory }
+                .orEmpty()
+            if (siblings.isNotEmpty()) {
+                RemoteReadingQueue.set(siblings.map(::readerUriFor))
+            }
             onOpenBook(readerUriFor(entry))
+        }
+    }
+
+    /** Re-lists the current folder in-place (for pull-to-refresh). */
+    fun refreshCurrent() {
+        val current = currentPath()
+        if (current != null) {
+            load(current, persist = false)
+        } else {
+            retry()
         }
     }
 

@@ -3,33 +3,18 @@ package com.absolutex.source.pdf
 import android.graphics.Bitmap
 import android.graphics.Rect
 import android.os.ParcelFileDescriptor
+import java.io.Closeable
 import java.io.IOException
 import java.util.concurrent.locks.ReentrantReadWriteLock
 import kotlin.concurrent.read
 import kotlin.concurrent.write
 
 /**
- * A PDF opened through PDFium.
- *
- * Takes a [ParcelFileDescriptor] because SAF is the default access path and only ever hands
- * out an fd. Note this takes the descriptor itself, not an open-per-read factory the way
- * `LibArchiveSource` does. That difference is deliberate: opening a PDF parses the xref
- * table and builds the object map, so re-opening per read would put that cost on every tile.
- * pdfium_jni.c explains why holding one descriptor is safe here even for a SAF fd.
- *
- * Why not the platform `android.graphics.pdf.PdfRenderer`: it renders a whole page into a
- * whole bitmap. There is no way to ask it for one tile of a zoomed page, so a 4x zoom would
- * mean rasterising the entire page at 4x before cropping — several hundred MB for a large
- * page, on a reader whose budget is one page-turn. It also exposes no outline and no control
- * over render DPI. See the brief, section 2.
- *
- * Thread-safety: safe to call from several threads. Note that PDFium itself is serialised
- * process-wide (pdfium_jni.c explains why), so concurrent [renderTile] calls queue rather
- * than run in parallel — correct, but not yet fast. The lock here is a separate concern: it
- * only stops [close] from freeing the document underneath an in-flight render.
+ * A PDF opened through PDFium — backed either by a local [ParcelFileDescriptor] or by a
+ * streaming [PdfBlockReader] (e.g. SMB/FTP/cloud over [SeekableReader] + [BlockCache]).
  */
 class PdfDocument private constructor(
-    private val pfd: ParcelFileDescriptor,
+    private val backing: Closeable,
     private var handle: Long,
     override val pageCount: Int,
 ) : RenderedPageSource {
@@ -57,13 +42,6 @@ class PdfDocument private constructor(
         return bitmap
     }
 
-    /**
-     * [renderTile] into a caller-owned bitmap.
-     *
-     * A tiled reader re-renders the same grid on every zoom step, so allocating a fresh
-     * bitmap per tile would churn several MB per gesture. This lets the caller keep a pool.
-     * The bitmap must be mutable ARGB_8888 and exactly the size of [tile].
-     */
     fun renderTileInto(
         pageIndex: Int,
         tile: Rect,
@@ -109,7 +87,7 @@ class PdfDocument private constructor(
             closed = true
             Pdfium.nativeClose(handle)
             handle = 0L
-            pfd.close()
+            runCatching { backing.close() }
         }
     }
 
@@ -121,24 +99,42 @@ class PdfDocument private constructor(
 
     companion object {
         /**
-         * @throws PdfPasswordException if the document is encrypted and [password] is wrong
-         *   or absent.
-         * @throws PdfException for any other reason PDFium refuses the document.
+         * Opens a local PDF from a [ParcelFileDescriptor].
          */
         fun open(pfd: ParcelFileDescriptor, password: String? = null): PdfDocument {
-            // 0 is the only failure value. Testing the handle's sign would fail on every real
-            // arm64 device: bionic tags heap pointers, so a valid handle is a negative Long.
             val error = IntArray(1)
-            // UTF-8 bytes, not the String: crossing JNI as a jstring would encode a
-            // non-BMP character as modified UTF-8 and break AES-256 key derivation.
             val handle = Pdfium.nativeOpen(pfd.fd, password?.toByteArray(Charsets.UTF_8), error)
-            if (handle == 0L) throw PdfException.forCode(error[0])
+            return finishOpen(handle, error[0], pfd)
+        }
+
+        /**
+         * Opens a streaming remote PDF backed by [reader] and owned [backing] resource
+         * (e.g. `RemoteOpenResult.ReadyPdf`, closed when this [PdfDocument] closes).
+         */
+        fun open(
+            reader: PdfBlockReader,
+            sizeBytes: Long,
+            backing: Closeable,
+            password: String? = null,
+        ): PdfDocument {
+            val error = IntArray(1)
+            val handle = Pdfium.nativeOpenCallback(
+                reader = reader,
+                fileLen = sizeBytes,
+                password = password?.toByteArray(Charsets.UTF_8),
+                errorOut = error,
+            )
+            return finishOpen(handle, error[0], backing)
+        }
+
+        private fun finishOpen(handle: Long, errorCode: Int, backing: Closeable): PdfDocument {
+            if (handle == 0L) throw PdfException.forCode(errorCode)
             val count = Pdfium.nativePageCount(handle)
             if (count <= 0) {
                 Pdfium.nativeClose(handle)
                 throw PdfException(PdfException.ERR_FORMAT, "document declares no pages")
             }
-            return PdfDocument(pfd, handle, count)
+            return PdfDocument(backing, handle, count)
         }
     }
 }

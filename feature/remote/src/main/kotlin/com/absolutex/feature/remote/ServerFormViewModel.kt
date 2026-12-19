@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.absolutex.remote.ftp.FtpLocation
 import com.absolutex.remote.smb.SmbLocation
+import com.absolutex.remote.smb.SmbShareEnumerator
 import com.absolutex.remote.smb.SmbjConnector
 import com.absolutex.remote.sync.ConnectionResult
 import com.absolutex.remote.sync.FtpServer
@@ -53,6 +54,7 @@ data class ServerFormStatus(
     val testing: Boolean = false,
     val testResult: ConnectionResult? = null,
     val saveBlocked: Boolean = false,
+    val saveError: String? = null,
     val saved: Boolean = false,
 )
 
@@ -103,7 +105,7 @@ class ServerFormViewModel @Inject constructor(
     /** Single writer for every field, keeping the public surface to update/test/save. */
     fun update(form: ServerForm) {
         _form.value = form
-        _status.value = _status.value.copy(saveBlocked = false)
+        _status.value = _status.value.copy(saveBlocked = false, saveError = null)
     }
 
     /** Live test on the current values; gated on validation like the save. */
@@ -147,33 +149,40 @@ class ServerFormViewModel @Inject constructor(
             invalid += secretField(form)
         }
         if (invalid.isNotEmpty()) {
-            _status.value = _status.value.copy(invalidFields = invalid, saveBlocked = true)
+            _status.value = _status.value.copy(invalidFields = invalid, saveBlocked = true, saveError = null)
             return
         }
         viewModelScope.launch {
             val id = form.serverId ?: UUID.randomUUID().toString()
             // runCatching, not try/catch: a store failure blocks the save without crashing,
             // and the failure stays inspectable instead of swallowed.
-            val done = runCatching {
-                servers.save(buildRecord(form, id))
-                val text = secretText(form)
-                if (text.isNotEmpty()) {
-                    val secret = text.toCharArray()
-                    try {
-                        when (form.kind) {
-                            RemoteKind.SMB -> secrets.saveSmbPassword(id, secret)
-                            RemoteKind.FTP -> secrets.saveFtpPassword(id, secret)
-                            RemoteKind.KOMGA, RemoteKind.KAVITA -> {
-                                if (form.useApiKey) secrets.saveApiKey(id, secret)
-                                else secrets.savePassword(id, secret)
+            val done = withContext(Dispatchers.IO) {
+                runCatching {
+                    val text = secretText(form)
+                    if (text.isNotEmpty()) {
+                        val secret = text.toCharArray()
+                        try {
+                            when (form.kind) {
+                                RemoteKind.SMB -> secrets.saveSmbPassword(id, secret)
+                                RemoteKind.FTP -> secrets.saveFtpPassword(id, secret)
+                                RemoteKind.KOMGA, RemoteKind.KAVITA -> {
+                                    if (form.useApiKey) secrets.saveApiKey(id, secret)
+                                    else secrets.savePassword(id, secret)
+                                }
                             }
+                        } finally {
+                            secret.fill(Char.MIN_VALUE)
                         }
-                    } finally {
-                        secret.fill(Char.MIN_VALUE)
                     }
+                    servers.save(buildRecord(form, id))
                 }
             }
-            _status.value = _status.value.copy(saved = done.isSuccess, saveBlocked = done.isFailure)
+            val err = done.exceptionOrNull()?.let { it.message ?: it.javaClass.simpleName }
+            _status.value = _status.value.copy(
+                saved = done.isSuccess,
+                saveBlocked = done.isFailure,
+                saveError = err,
+            )
         }
     }
 
@@ -257,23 +266,44 @@ class ServerFormViewModel @Inject constructor(
                     )
                 }
                 RemoteKind.SMB -> withSecretCopy(secret) { copy ->
-                    val location = SmbLocation(
-                        host = form.host.trim(),
-                        share = form.share.trim(),
-                        path = form.path.trim(),
-                        port = form.port.toInt(),
-                        username = form.username.trim(),
-                        allowUnsigned = form.allowUnsigned,
-                    )
-                    smbProbe.test(copy) { SmbjConnector(location).connect(it) }
+                    val share = form.share.trim()
+                    val port = resolvedSmbPort(form)
+                    val host = form.host.trim()
+                    val username = form.username.trim()
+                    if (share.isBlank()) {
+                        smbProbe.test(copy) {
+                            SmbShareEnumerator.connectAuthOnly(
+                                host = host,
+                                port = port,
+                                username = username,
+                                password = it,
+                                allowUnsigned = form.allowUnsigned,
+                            )
+                        }
+                    } else {
+                        val location = SmbLocation(
+                            host = host,
+                            share = share,
+                            path = resolvedSmbPath(form),
+                            port = port,
+                            username = username,
+                            allowUnsigned = form.allowUnsigned,
+                        )
+                        smbProbe.test(copy) { SmbjConnector(location).connect(it) }
+                    }
                 }
             }
         }
 
     private fun buildRecord(form: ServerForm, id: String): RemoteServer = when (form.kind) {
         RemoteKind.SMB -> SmbServer(
-            id = id, host = form.host.trim(), share = form.share.trim(), path = form.path.trim(),
-            port = form.port.toInt(), username = form.username.trim(), allowUnsigned = form.allowUnsigned,
+            id = id,
+            host = form.host.trim(),
+            share = form.share.trim(),
+            path = resolvedSmbPath(form),
+            port = resolvedSmbPort(form),
+            username = form.username.trim(),
+            allowUnsigned = form.allowUnsigned,
         )
         RemoteKind.FTP -> FtpServer(
             id = id, host = form.host.trim(), port = form.port.toInt(), path = form.path.trim(),
@@ -350,12 +380,19 @@ private fun secretField(form: ServerForm): String =
 private fun smbInvalidFields(form: ServerForm): Set<String> {
     val invalid = mutableSetOf<String>()
     if (form.host.isBlank()) invalid += ServerFormViewModel.FIELD_HOST
-    if (form.share.isBlank()) invalid += ServerFormViewModel.FIELD_SHARE
-    if (form.path.isBlank() || hasParentEscape(form.path)) invalid += ServerFormViewModel.FIELD_PATH
-    if (form.port.toIntOrNull() !in MIN_PORT..MAX_PORT) invalid += ServerFormViewModel.FIELD_PORT
+    if (form.path.isNotBlank() && hasParentEscape(form.path)) invalid += ServerFormViewModel.FIELD_PATH
+    if (form.port.isNotBlank() && form.port.trim().toIntOrNull() !in MIN_PORT..MAX_PORT) {
+        invalid += ServerFormViewModel.FIELD_PORT
+    }
     if (form.username.isBlank()) invalid += ServerFormViewModel.FIELD_USERNAME
     return invalid
 }
+
+private fun resolvedSmbPort(form: ServerForm): Int =
+    form.port.trim().ifBlank { null }?.toInt() ?: SmbServer.DEFAULT_PORT
+
+private fun resolvedSmbPath(form: ServerForm): String =
+    form.path.trim().ifBlank { ROOT_PATH }
 
 private fun ftpInvalidFields(form: ServerForm): Set<String> {
     val invalid = mutableSetOf<String>()

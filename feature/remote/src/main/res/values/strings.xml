@@ -51,4 +51,19 @@
     <string name="remote_browse_up">Up one folder</string>
     <string name="remote_browse_folder">Folder: %1$s</string>
     <string name="remote_browse_no_cover">No cover for %1$s</string>
+    <string name="remote_browse_search">Filter folder</string>
+    <string name="remote_browse_search_hint">Search files or folders…</string>
+    <string name="remote_browse_sort">Sort</string>
+    <string name="remote_browse_sort_name_asc">Name (A–Z)</string>
+    <string name="remote_browse_sort_name_desc">Name (Z–A)</string>
+    <string name="remote_browse_sort_size_desc">Size (Largest)</string>
+    <string name="remote_browse_sort_size_asc">Size (Smallest)</string>
+    <string name="remote_browse_view_grid">Grid view</string>
+    <string name="remote_browse_view_list">List view</string>
+    <string name="remote_browse_root">Root</string>
+    <string name="remote_browse_folder_type">Folder</string>
+    <string name="remote_browse_no_matches">No matching files or folders.</string>
+    <string name="remote_browse_summary_both">%1$d folders · %2$d books</string>
+    <string name="remote_browse_summary_folders">%1$d folders</string>
+    <string name="remote_browse_summary_books">%1$d books</string>
 </resources>

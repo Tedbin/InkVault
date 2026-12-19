@@ -92,6 +92,69 @@ internal fun mapSmbReadFailure(
     return typed ?: TransientTransportException(message, e)
 }
 
+/**
+ * Opens one persistent [RemoteFileHandle] and captures its byte length in one trip.
+ * If querying length throws, the handle is closed immediately so no server-side handle leaks.
+ */
+@Suppress("TooGenericExceptionCaught")
+internal fun smbOpenHandle(
+    share: SmbConnection,
+    remotePath: String,
+    credentialAlias: String?,
+    markStaleCredentials: () -> Unit,
+): Pair<RemoteFileHandle, Long> {
+    var handle: RemoteFileHandle? = null
+    try {
+        handle = share.openFile(remotePath)
+        val size = handle.length
+        return handle to size
+    } catch (e: Exception) {
+        handle?.let { runCatching { it.close() } }
+        if (e is InterruptedException) {
+            Thread.currentThread().interrupt()
+            throw IOException("smb open failed", e)
+        }
+        throw e as? IOException ?: mapSmbReadFailure(
+            "smb open failed",
+            remotePath,
+            e,
+            credentialAlias,
+            markStaleCredentials,
+        )
+    }
+}
+
+/**
+ * Reads [length] bytes at [offset] from an already-open persistent [RemoteFileHandle].
+ * SMB2/3 READ requests carry an explicit offset on the wire, so concurrent pread-style calls
+ * over one open handle do not share mutable stream position.
+ */
+@Suppress("TooGenericExceptionCaught")
+internal fun smbReadFromHandle(
+    handle: RemoteFileHandle,
+    remotePath: String,
+    offset: Long,
+    length: Int,
+    credentialAlias: String?,
+    markStaleCredentials: () -> Unit,
+): ByteArray {
+    try {
+        return drainSmbHandle(handle, offset, length)
+    } catch (e: Exception) {
+        if (e is InterruptedException) {
+            Thread.currentThread().interrupt()
+            throw IOException("smb read failed", e)
+        }
+        throw e as? IOException ?: mapSmbReadFailure(
+            "smb read failed",
+            remotePath,
+            e,
+            credentialAlias,
+            markStaleCredentials,
+        )
+    }
+}
+
 // SMBJ's failure surface is unchecked by design: Share.receive rethrows a dead socket as
 // SMBRuntimeException and an invalidated session or server-closed file as SMBApiException,
 // both RuntimeException. The seam promises IOException, and the retry only sees
@@ -122,14 +185,10 @@ internal fun smbReadOnce(
     markStaleCredentials: () -> Unit,
 ): ByteArray {
     try {
-        // Fresh handle per call, so concurrent readers never share a file offset.
         share.openFile(remotePath).use { file ->
             return drainSmbHandle(file, offset, length)
         }
     } catch (e: Exception) {
-        // Genuine IOExceptions pass through unwrapped, so the suppressed chains stay
-        // clean; an interrupt keeps its exact old shape (never transient, never
-        // retried); anything else is the unchecked surface above, mapped for retry.
         if (e is InterruptedException) {
             Thread.currentThread().interrupt()
             throw IOException("smb read failed", e)

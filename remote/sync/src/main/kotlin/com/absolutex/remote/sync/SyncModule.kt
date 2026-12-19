@@ -36,7 +36,7 @@ object SyncModule {
     @Provides
     @Singleton
     fun syncSecrets(@ApplicationContext context: Context): SyncSecrets =
-        SyncSecrets(AndroidKeyStoreCredentialStore(File(context.filesDir, "sync-creds")))
+        SyncSecrets(AndroidKeyStoreCredentialStore(File(context.filesDir, "sync-creds").apply { mkdirs() }))
 
     @Provides
     @Singleton

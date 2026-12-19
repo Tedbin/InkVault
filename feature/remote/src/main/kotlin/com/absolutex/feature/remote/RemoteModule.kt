@@ -92,9 +92,14 @@ object RemoteModule {
                     // closing a transport is a session teardown round trip (SMB logoff, FTP QUIT
                     // bounded only by a 30 s socket timeout). Closing here directly would block a
                     // frame — or the whole UI, against a NAS that has gone away.
-                    (opened as? RemoteOpenResult.Ready)?.source?.let { handle ->
+                    val handle: java.io.Closeable? = when (val result = opened) {
+                        is RemoteOpenResult.Ready -> result.source
+                        is RemoteOpenResult.ReadyPdf -> result
+                        else -> null
+                    }
+                    handle?.let { toClose ->
                         withContext(NonCancellable + DecodeDispatchers.extract) {
-                            runCatching { handle.close() }
+                            runCatching { toClose.close() }
                         }
                     }
                     throw e

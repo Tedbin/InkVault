@@ -62,12 +62,13 @@ class BlockCache(
     }
 
     companion object {
-        // 64 KiB: one ranged read covers a ZIP header run; smaller multiplies round trips on LAN.
-        const val DEFAULT_BLOCK_SIZE = 64 * 1024
+        // 256 KiB: matches SMB2/3 Large MTU sweet spot on LAN — cuts round trips 4x over 64 KiB
+        // while keeping random seeks for ZIP headers and PDF xrefs compact.
+        const val DEFAULT_BLOCK_SIZE = 256 * 1024
 
         // 32 MiB: central directory + several pages resident, never a whole archive.
         const val DEFAULT_MAX_BYTES = 32L * 1024 * 1024
-        private const val INITIAL_CAPACITY = 64
+        private const val INITIAL_CAPACITY = 128
         private const val LOAD_FACTOR = 0.75f
     }
 }

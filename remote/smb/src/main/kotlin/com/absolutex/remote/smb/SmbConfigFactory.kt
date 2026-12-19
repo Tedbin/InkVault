@@ -11,7 +11,8 @@ import java.util.concurrent.TimeUnit
  *
  * Default is SMB3-only dialects with signing and encryption required: someone on the path can
  * otherwise rewrite READ responses and attacker bytes reach the ZIP parser and image decoders.
- * [SmbLocation.allowUnsigned] is the explicit per-server opt-out for guest and legacy shares.
+ * [SmbLocation.allowUnsigned] is the explicit per-server opt-out for guest and legacy shares
+ * (and trusted LAN NAS deployments that want maximum throughput without software encryption).
  */
 internal object SmbConfigFactory {
 
@@ -24,6 +25,10 @@ internal object SmbConfigFactory {
     private const val SYNC_TIMEOUT_SECONDS = 30L
     private const val SOCKET_TIMEOUT_SECONDS = 30L
 
+    // 1 MiB read/write buffers: lets SMB2/3 Large MTU satisfy multi-block prefetches in fewer
+    // wire round trips instead of slicing at 64 KiB.
+    private const val SMB_BUFFER_SIZE_BYTES = 1024 * 1024
+
     fun build(allowUnsigned: Boolean): SmbConfig {
         val builder = SmbConfig.builder()
             .withSocketFactory(TimeoutSocketFactory(CONNECT_TIMEOUT_MS))
@@ -32,6 +37,8 @@ internal object SmbConfigFactory {
             .withReadTimeout(SYNC_TIMEOUT_SECONDS, TimeUnit.SECONDS)
             .withWriteTimeout(SYNC_TIMEOUT_SECONDS, TimeUnit.SECONDS)
             .withTransactTimeout(SYNC_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+            .withBufferSize(SMB_BUFFER_SIZE_BYTES)
+            .withMultiProtocolNegotiate(true)
         if (allowUnsigned) {
             builder.withDialects(
                 SMB2Dialect.SMB_2_1,
@@ -39,6 +46,8 @@ internal object SmbConfigFactory {
                 SMB2Dialect.SMB_3_0_2,
                 SMB2Dialect.SMB_3_1_1,
             )
+                .withSigningRequired(false)
+                .withEncryptData(false)
         } else {
             builder.withDialects(
                 SMB2Dialect.SMB_3_0,

@@ -44,6 +44,7 @@ import com.absolutex.core.ui.AbsolutexTheme
 import com.absolutex.feature.library.LibraryRoute
 import com.absolutex.feature.library.OpenFileTypes
 import com.absolutex.feature.remote.REMOTE_LIST_ROUTE
+import com.absolutex.feature.remote.browseRoute
 import com.absolutex.feature.remote.remoteDestination
 import com.absolutex.feature.settings.SETTINGS_ROUTE
 import com.absolutex.feature.settings.settingsDestination
@@ -144,6 +145,14 @@ private fun NavGraphBuilder.remoteDestinations(nav: NavHostController) {
             nav.navigate(if (id == null) "remote/form" else "remote/form?serverId=$id")
         },
         onFormDone = { nav.popBackStack() },
+        onOpenBrowse = { serverId ->
+            nav.navigate(browseRoute(serverId))
+        },
+        onOpenBook = { remoteUri ->
+            nav.navigate("reader/${Uri.encode(remoteUri)}")
+        },
+        onBrowseBack = { nav.popBackStack() },
+        onListBack = { nav.popBackStack() },
     )
 }
 
@@ -236,6 +245,7 @@ private fun Root(directUri: Uri? = null, vm: ShellViewModel = hiltViewModel()) {
                 hooks = LibraryHooks(
                     onAddLocation = { folderPicker.launch(null) },
                     onOpenFile = { picker.launch(OpenFileTypes.MIME_TYPES) },
+                    onOpenRemote = { nav.navigate(REMOTE_LIST_ROUTE) },
                     onRescan = vm::rescanLocations,
                 ),
                 reader = { book ->
@@ -251,11 +261,24 @@ private fun Root(directUri: Uri? = null, vm: ShellViewModel = hiltViewModel()) {
             )
         }
         composable(READER_ROUTE) { entry ->
-            val uri = entry.arguments?.getString("uri")?.let { Uri.parse(Uri.decode(it)) }
+            val uri = entry.arguments?.getString("uri")?.let { raw ->
+                Uri.parse(if (raw.contains("://")) raw else Uri.decode(raw))
+            }
             // The activity's ReaderViewModel, not the destination's own: MainActivity.onCreate
             // starts opening a launch Uri before anything composes, and a per-destination
             // ViewModel would throw that head start away and open the book a second time.
-            if (uri != null) ReaderDestination(uri, readerVm, vm, openOverLibrary) { nav.navigate(SETTINGS_ROUTE) }
+            if (uri != null) {
+                val openFromReader: (Uri) -> Unit = { target ->
+                    if (target.scheme == "absolutex-remote") {
+                        nav.navigate("reader/${Uri.encode(target.toString())}") {
+                            popUpTo(READER_ROUTE) { inclusive = true }
+                        }
+                    } else {
+                        openOverLibrary(target)
+                    }
+                }
+                ReaderDestination(uri, readerVm, vm, openFromReader) { nav.navigate(SETTINGS_ROUTE) }
+            }
         }
         // The settings row is the only way in to the remote servers list: the transports, the
         // list and the form all shipped before anything navigated to them. The route name is the
@@ -313,6 +336,7 @@ private fun sharedAxisOut(forward: Boolean): ExitTransition =
 private class LibraryHooks(
     val onAddLocation: () -> Unit,
     val onOpenFile: () -> Unit,
+    val onOpenRemote: () -> Unit,
     val onRescan: () -> Unit,
 )
 
@@ -348,6 +372,7 @@ private fun LibraryWithOverlays(
             onOpenFile = hooks.onOpenFile,
             onRescan = hooks.onRescan,
             onOpenSettings = { onSettings(true) },
+            onOpenRemote = hooks.onOpenRemote,
             paused = bookCovers || settingsCovers,
         )
         OverlaySheet(openBook, onClose = onCloseBook, onGone = { bookCovers = false }, content = reader)

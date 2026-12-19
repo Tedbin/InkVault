@@ -1,6 +1,7 @@
 package com.absolutex.feature.remote
 
 import com.absolutex.core.scan.LibraryScanner
+import com.absolutex.source.NaturalOrder
 import com.absolutex.remote.sync.FtpServer
 import com.absolutex.remote.sync.RemoteServers
 import com.absolutex.remote.sync.SmbServer
@@ -45,7 +46,7 @@ class RemoteListingResolver @Inject constructor(
 
     override suspend fun rootPath(serverId: String): String =
         when (val server = current(serverId)) {
-            is SmbServer -> absolutePath(server.path.ifBlank { ROOT_PATH })
+            is SmbServer -> if (server.share.isBlank()) ROOT_PATH else absolutePath(server.path.ifBlank { ROOT_PATH })
             is FtpServer -> absolutePath(server.path.ifBlank { ROOT_PATH })
             is KomgaServer,
             is KavitaServer,
@@ -56,9 +57,20 @@ class RemoteListingResolver @Inject constructor(
         rejectEscape(path)
         return when (val server = current(serverId)) {
             is SmbServer -> {
-                smb.listingTransport(server).use { transport ->
-                    transport.listDir(path).map { it.toEntry(path) }
-                }.toDisplayRows()
+                if (server.share.isBlank()) {
+                    if (path == ROOT_PATH) {
+                        smb.listShares(server).map { it.toEntry(ROOT_PATH) }.toDisplayRows()
+                    } else {
+                        val (share, innerPath) = splitShareAndPath(path)
+                        smb.listingTransport(server, shareOverride = share).use { transport ->
+                            transport.listDir(innerPath).map { it.toEntry(path) }
+                        }.toDisplayRows()
+                    }
+                } else {
+                    smb.listingTransport(server).use { transport ->
+                        transport.listDir(path).map { it.toEntry(path) }
+                    }.toDisplayRows()
+                }
             }
             is FtpServer -> {
                 ftp.listingTransport(server).use { transport ->
@@ -110,7 +122,7 @@ internal fun join(parent: String, name: String): String =
 internal fun List<RemoteEntry>.toDisplayRows(): List<RemoteEntry> =
     filter { isDisplayName(it.name) }
         .filter { it.isDirectory || isBookFile(it.name) }
-        .sortedWith(compareBy({ !it.isDirectory }, { it.name.lowercase(Locale.ROOT) }))
+        .sortedWith(compareBy<RemoteEntry> { !it.isDirectory }.thenBy(NaturalOrder) { it.name })
         .distinctBy { it.path }
 
 /**

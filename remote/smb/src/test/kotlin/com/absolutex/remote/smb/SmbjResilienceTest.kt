@@ -197,7 +197,7 @@ class SmbjResilienceTest {
         val connection = object : SmbConnection {
             override fun openFile(remotePath: String): RemoteFileHandle {
                 opens++
-                return if (opens == 2) flakyBig else if (opens < 2) big else small
+                return if (opens == 1) flakyBig else small
             }
             override fun listDir(remotePath: String): List<SmbEntry> = emptyList()
             override fun close() = Unit
@@ -208,7 +208,7 @@ class SmbjResilienceTest {
         }
         assertTrue(failure.message?.contains("changed") == true)
         assertEquals(2, connects.get())
-        assertEquals(3, opens)
+        assertEquals(2, opens)
     }
 
     @Test fun `missing file never retried and typed as not found`() {
@@ -315,7 +315,7 @@ class SmbjResilienceTest {
             transport(connection, connects).readAt("books/b.cbz", 0, 8)
             throw AssertionError("expected IOException")
         } catch (expected: IOException) {
-            assertTrue(expected.message?.contains("smb stat failed") == true)
+            assertTrue(expected.message?.contains("smb open failed") == true)
         }
         assertEquals(1, connects.get())
     }

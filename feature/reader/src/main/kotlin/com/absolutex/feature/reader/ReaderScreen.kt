@@ -125,6 +125,8 @@ fun ReaderScreen(
      * and [Strip].
      */
     onFinished: (() -> Unit)? = null,
+    onPrevBook: (() -> Unit)? = null,
+    onNextBook: (() -> Unit)? = null,
     vm: ReaderViewModel = hiltViewModel(),
 ) {
     val ui by vm.ui.collectAsStateWithLifecycle()
@@ -180,12 +182,12 @@ fun ReaderScreen(
             prefs.pageLayout == PageLayout.CONTINUOUS_VERTICAL ->
                 Strip(
                     ui.pageCount, vm.readingPage, ui.bookId, ui.title, prefs, vm, onSettings, onFinished,
-                    chromeState, pageBackgrounds, backgroundPage, rendering.enhanceEnabled,
+                    onPrevBook, onNextBook, chromeState, pageBackgrounds, backgroundPage, rendering.enhanceEnabled,
                 )
             else ->
                 Pages(
                     ui.pageCount, vm.readingPage, ui.bookId, ui.title, prefs, vm, onSettings, onFinished,
-                    chromeState, pageBackgrounds, backgroundPage, rendering.enhanceEnabled,
+                    onPrevBook, onNextBook, chromeState, pageBackgrounds, backgroundPage, rendering.enhanceEnabled,
                 )
         }
         // Visible on open, also in the empty recovery case. Chrome has its own top bar; do not
@@ -243,6 +245,8 @@ private fun Pages(
     vm: ReaderViewModel,
     onSettings: (() -> Unit)?,
     onFinished: (() -> Unit)?,
+    onPrevBook: (() -> Unit)?,
+    onNextBook: (() -> Unit)?,
     chromeState: MutableState<Boolean>,
     /** One sampled background colour per page loaded so far (§4, §5.2, milestone 5). */
     pageBackgrounds: MutableMap<Int, Color>,
@@ -332,6 +336,7 @@ private fun Pages(
             bookId = bookId, strip = vm::thumbnail.takeIf { prefs.thumbnailStrip }, toc = toc,
             onExport = { vm.exportPage(Spreads.at(spreads, pagerState.currentPage).first) },
             fitFor = fitContext, prefs = prefs, enhanceEnabled = enhanceEnabled,
+            onPrevBook = onPrevBook, onNextBook = onNextBook,
         )
     }
 }
@@ -354,6 +359,8 @@ private fun Strip(
     vm: ReaderViewModel,
     onSettings: (() -> Unit)?,
     onFinished: (() -> Unit)?,
+    onPrevBook: (() -> Unit)?,
+    onNextBook: (() -> Unit)?,
     chromeState: MutableState<Boolean>,
     /** One sampled background colour per page loaded so far (§4, §5.2, milestone 5). */
     pageBackgrounds: MutableMap<Int, Color>,
@@ -415,6 +422,7 @@ private fun Strip(
             bookId = bookId, strip = vm::thumbnail.takeIf { prefs.thumbnailStrip }, toc = toc,
             onExport = { vm.exportPage(listState.firstVisibleItemIndex) },
             fitFor = null, prefs = prefs, enhanceEnabled = enhanceEnabled,
+            onPrevBook = onPrevBook, onNextBook = onNextBook,
         )
     }
 }

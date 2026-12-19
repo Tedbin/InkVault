@@ -54,7 +54,7 @@ class SmbStreamingSourceTest {
             "cover.jpg" to ZipFixtures.pageBytes(9, 2048),
             "page02.jpg" to ZipFixtures.pageBytes(2, 8192),
             "page03.jpg" to ZipFixtures.pageBytes(3, 8192),
-            ZipFixtures.paddingEntry(padBytes = 2 * 1024 * 1024),
+            ZipFixtures.paddingEntry(padBytes = 4 * 1024 * 1024),
             storedNames = setOf("preview.dat"),
         )
         val transport = FakeSmbTransport(mapOf("book.cbz" to archive))

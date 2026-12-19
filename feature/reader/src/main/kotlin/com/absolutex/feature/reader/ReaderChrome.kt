@@ -1,68 +1,101 @@
 package com.absolutex.feature.reader
 
-import com.absolutex.model.ReadingFlow
-import androidx.compose.material3.ExperimentalMaterial3Api
-import com.absolutex.core.ui.rememberHaptics
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.gestures.rememberDraggableState
-import androidx.compose.foundation.gestures.draggable
-import androidx.compose.foundation.gestures.Orientation
-import androidx.compose.foundation.background
-import androidx.compose.animation.core.Animatable
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.getValue
-import com.absolutex.core.ui.Motion
-import androidx.compose.foundation.shape.ZeroCornerSize
-import androidx.compose.animation.slideOutVertically
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.AnimatedVisibility
-import com.absolutex.core.data.settings.ReaderPrefs
+import android.app.Activity
 import android.graphics.Bitmap
 import android.net.Uri
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import android.view.WindowManager
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.List
+import androidx.compose.material.icons.outlined.AutoStories
+import androidx.compose.material.icons.outlined.Brightness6
+import androidx.compose.material.icons.outlined.ScreenRotation
+import androidx.compose.material.icons.outlined.StayCurrentLandscape
+import androidx.compose.material.icons.outlined.StayCurrentPortrait
+import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material.icons.outlined.ViewCarousel
+import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material.icons.rounded.SkipPrevious
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
-import com.absolutex.model.TocEntry
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.flow.map
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import com.absolutex.core.data.settings.ReaderPrefs
+import com.absolutex.core.data.settings.RotationLock
+import com.absolutex.core.ui.Motion
+import com.absolutex.core.ui.rememberHaptics
 import com.absolutex.model.FitContext
-import com.absolutex.core.data.settings.fitFor
-import androidx.compose.ui.platform.LocalConfiguration
-import kotlinx.coroutines.launch
+import com.absolutex.model.ReadingFlow
+import com.absolutex.model.TocEntry
+import kotlinx.coroutines.delay
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import kotlin.math.roundToInt
 
+private enum class ReaderPanel { NONE, MODE, LIGHT, PAGES, DISPLAY }
+
 /**
- * Page indicator and seek bar, shown only with the chrome. Seeking is the only way to cross a
- * 45-page book in one move; tapping and swiping are both one page at a time.
+ * Mihon / Kotatsu-inspired reader chrome:
+ * - Always-on minimal page & clock HUD pill when chrome is hidden (toggleable)
+ * - In-reader custom brightness + extra-dim OLED night overlay
+ * - Floating translucent top bar + detached RTL-aware seek pill with prev/next book controls
+ * - Compact 5-button quick dock (Mode / Rotate / Light / Pages / Display)
  */
 @Composable
 internal fun ReaderChrome(
@@ -77,170 +110,560 @@ internal fun ReaderChrome(
     strip: (suspend (index: Int, width: Int) -> Bitmap?)?,
     toc: List<TocEntry>,
     onExport: suspend () -> Uri?,
-    /** Null in a layout whose fit is fixed, such as the continuous strip. */
     fitFor: FitContext?,
     prefs: ReaderPrefs,
     enhanceEnabled: Boolean = false,
+    onPrevBook: (() -> Unit)? = null,
+    onNextBook: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     if (pageCount <= 0) return
+
+    var hudVisible by rememberSaveable { mutableStateOf(true) }
+    var customBrightnessEnabled by rememberSaveable { mutableStateOf(false) }
+    var customBrightness by rememberSaveable { mutableFloatStateOf(0.5f) }
+    var extraDim by rememberSaveable { mutableFloatStateOf(0f) }
+    var activePanel by rememberSaveable { mutableStateOf(ReaderPanel.NONE) }
+    var dragging by remember { mutableStateOf<Float?>(null) }
+
+    LaunchedEffect(visible) {
+        if (!visible) activePanel = ReaderPanel.NONE
+    }
+
+    ApplyWindowBrightness(enabled = customBrightnessEnabled, brightness = customBrightness)
+
+    val shown = (dragging?.roundToInt() ?: page) + 1
+    val percent = ((shown * 100f) / pageCount.coerceAtLeast(1)).roundToInt().coerceIn(0, 100)
+    val subtitle = "$shown / $pageCount · $percent%"
+
     Box(modifier.fillMaxSize()) {
-        // Bars slide in from their own edges and fade: quick, and never a pop.
+        // Extra-dim scrim for OLED night reading below minimum hardware brightness.
+        if (extraDim > 0.01f) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = extraDim.coerceIn(0f, 0.7f))),
+            )
+        }
+
+        // Minimal always-on reading HUD pill when chrome is hidden.
         AnimatedVisibility(
-            visible,
+            visible = !visible && hudVisible,
+            enter = fadeIn(Motion.enter()),
+            exit = fadeOut(Motion.exit()),
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .navigationBarsPadding()
+                .padding(bottom = 10.dp),
+        ) {
+            MinimalReadingHud(page = shown, pageCount = pageCount, percent = percent)
+        }
+
+        // Top bar
+        AnimatedVisibility(
+            visible = visible,
             enter = slideInVertically(Motion.enter()) { -it } + fadeIn(Motion.enter()),
             exit = slideOutVertically(Motion.exit()) { -it } + fadeOut(Motion.exit()),
             modifier = Modifier.align(Alignment.TopCenter),
         ) {
             ReaderTopBar(
-                title, onSettings, bookId = bookId,
+                title = title,
+                subtitle = subtitle,
+                onSettings = onSettings,
+                bookId = bookId,
                 showEnhance = readerShowsEnhance(isTextEpub = false),
                 enhanceEnabled = enhanceEnabled,
             )
         }
-    AnimatedVisibility(
-        visible,
-        enter = slideInVertically(Motion.enter()) { it } + fadeIn(Motion.enter()),
-        exit = slideOutVertically(Motion.exit()) { it } + fadeOut(Motion.exit()),
-        modifier = Modifier.align(Alignment.BottomCenter),
-    ) {
-        BottomChrome(page, pageCount, onSeek, onDismiss, bookId, strip, toc, onExport, fitFor, prefs)
-    }
-    TapGuide(rightToLeft = prefs.readingFlow == ReadingFlow.RTL)
+
+        // Bottom floating seek pill + expandable quick sheet + 5-button dock
+        AnimatedVisibility(
+            visible = visible,
+            enter = slideInVertically(Motion.enter()) { it } + fadeIn(Motion.enter()),
+            exit = slideOutVertically(Motion.exit()) { it } + fadeOut(Motion.exit()),
+            modifier = Modifier.align(Alignment.BottomCenter),
+        ) {
+            BottomReaderChrome(
+                page = page,
+                pageCount = pageCount,
+                shown = shown,
+                dragging = dragging,
+                onDrag = { dragging = it },
+                onSeek = onSeek,
+                bookId = bookId,
+                strip = strip,
+                toc = toc,
+                onExport = onExport,
+                fitFor = fitFor,
+                prefs = prefs,
+                activePanel = activePanel,
+                onSelectPanel = { panel ->
+                    activePanel = if (activePanel == panel) ReaderPanel.NONE else panel
+                },
+                customBrightnessEnabled = customBrightnessEnabled,
+                onCustomBrightnessEnabledChange = { customBrightnessEnabled = it },
+                customBrightness = customBrightness,
+                onCustomBrightnessChange = { customBrightness = it },
+                extraDim = extraDim,
+                onExtraDimChange = { extraDim = it },
+                hudVisible = hudVisible,
+                onHudVisibleChange = { hudVisible = it },
+                onPrevBook = onPrevBook,
+                onNextBook = onNextBook,
+            )
+        }
+
+        TapGuide(rightToLeft = prefs.readingFlow == ReadingFlow.RTL)
     }
 }
 
-/** The bottom sheet of the chrome: actions, strip, bookmarks, seek bar and, on demand, options. */
 @Composable
-private fun BottomChrome(
+private fun ApplyWindowBrightness(enabled: Boolean, brightness: Float) {
+    val activity = LocalContext.current as? Activity ?: return
+    DisposableEffect(activity, enabled, brightness) {
+        val window = activity.window
+        val attrs = window.attributes
+        attrs.screenBrightness = if (enabled) {
+            brightness.coerceIn(0.01f, 1f)
+        } else {
+            WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+        }
+        window.attributes = attrs
+        onDispose {
+            val reset = window.attributes
+            reset.screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+            window.attributes = reset
+        }
+    }
+}
+
+@Composable
+private fun MinimalReadingHud(page: Int, pageCount: Int, percent: Int) {
+    var clock by remember { mutableStateOf(formatCurrentTime()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            clock = formatCurrentTime()
+            delay(30_000L)
+        }
+    }
+    Surface(
+        color = Color.Black.copy(alpha = 0.56f),
+        shape = RoundedCornerShape(14.dp),
+    ) {
+        Text(
+            text = "$page / $pageCount · $percent% · $clock",
+            style = MaterialTheme.typography.labelSmall,
+            color = Color.White.copy(alpha = 0.9f),
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+        )
+    }
+}
+
+private fun formatCurrentTime(): String =
+    SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
+
+@Composable
+private fun BottomReaderChrome(
     page: Int,
     pageCount: Int,
+    shown: Int,
+    dragging: Float?,
+    onDrag: (Float?) -> Unit,
     onSeek: (Int) -> Unit,
-    onDismiss: () -> Unit,
     bookId: String,
     strip: (suspend (index: Int, width: Int) -> Bitmap?)?,
     toc: List<TocEntry>,
     onExport: suspend () -> Uri?,
     fitFor: FitContext?,
     prefs: ReaderPrefs,
+    activePanel: ReaderPanel,
+    onSelectPanel: (ReaderPanel) -> Unit,
+    customBrightnessEnabled: Boolean,
+    onCustomBrightnessEnabledChange: (Boolean) -> Unit,
+    customBrightness: Float,
+    onCustomBrightnessChange: (Float) -> Unit,
+    extraDim: Float,
+    onExtraDimChange: (Float) -> Unit,
+    hudVisible: Boolean,
+    onHudVisibleChange: (Boolean) -> Unit,
+    onPrevBook: (() -> Unit)?,
+    onNextBook: (() -> Unit)?,
+    optionsVm: ReaderOptionsViewModel = hiltViewModel(),
 ) {
-    // While dragging, the thumb and label follow the finger locally; the pager moves once, on
-    // release. Seeking through the pager on every drag tick launched an animated scroll per tick,
-    // each cancelling the last, and the page stuttered behind the thumb.
-    var dragging by remember { mutableStateOf<Float?>(null) }
-    // Saveable, like chromeState above: a config change this activity does not declare (font
-    // scale, locale, keyboard) must not close a TOC or options panel the reader has open.
-    var contents by rememberSaveable { mutableStateOf(false) }
-    // Landscape has ~1200 px of height and the chrome had grown past it, so the options moved
-    // behind a toggle: what is always shown is what a reader looks at every page.
-    var options by rememberSaveable { mutableStateOf(false) }
-    var display by rememberSaveable { mutableStateOf(false) }
-    val shown = (dragging?.roundToInt() ?: page) + 1
+    val haptics = rememberHaptics()
     val indicator = stringResource(R.string.reader_page_indicator_desc, shown, pageCount)
     val seekLabel = stringResource(R.string.reader_seek_desc)
-    // Capped and scrollable: with the options open, landscape has ~1200 px of height and the
-    // chrome would otherwise grow over its own top bar and the page entirely.
-    val maxChrome = (LocalConfiguration.current.screenHeightDp * readerChromeHeightFraction(display)).dp
-    val chromeScroll = rememberScrollState()
-    // Opening the options scrolls to them: they sit below the seek bar, which in landscape is past
-    // the cap, and a control that appears to do nothing is worse than no control.
-    LaunchedEffect(options, display) {
-        if (display) chromeScroll.scrollTo(0) else if (options) {
-            withFrameNanos { }.also { chromeScroll.animateScrollTo(chromeScroll.maxValue) }
-        }
-    }
-    val pull = remember { Animatable(0f) } // the sheet's drag offset; see [DragHandle]
-    Surface(
-        // Opaque, with the content colour stated: a colour with its alpha changed is no scheme
-        // colour, so contentColorFor fell back to black and plain icons (settings, bookmark)
-        // drew black on the dark bar. And a see-through bar let page text bleed into the controls.
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        contentColor = MaterialTheme.colorScheme.onSurface,
-        shape = MaterialTheme.shapes.extraLarge.copy(bottomStart = ZeroCornerSize, bottomEnd = ZeroCornerSize),
+    val maxPanelHeight = (LocalConfiguration.current.screenHeightDp * 0.52f).dp
+    val isRtl = prefs.readingFlow == ReadingFlow.RTL
+
+    Column(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(max = maxChrome)
-            .graphicsLayer { translationY = pull.value },
+            .navigationBarsPadding(),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Column(
-            Modifier.verticalScroll(chromeScroll).navigationBarsPadding()
-                .padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
-        ) {
-            DragHandle(pull, onDismiss)
-            if (contents) TocPanel(toc, onJump = { onSeek(it); contents = false })
-            ChromeActions(
-                indicator = stringResource(R.string.reader_page_indicator, shown, pageCount),
-                indicatorDescription = indicator,
-                hasContents = toc.isNotEmpty(),
-                onContents = { contents = !contents },
-                onOptions = { if (display) display = false else options = !options },
-                page = page,
-                onExport = onExport,
-            )
-            if (display) ReaderDisplayPanel(onBack = { display = false }) else {
-                strip?.let { ThumbnailStrip(pageCount, page, bookId, onSeek, it) }
-                BookmarkBar(bookId, page, pageCount, onJump = onSeek)
-                PageSlider(page, pageCount, dragging, { dragging = it }, onSeek, seekLabel, indicator)
-                // Last, not first: the seek bar and the strip are what a reader reaches for on every
-                // page, so they keep the top of the capped box and the options open below them.
-                if (options) {
-                    fitFor?.let { FitRow(prefs, it) }
-                    BookOptionsRow(bookId, prefs)
-                    ReaderDisplayEntry(onClick = { display = true })
+        // Expandable quick-settings card directly above the seek pill
+        if (activePanel != ReaderPanel.NONE) {
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.96f),
+                contentColor = MaterialTheme.colorScheme.onSurface,
+                shape = RoundedCornerShape(24.dp),
+                tonalElevation = 4.dp,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp)
+                    .heightIn(max = maxPanelHeight),
+            ) {
+                Column(
+                    modifier = Modifier
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    when (activePanel) {
+                        ReaderPanel.MODE -> ModeQuickPanel(bookId = bookId, prefs = prefs, fitFor = fitFor)
+                        ReaderPanel.LIGHT -> LightQuickPanel(
+                            customBrightnessEnabled = customBrightnessEnabled,
+                            onCustomBrightnessEnabledChange = onCustomBrightnessEnabledChange,
+                            customBrightness = customBrightness,
+                            onCustomBrightnessChange = onCustomBrightnessChange,
+                            extraDim = extraDim,
+                            onExtraDimChange = onExtraDimChange,
+                            hudVisible = hudVisible,
+                            onHudVisibleChange = onHudVisibleChange,
+                        )
+                        ReaderPanel.PAGES -> PagesQuickPanel(
+                            page = page,
+                            pageCount = pageCount,
+                            bookId = bookId,
+                            strip = strip,
+                            toc = toc,
+                            onSeek = onSeek,
+                            onExport = onExport,
+                        )
+                        ReaderPanel.DISPLAY -> ReaderDisplayPanel(onBack = { onSelectPanel(ReaderPanel.DISPLAY) })
+                        ReaderPanel.NONE -> Unit
+                    }
                 }
+            }
+        }
+
+        // Detached Mihon-style floating seek pill
+        FloatingSeekPill(
+            page = page,
+            pageCount = pageCount,
+            shown = shown,
+            dragging = dragging,
+            onDrag = onDrag,
+            onSeek = onSeek,
+            seekLabel = seekLabel,
+            indicator = indicator,
+            isRtl = isRtl,
+            onPrevBook = onPrevBook,
+            onNextBook = onNextBook,
+        )
+
+        // Compact 5-button bottom dock
+        Surface(
+            color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.94f),
+            contentColor = MaterialTheme.colorScheme.onSurface,
+            shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
+            tonalElevation = 3.dp,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                DockActionButton(
+                    icon = Icons.Outlined.AutoStories,
+                    label = stringResource(R.string.reader_dock_mode),
+                    selected = activePanel == ReaderPanel.MODE,
+                    onClick = { onSelectPanel(ReaderPanel.MODE) },
+                    modifier = Modifier.weight(1f),
+                )
+                val (rotIcon, rotLabel) = when (prefs.rotationLock) {
+                    RotationLock.SYSTEM -> Icons.Outlined.ScreenRotation to stringResource(R.string.reader_dock_rotate_auto)
+                    RotationLock.PORTRAIT -> Icons.Outlined.StayCurrentPortrait to stringResource(R.string.reader_dock_rotate_portrait)
+                    RotationLock.LANDSCAPE -> Icons.Outlined.StayCurrentLandscape to stringResource(R.string.reader_dock_rotate_landscape)
+                }
+                DockActionButton(
+                    icon = rotIcon,
+                    label = rotLabel,
+                    selected = prefs.rotationLock != RotationLock.SYSTEM,
+                    onClick = {
+                        haptics.tick()
+                        val next = when (prefs.rotationLock) {
+                            RotationLock.SYSTEM -> RotationLock.PORTRAIT
+                            RotationLock.PORTRAIT -> RotationLock.LANDSCAPE
+                            RotationLock.LANDSCAPE -> RotationLock.SYSTEM
+                        }
+                        optionsVm.setRotation(next)
+                    },
+                    modifier = Modifier.weight(1f),
+                )
+                DockActionButton(
+                    icon = Icons.Outlined.Brightness6,
+                    label = stringResource(R.string.reader_dock_light),
+                    selected = activePanel == ReaderPanel.LIGHT || customBrightnessEnabled || extraDim > 0.01f,
+                    onClick = { onSelectPanel(ReaderPanel.LIGHT) },
+                    modifier = Modifier.weight(1f),
+                )
+                DockActionButton(
+                    icon = Icons.Outlined.ViewCarousel,
+                    label = stringResource(R.string.reader_dock_pages),
+                    selected = activePanel == ReaderPanel.PAGES,
+                    onClick = { onSelectPanel(ReaderPanel.PAGES) },
+                    modifier = Modifier.weight(1f),
+                )
+                DockActionButton(
+                    icon = Icons.Outlined.Tune,
+                    label = stringResource(R.string.reader_dock_display),
+                    selected = activePanel == ReaderPanel.DISPLAY,
+                    onClick = { onSelectPanel(ReaderPanel.DISPLAY) },
+                    modifier = Modifier.weight(1f),
+                )
             }
         }
     }
 }
 
-/**
- * The sheet's grab handle: a short pill with a tall, full-width touch area. Dragging it moves the
- * sheet with the finger ([pull] is the sheet's offset); past a threshold or on a downward fling it
- * closes, and let go early it springs back. Only the handle drags, so the strip, the seek bar and
- * the options keep their own gestures.
- */
 @Composable
-private fun DragHandle(pull: Animatable<Float, *>, onDismiss: () -> Unit) {
-    val scope = rememberCoroutineScope()
-    val closeAt = with(LocalDensity.current) { DISMISS_DISTANCE.toPx() }
-    Box(
-        Modifier
+private fun FloatingSeekPill(
+    page: Int,
+    pageCount: Int,
+    shown: Int,
+    dragging: Float?,
+    onDrag: (Float?) -> Unit,
+    onSeek: (Int) -> Unit,
+    seekLabel: String,
+    indicator: String,
+    isRtl: Boolean,
+    onPrevBook: (() -> Unit)?,
+    onNextBook: (() -> Unit)?,
+) {
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.94f),
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        shape = RoundedCornerShape(28.dp),
+        tonalElevation = 4.dp,
+        modifier = Modifier
             .fillMaxWidth()
-            .height(HANDLE_TOUCH_HEIGHT)
-            .draggable(
-                state = rememberDraggableState { delta ->
-                    scope.launch { pull.snapTo((pull.value + delta).coerceAtLeast(0f)) }
-                },
-                orientation = Orientation.Vertical,
-                onDragStopped = { velocity ->
-                    val close = pull.value > closeAt || velocity > DISMISS_VELOCITY
-                    if (close) onDismiss() else pull.animateTo(0f, Motion.press())
-                },
-            ),
-        contentAlignment = Alignment.Center,
+            .padding(horizontal = 12.dp),
     ) {
-        Box(
-            Modifier
-                .size(width = 32.dp, height = 4.dp)
-                .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = HANDLE_ALPHA), CircleShape),
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 6.dp, vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            IconButton(
+                onClick = { onPrevBook?.invoke() },
+                enabled = onPrevBook != null,
+                modifier = Modifier.size(40.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.SkipPrevious,
+                    contentDescription = stringResource(R.string.reader_prev_book),
+                )
+            }
+            Text(
+                text = if (isRtl) "$pageCount" else "$shown",
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.Medium,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.widthIn(min = 30.dp),
+            )
+            Box(Modifier.weight(1f).padding(horizontal = 4.dp)) {
+                val dir = if (isRtl) LayoutDirection.Rtl else LayoutDirection.Ltr
+                CompositionLocalProvider(LocalLayoutDirection provides dir) {
+                    PageSlider(page, pageCount, dragging, onDrag, onSeek, seekLabel, indicator)
+                }
+            }
+            Text(
+                text = if (isRtl) "$shown" else "$pageCount",
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.Medium,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.widthIn(min = 30.dp),
+            )
+            IconButton(
+                onClick = { onNextBook?.invoke() },
+                enabled = onNextBook != null,
+                modifier = Modifier.size(40.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.SkipNext,
+                    contentDescription = stringResource(R.string.reader_next_book),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun DockActionButton(
+    icon: ImageVector,
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val contentColor = if (selected) {
+        MaterialTheme.colorScheme.primary
+    } else {
+        MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = modifier
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick)
+            .padding(vertical = 6.dp, horizontal = 4.dp),
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = label,
+            tint = contentColor,
+            modifier = Modifier.size(22.dp),
+        )
+        Spacer(Modifier.height(2.dp))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = contentColor,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }
 
-private val DISMISS_DISTANCE = 72.dp
-private val HANDLE_TOUCH_HEIGHT = 28.dp
-private const val DISMISS_VELOCITY = 1200f
-private const val HANDLE_ALPHA = 0.5f
+@Composable
+private fun ModeQuickPanel(
+    bookId: String,
+    prefs: ReaderPrefs,
+    fitFor: FitContext?,
+) {
+    fitFor?.let {
+        Text(
+            text = stringResource(R.string.reader_section_fit),
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        FitRow(prefs, it)
+    }
+    Text(
+        text = stringResource(R.string.reader_section_flow),
+        style = MaterialTheme.typography.labelMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    BookOptionsRow(bookId, prefs)
+}
 
-/**
- * The seek bar. Works in page numbers, not fractions: a 45-page book has 45 stops and the value it
- * reports is the page the reader lands on. [dragging] is the finger's position while held, so the
- * label follows it and the pager moves once, on release.
- *
- * A tick for every page crossed while dragging, a firmer click on landing: the seek bar is felt as
- * well as seen, like the detents of a physical dial. No stop-indicator dot at the track's end: it
- * marks nothing here and read as a stray mark under the bookmark button.
- */
+@Composable
+private fun LightQuickPanel(
+    customBrightnessEnabled: Boolean,
+    onCustomBrightnessEnabledChange: (Boolean) -> Unit,
+    customBrightness: Float,
+    onCustomBrightnessChange: (Float) -> Unit,
+    extraDim: Float,
+    onExtraDimChange: (Float) -> Unit,
+    hudVisible: Boolean,
+    onHudVisibleChange: (Boolean) -> Unit,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = stringResource(R.string.reader_custom_brightness),
+            style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.weight(1f),
+        )
+        Switch(checked = customBrightnessEnabled, onCheckedChange = onCustomBrightnessEnabledChange)
+    }
+    if (customBrightnessEnabled) {
+        Slider(
+            value = customBrightness,
+            onValueChange = onCustomBrightnessChange,
+            valueRange = 0.01f..1f,
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = stringResource(R.string.reader_extra_dim),
+            style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.weight(1f),
+        )
+        Text(
+            text = "${(extraDim * 100).roundToInt()}%",
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+    Slider(
+        value = extraDim,
+        onValueChange = onExtraDimChange,
+        valueRange = 0f..0.7f,
+        modifier = Modifier.fillMaxWidth(),
+    )
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = stringResource(R.string.reader_show_hud),
+            style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.weight(1f),
+        )
+        Switch(checked = hudVisible, onCheckedChange = onHudVisibleChange)
+    }
+}
+
+@Composable
+private fun PagesQuickPanel(
+    page: Int,
+    pageCount: Int,
+    bookId: String,
+    strip: (suspend (index: Int, width: Int) -> Bitmap?)?,
+    toc: List<TocEntry>,
+    onSeek: (Int) -> Unit,
+    onExport: suspend () -> Uri?,
+) {
+    var showToc by rememberSaveable { mutableStateOf(false) }
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(
+            text = stringResource(R.string.reader_page_indicator, page + 1, pageCount),
+            style = MaterialTheme.typography.titleMedium,
+            modifier = Modifier.weight(1f),
+        )
+        if (toc.isNotEmpty()) {
+            ChromeButton(
+                icon = Icons.AutoMirrored.Outlined.List,
+                label = stringResource(R.string.reader_contents),
+                onClick = { showToc = !showToc },
+            )
+        }
+        ExportButton(page, onExport)
+    }
+    if (showToc && toc.isNotEmpty()) {
+        TocPanel(toc, onJump = { onSeek(it); showToc = false })
+    }
+    strip?.let { ThumbnailStrip(pageCount, page, bookId, onSeek, it) }
+    BookmarkBar(bookId, page, pageCount, onJump = onSeek)
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun PageSlider(
@@ -268,10 +691,11 @@ private fun PageSlider(
         },
         valueRange = 0f..(pageCount - 1).toFloat().coerceAtLeast(0f),
         track = { SliderDefaults.Track(it, drawStopIndicator = null) },
-        // The slider's own value is 0-based; TalkBack should hear the page number shown.
-        modifier = Modifier.fillMaxWidth().semantics {
-            contentDescription = seekLabel
-            stateDescription = indicator
-        },
+        modifier = Modifier
+            .fillMaxWidth()
+            .semantics {
+                contentDescription = seekLabel
+                stateDescription = indicator
+            },
     )
 }

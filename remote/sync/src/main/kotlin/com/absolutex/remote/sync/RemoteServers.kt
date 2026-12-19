@@ -49,8 +49,8 @@ sealed interface RemoteServer {
 data class SmbServer(
     override val id: String,
     val host: String,
-    val share: String,
-    val path: String,
+    val share: String = "",
+    val path: String = "/",
     val port: Int = DEFAULT_PORT,
     val username: String,
     val allowUnsigned: Boolean = false,
@@ -108,23 +108,18 @@ data class KavitaServer(
     override val kind: RemoteKind = RemoteKind.KAVITA
 }
 
-private const val SMB_FIELD_COUNT = 4
-
 private fun parseSmb(obj: JSONObject, id: String): SmbServer? {
-    val fields = listOfNotNull(
-        optString(obj, "host"),
-        optString(obj, "share"),
-        optString(obj, "path"),
-        optString(obj, "username"),
-    )
-    if (fields.size != SMB_FIELD_COUNT) return null
+    val host = optString(obj, "host") ?: return null
+    val username = optString(obj, "username") ?: return null
+    val share = optString(obj, "share").orEmpty()
+    val path = optString(obj, "path")?.ifBlank { "/" } ?: "/"
     return SmbServer(
         id = id,
-        host = fields[0],
-        share = fields[1],
-        path = fields[2],
+        host = host,
+        share = share,
+        path = path,
         port = obj.optInt("port", SmbServer.DEFAULT_PORT),
-        username = fields[3],
+        username = username,
         allowUnsigned = obj.optBoolean("allowUnsigned"),
     )
 }
@@ -263,7 +258,7 @@ class RemoteServers(private val store: DataStore<Preferences>) {
         is SmbServer -> server.copy(
             host = server.host.trim(),
             share = server.share.trim(),
-            path = normalisePath(server.path),
+            path = normalisePath(server.path).ifBlank { "/" },
             username = server.username.trim(),
         )
         is FtpServer -> server.copy(

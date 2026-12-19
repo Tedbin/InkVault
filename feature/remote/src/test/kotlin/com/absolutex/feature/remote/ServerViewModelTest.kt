@@ -231,9 +231,38 @@ class ServerViewModelTest {
         viewModel.save()
         val status = viewModel.status.first { it.saveBlocked }
         assertTrue(status.invalidFields.contains(ServerFormViewModel.FIELD_HOST))
-        assertTrue(status.invalidFields.contains(ServerFormViewModel.FIELD_SHARE))
+        assertTrue(status.invalidFields.contains(ServerFormViewModel.FIELD_USERNAME))
         assertTrue(status.invalidFields.contains(ServerFormViewModel.FIELD_PASSWORD))
         assertTrue(servers.current().isEmpty())
+    }
+
+    @Test fun `minimal smb form without share path or port saves with defaults`() = runTest {
+        val servers = stores()
+        val store = secrets()
+        val viewModel = ServerFormViewModel(
+            SavedStateHandle(emptyMap()),
+            servers,
+            store,
+            KomgaConnectionProbe(FakeHttp()),
+            KavitaConnectionProbe(FakeHttp()),
+            FtpConnectionProbe(),
+            SmbConnectionTester(),
+        )
+        viewModel.update(
+            ServerForm(
+                kind = RemoteKind.SMB,
+                host = "192.168.1.50",
+                username = "reader",
+                password = "pw",
+            ),
+        )
+        viewModel.save()
+        viewModel.status.first { it.saved }
+        val saved = servers.current().single() as SmbServer
+        assertEquals("192.168.1.50", saved.host)
+        assertEquals("", saved.share)
+        assertEquals("/", saved.path)
+        assertEquals(SmbServer.DEFAULT_PORT, saved.port)
     }
 
     @Test fun `valid smb form saves the record and the secret`() = runTest {

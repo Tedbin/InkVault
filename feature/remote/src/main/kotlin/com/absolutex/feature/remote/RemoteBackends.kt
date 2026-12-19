@@ -6,7 +6,9 @@ import com.absolutex.remote.ftp.CommonsNetFtpTransport
 import com.absolutex.remote.ftp.FtpLocation
 import com.absolutex.remote.ftp.bind
 import com.absolutex.remote.smb.SmbCredentialStore
+import com.absolutex.remote.smb.SmbEntry
 import com.absolutex.remote.smb.SmbLocation
+import com.absolutex.remote.smb.SmbShareEnumerator
 import com.absolutex.remote.smb.SmbjTransport
 import com.absolutex.remote.smb.bind
 import com.absolutex.remote.sync.FtpServer
@@ -41,14 +43,32 @@ class SmbBookBackend @Inject constructor(
      * Unbound share transport for folder listing: same credentials, no file attached. The
      * caller closes it after listing — one transport per listing pass, never shared.
      */
-    fun listingTransport(server: SmbServer): SmbjTransport {
+    fun listingTransport(server: SmbServer, shareOverride: String? = null): SmbjTransport {
         // Presence check only, same discipline as transportFor above: the transport pulls
         // (and zeroes) its own copy later, so this copy dies with the check.
         val password = secrets.loadSmbPassword(server.id)
             ?: throw IOException("no SMB password for ${server.id}")
         password.fill(Char.MIN_VALUE)
-        val location = server.toLocation(server.path.ifBlank { ROOT_PATH })
+        val effective = if (shareOverride != null) server.copy(share = shareOverride) else server
+        val location = effective.toLocation(effective.path.ifBlank { ROOT_PATH })
         return SmbjTransport(location, smbStore(server.id), server.id)
+    }
+
+    /** Enumerates visible disk shares on [server] when no fixed share was configured. */
+    fun listShares(server: SmbServer): List<SmbEntry> {
+        val password = secrets.loadSmbPassword(server.id)
+            ?: throw IOException("no SMB password for ${server.id}")
+        try {
+            return SmbShareEnumerator.listShares(
+                host = server.host,
+                port = server.port,
+                username = server.username,
+                password = password,
+                allowUnsigned = server.allowUnsigned,
+            )
+        } finally {
+            password.fill(Char.MIN_VALUE)
+        }
     }
 
     private fun smbStore(serverId: String): SmbCredentialStore =
@@ -143,11 +163,16 @@ private class WatchedTransport(
 
 /** Record plus Uri path to a transport-ready location. Records store roots; Uris are absolute. */
 internal fun SmbServer.toLocation(path: String): SmbLocation {
+    val (resolvedShare, resolvedPath) = if (share.isNotBlank()) {
+        share to absolutePath(path)
+    } else {
+        splitShareAndPath(path)
+    }
     try {
         return SmbLocation(
             host = host,
-            share = share,
-            path = absolutePath(path),
+            share = resolvedShare,
+            path = resolvedPath,
             port = port,
             username = username,
             allowUnsigned = allowUnsigned,
@@ -157,6 +182,23 @@ internal fun SmbServer.toLocation(path: String): SmbLocation {
         // would never have stored: degrade to IOException (which the reader catches)
         // rather than crashing on a require.
         throw IOException("invalid SMB path: $path", e)
+    }
+}
+
+/**
+ * Splits a share-less browser/URI path (e.g. `/Comics/Vol1.cbz` or `/Comics`) into
+ * `(share, innerPath)` (e.g. `("Comics", "/Vol1.cbz")` or `("Comics", "/")`).
+ */
+internal fun splitShareAndPath(path: String): Pair<String, String> {
+    val trimmed = path.trimStart('/')
+    if (trimmed.isEmpty()) {
+        throw IOException("no SMB share selected for path: $path")
+    }
+    val slash = trimmed.indexOf('/')
+    return if (slash < 0) {
+        trimmed to ROOT_PATH
+    } else {
+        trimmed.substring(0, slash) to absolutePath(trimmed.substring(slash + 1))
     }
 }
 

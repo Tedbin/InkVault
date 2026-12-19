@@ -43,7 +43,11 @@ static pthread_mutex_t g_pdfium = PTHREAD_MUTEX_INITIALIZER;
 static pthread_once_t  g_init_once = PTHREAD_ONCE_INIT;
 
 typedef struct {
-    int             fd;          /* private descriptor, owned by this struct */
+    int             fd;          /* private descriptor, owned by this struct (-1 for remote) */
+    int             is_remote;   /* 1 when backed by a JVM PdfBlockReader callback */
+    JavaVM         *jvm;
+    jobject         callback;    /* global ref to PdfBlockReader */
+    jmethodID       read_at_mid; /* readAt(JI)[B */
     FPDF_FILEACCESS access;
     FPDF_DOCUMENT   doc;
     FPDF_PAGE       page;        /* single-entry page cache; NULL when empty */
@@ -112,6 +116,51 @@ static int get_block(void *param, unsigned long position, unsigned char *buf,
         done += (unsigned long) n;
     }
     return 1;
+}
+
+/* Pull-reader callback for remote PDFs backed by SeekableReader/BlockCache on the JVM side. */
+static int get_block_remote(void *param, unsigned long position, unsigned char *buf,
+                            unsigned long size) {
+    if (size == 0) return 1;
+    PdfDoc *d = (PdfDoc *) param;
+    if (d->jvm == NULL || d->callback == NULL || d->read_at_mid == NULL) return 0;
+
+    JNIEnv *env = NULL;
+    int attached = 0;
+    jint env_status = (*d->jvm)->GetEnv(d->jvm, (void **) &env, JNI_VERSION_1_6);
+    if (env_status == JNI_EDETACHED) {
+        if ((*d->jvm)->AttachCurrentThread(d->jvm, &env, NULL) != JNI_OK || env == NULL) {
+            return 0;
+        }
+        attached = 1;
+    } else if (env_status != JNI_OK || env == NULL) {
+        return 0;
+    }
+
+    int ok = 0;
+    jbyteArray arr = (jbyteArray) (*env)->CallObjectMethod(
+        env, d->callback, d->read_at_mid, (jlong) position, (jint) size);
+    if ((*env)->ExceptionCheck(env)) {
+        (*env)->ExceptionClear(env);
+        arr = NULL;
+    }
+    if (arr != NULL) {
+        jsize got = (*env)->GetArrayLength(env, arr);
+        if (got >= (jsize) size) {
+            (*env)->GetByteArrayRegion(env, arr, 0, (jsize) size, (jbyte *) buf);
+            if (!(*env)->ExceptionCheck(env)) {
+                ok = 1;
+            } else {
+                (*env)->ExceptionClear(env);
+            }
+        }
+        (*env)->DeleteLocalRef(env, arr);
+    }
+
+    if (attached) {
+        (*d->jvm)->DetachCurrentThread(d->jvm);
+    }
+    return ok;
 }
 
 /* Caller must hold g_pdfium. Keeps the most recent page loaded: tiles arrive in bursts for
@@ -211,9 +260,92 @@ Java_com_absolutex_source_pdf_Pdfium_nativeOpen(JNIEnv *env, jclass clazz,
     return (jlong) (intptr_t) d;
 }
 
+JNIEXPORT jlong JNICALL
+Java_com_absolutex_source_pdf_Pdfium_nativeOpenCallback(JNIEnv *env, jclass clazz,
+                                                        jobject reader, jlong file_len,
+                                                        jbyteArray jpassword, jintArray jerr) {
+    (void) clazz;
+    pthread_once(&g_init_once, init_pdfium);
+
+    set_open_error(env, jerr, FPDF_ERR_SUCCESS);
+    if (reader == NULL || file_len <= 0) {
+        set_open_error(env, jerr, FPDF_ERR_FILE);
+        return 0;
+    }
+
+    PdfDoc *d = calloc(1, sizeof(PdfDoc));
+    if (d == NULL) { set_open_error(env, jerr, FPDF_ERR_UNKNOWN); return 0; }
+    d->fd = -1;
+    d->is_remote = 1;
+    d->page_index = -1;
+
+    if ((*env)->GetJavaVM(env, &d->jvm) != JNI_OK || d->jvm == NULL) {
+        free(d);
+        set_open_error(env, jerr, FPDF_ERR_UNKNOWN);
+        return 0;
+    }
+
+    jclass reader_cls = (*env)->GetObjectClass(env, reader);
+    if (reader_cls == NULL) {
+        free(d);
+        set_open_error(env, jerr, FPDF_ERR_FILE);
+        return 0;
+    }
+    d->read_at_mid = (*env)->GetMethodID(env, reader_cls, "readAt", "(JI)[B");
+    (*env)->DeleteLocalRef(env, reader_cls);
+    if (d->read_at_mid == NULL) {
+        if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
+        free(d);
+        set_open_error(env, jerr, FPDF_ERR_FILE);
+        return 0;
+    }
+
+    d->callback = (*env)->NewGlobalRef(env, reader);
+    if (d->callback == NULL) {
+        free(d);
+        set_open_error(env, jerr, FPDF_ERR_UNKNOWN);
+        return 0;
+    }
+
+    d->access.m_FileLen  = (unsigned long) file_len;
+    d->access.m_GetBlock = get_block_remote;
+    d->access.m_Param    = d;
+
+    char *password = NULL;
+    if (jpassword != NULL) {
+        jsize plen = (*env)->GetArrayLength(env, jpassword);
+        password = malloc((size_t) plen + 1);
+        if (password == NULL) {
+            (*env)->DeleteGlobalRef(env, d->callback);
+            free(d);
+            set_open_error(env, jerr, FPDF_ERR_UNKNOWN);
+            return 0;
+        }
+        (*env)->GetByteArrayRegion(env, jpassword, 0, plen, (jbyte *) password);
+        password[plen] = '\0';
+    }
+
+    pthread_mutex_lock(&g_pdfium);
+    d->doc = FPDF_LoadCustomDocument(&d->access, password);
+    unsigned long err = (d->doc == NULL) ? FPDF_GetLastError() : FPDF_ERR_SUCCESS;
+    pthread_mutex_unlock(&g_pdfium);
+
+    free(password);
+
+    if (d->doc == NULL) {
+        LOGE("FPDF_LoadCustomDocument (remote) failed, err=%lu", err);
+        (*env)->DeleteGlobalRef(env, d->callback);
+        free(d);
+        if (err == FPDF_ERR_SUCCESS) err = FPDF_ERR_UNKNOWN;
+        set_open_error(env, jerr, (jint) err);
+        return 0;
+    }
+    return (jlong) (intptr_t) d;
+}
+
 JNIEXPORT void JNICALL
 Java_com_absolutex_source_pdf_Pdfium_nativeClose(JNIEnv *env, jclass clazz, jlong handle) {
-    (void) env; (void) clazz;
+    (void) clazz;
     PdfDoc *d = (PdfDoc *) (intptr_t) handle;
     if (d == NULL) return;
 
@@ -222,10 +354,14 @@ Java_com_absolutex_source_pdf_Pdfium_nativeClose(JNIEnv *env, jclass clazz, jlon
     if (d->doc != NULL) FPDF_CloseDocument(d->doc);
     pthread_mutex_unlock(&g_pdfium);
 
-    /* Deliberately no FPDF_DestroyLibrary(): it tears down process-global state that other
-     * live documents still depend on, and PDFium has no refcounted re-init. The library
-     * stays initialised for the life of the process, which is what its API expects. */
-    close(d->fd);
+    if (d->is_remote) {
+        if (d->callback != NULL) {
+            (*env)->DeleteGlobalRef(env, d->callback);
+            d->callback = NULL;
+        }
+    } else if (d->fd >= 0) {
+        close(d->fd);
+    }
     free(d);
 }
 

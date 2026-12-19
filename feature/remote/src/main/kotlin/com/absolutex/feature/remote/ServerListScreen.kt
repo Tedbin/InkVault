@@ -4,12 +4,15 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Refresh
@@ -61,6 +64,7 @@ fun ServerListScreen(
     onAddServer: () -> Unit = {},
     onEditServer: (String) -> Unit = {},
     onOpenServer: (String) -> Unit = {},
+    onBack: (() -> Unit)? = null,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val refreshing by viewModel.refreshing.collectAsStateWithLifecycle()
@@ -72,6 +76,13 @@ fun ServerListScreen(
         topBar = {
             TopAppBar(
                 title = { Text(stringResource(R.string.remote_title)) },
+                navigationIcon = {
+                    if (onBack != null) {
+                        IconButton(onClick = onBack) {
+                            Icon(Icons.Filled.ArrowBack, contentDescription = null)
+                        }
+                    }
+                },
                 actions = {
                     IconButton(
                         onClick = viewModel::refresh,
@@ -217,17 +228,22 @@ private fun ServerRows(
                 headlineContent = { Text(label) },
                 supportingContent = { Text(subtitle) },
                 trailingContent = {
-                    IconButton(
-                        onClick = { onEdit(server.id) },
-                        modifier = Modifier.semantics { contentDescription = editLabel },
-                    ) {
-                        Icon(Icons.Filled.Edit, contentDescription = null)
-                    }
-                    IconButton(
-                        onClick = { onDelete(server) },
-                        modifier = Modifier.semantics { contentDescription = deleteLabel },
-                    ) {
-                        Icon(Icons.Filled.Delete, contentDescription = null)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(
+                            onClick = { onEdit(server.id) },
+                            modifier = Modifier.semantics { contentDescription = editLabel },
+                        ) {
+                            Icon(Icons.Filled.Edit, contentDescription = null)
+                        }
+                        IconButton(
+                            onClick = { onDelete(server) },
+                            modifier = Modifier.semantics { contentDescription = deleteLabel },
+                        ) {
+                            Icon(Icons.Filled.Delete, contentDescription = null)
+                        }
+                        if (server.kind == RemoteKind.SMB || server.kind == RemoteKind.FTP) {
+                            Icon(Icons.Filled.KeyboardArrowRight, contentDescription = null)
+                        }
                     }
                 },
                 // No contentDescription on the row: it replaced the headline and subtitle, so
@@ -255,7 +271,7 @@ private fun DeleteConfirmDialog(name: String, onConfirm: () -> Unit, onDismiss: 
 
 @Composable
 private fun serverLabel(server: RemoteServer): String = when (server) {
-    is SmbServer -> "${server.host}/${server.share}"
+    is SmbServer -> if (server.share.isNotBlank()) "${server.host}/${server.share}" else server.host
     is FtpServer -> server.host
     is KomgaServer -> server.baseUrl
     is KavitaServer -> server.baseUrl

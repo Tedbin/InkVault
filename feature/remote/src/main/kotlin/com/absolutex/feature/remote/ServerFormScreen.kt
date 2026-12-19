@@ -81,7 +81,7 @@ fun ServerFormScreen(
             TestButton(testing = status.testing, onTest = viewModel::testConnection)
             status.testResult?.let { TestResultLine(result = it) }
             if (status.saveBlocked) {
-                Text(stringResource(R.string.remote_invalid_details))
+                Text(status.saveError ?: stringResource(R.string.remote_invalid_details))
             }
             val saveLabel = stringResource(R.string.remote_save)
             Button(
@@ -115,18 +115,6 @@ private fun SmbFields(
 ) {
     FormField(R.string.remote_field_host, form.host, ServerFormViewModel.FIELD_HOST, status) {
         onUpdate(form.copy(host = it))
-    }
-    FormField(R.string.remote_field_share, form.share, ServerFormViewModel.FIELD_SHARE, status) {
-        onUpdate(form.copy(share = it))
-    }
-    FormField(R.string.remote_field_path, form.path, ServerFormViewModel.FIELD_PATH, status) {
-        onUpdate(form.copy(path = it))
-    }
-    FormField(
-        R.string.remote_field_port, form.port, ServerFormViewModel.FIELD_PORT, status,
-        placeholder = SMB_PORT_DEFAULT, keyboardType = KeyboardType.Number,
-    ) {
-        onUpdate(form.copy(port = it))
     }
     FormField(R.string.remote_field_username, form.username, ServerFormViewModel.FIELD_USERNAME, status) {
         onUpdate(form.copy(username = it))

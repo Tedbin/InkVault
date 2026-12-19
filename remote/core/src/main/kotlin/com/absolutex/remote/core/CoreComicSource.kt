@@ -14,18 +14,8 @@ import java.util.zip.Inflater
 
 /**
  * ZIP/CBZ over a core [SeekableReader], as a [ComicSource] the reader already knows.
- *
- * Traffic discipline (asserted with a counting transport): opening indexes from the tail
- * plus the central directory only; a page fetches its local header plus its entry bytes;
- * opened pages sit in a byte-bounded LRU, so paging back costs zero transport calls.
- * Thread-safe per the ComicSource contract: the decode pool fans pages out across cores.
- *
- * Cancellation: [close] latches — every later transport read throws instead of running,
- * the page cache drops, and already-open streams keep only their materialised bytes (no
- * handles escape this class). The transport itself closes outside every lock, so a
- * stalled in-flight read never holds up closing the book; a call already blocked inside
- * the transport is bounded by that transport's own timeouts (SMB/FTP both configure
- * connect and socket timeouts), and in-flight bytes discard on the next [ensureOpen].
+ * [CoreComicSource.open] also recognises `%PDF-` headers and returns [RemoteOpenResult.ReadyPdf]
+ * backed by a [SeekableReader] so PDFium can stream remote PDFs without downloading them whole.
  */
 class CoreComicSource private constructor(
     private val transport: RangeTransport,
@@ -48,9 +38,6 @@ class CoreComicSource private constructor(
         synchronized(cacheLock) {
             pageCache[page.index]?.let { return ByteArrayInputStream(it) }
         }
-        // No single-flight: two threads opening the same uncached page fetch it twice. On
-        // a LAN that duplicates one ranged read instead of serialising every decode behind
-        // a shared in-flight map.
         val data = fetchPage(entries[page.index])
         cachePage(page.index, data)
         return ByteArrayInputStream(data)
@@ -68,9 +55,6 @@ class CoreComicSource private constructor(
             pageCache.clear()
             cachedBytes = 0L
         }
-        // Outside every lock, exactly once: a backend close is a session teardown round
-        // trip, and an in-flight stalled read must never hold up closing the book. A
-        // failing close must not fail the book close, so it is contained, not propagated.
         runCatching { transport.close() }
     }
 
@@ -86,11 +70,6 @@ class CoreComicSource private constructor(
         }
     }
 
-    /**
-     * Caches one opened page under a byte budget, evicting least-recently-used first. The
-     * inflation cap bounds every page, so eviction always terminates with room: no single
-     * page can outgrow the budget alone.
-     */
     private fun cachePage(index: Int, data: ByteArray) {
         synchronized(cacheLock) {
             val previous = pageCache.put(index, data)
@@ -114,48 +93,76 @@ class CoreComicSource private constructor(
     }
 
     companion object {
-        /** A page is a few megabytes; larger means hostile input, not a scan (§2 degrade rule). */
         const val MAX_ENTRY_BYTES = 32L * 1024 * 1024
-
-        /** Hard cap on one page's inflated bytes; the declared size is enforced exactly. */
         const val MAX_DECOMPRESSED_BYTES = 64L * 1024 * 1024
-
-        /**
-         * Opened pages kept for zero-cost back-navigation, evicted least-recently-used
-         * first past this many bytes. Sized to hold several pages without approaching the
-         * reader's own tile budget.
-         */
         const val MAX_CACHED_BYTES = 64L * 1024 * 1024
 
-        private const val MAGIC_SIZE = 4
+        private const val MIN_MAGIC_SIZE = 4
+        private const val PDF_MAGIC_SIZE = 5
         private const val ZIP_MAGIC_0 = 0x50
         private const val ZIP_MAGIC_1 = 0x4B
         private const val ZIP_MAGIC_2 = 0x03
         private const val ZIP_MAGIC_3 = 0x04
+        private const val PDF_MAGIC_0 = 0x25 // '%'
+        private const val PDF_MAGIC_1 = 0x50 // 'P'
+        private const val PDF_MAGIC_2 = 0x44 // 'D'
+        private const val PDF_MAGIC_3 = 0x46 // 'F'
+        private const val PDF_MAGIC_4 = 0x2D // '-'
         private const val INFLATE_CHUNK_BYTES = 8 * 1024
         private const val INFLATE_START_BYTES = 64 * 1024L
         private const val CACHE_SLOTS = 16
         private const val LOAD_FACTOR = 0.75f
 
+        private enum class SniffedFormat { ZIP, PDF, UNSUPPORTED }
+
         @Throws(IOException::class)
         fun open(transport: RangeTransport, displayName: String): RemoteOpenResult {
-            // Whoever opens the book owns the transport: Ready hands it to the source
-            // (closed with the book), and every other exit closes it here. Without this,
-            // each DownloadRequired verdict or hostile archive leaks a live socket.
             var ready = false
             try {
                 val size = transport.sizeBytes()
-                sniffReason(transport, size)?.let { return RemoteOpenResult.DownloadRequired(it) }
-                val reader = SeekableReader(transport, size)
-                val entries = ZipDirectory.open(reader::readAt, size)
-                    .filter { EntryFilter.isPage(it.name) }
-                    .sortedWith { a, b -> NaturalOrder.compare(a.name, b.name) }
-                val pages = entries.mapIndexed { index, entry ->
-                    Page(index = index, entryName = entry.name, sizeBytes = entry.uncompressedSize)
+                if (size < MIN_MAGIC_SIZE) {
+                    return RemoteOpenResult.DownloadRequired(
+                        "file too small for an archive — download for offline",
+                    )
                 }
-                val source = CoreComicSource(transport, reader, entries, pages)
-                ready = true
-                return RemoteOpenResult.Ready(source, BookIdentity.of(displayName, size), displayName, size)
+                val probeLen = minOf(size, PDF_MAGIC_SIZE.toLong()).toInt()
+                val magic = transport.readAt(0, probeLen)
+                when (sniffFormat(magic)) {
+                    SniffedFormat.PDF -> {
+                        val reader = SeekableReader(transport, size)
+                        ready = true
+                        return RemoteOpenResult.ReadyPdf(
+                            reader = reader,
+                            transport = transport,
+                            identity = BookIdentity.of(displayName, size),
+                            displayName = displayName,
+                            sizeBytes = size,
+                        )
+                    }
+                    SniffedFormat.ZIP -> {
+                        val reader = SeekableReader(transport, size)
+                        val entries = ZipDirectory.open(reader::readAt, size)
+                            .filter { EntryFilter.isPage(it.name) }
+                            .sortedWith { a, b -> NaturalOrder.compare(a.name, b.name) }
+                        val pages = entries.mapIndexed { index, entry ->
+                            Page(index = index, entryName = entry.name, sizeBytes = entry.uncompressedSize)
+                        }
+                        val source = CoreComicSource(transport, reader, entries, pages)
+                        ready = true
+                        return RemoteOpenResult.Ready(
+                            source,
+                            BookIdentity.of(displayName, size),
+                            displayName,
+                            size,
+                        )
+                    }
+                    SniffedFormat.UNSUPPORTED -> {
+                        return RemoteOpenResult.DownloadRequired(
+                            "remote streaming supports ZIP/CBZ and PDF only " +
+                                "(CBR/CB7/CBT need a full-file index) — download for offline",
+                        )
+                    }
+                }
             } finally {
                 if (!ready) {
                     runCatching { transport.close() }
@@ -163,22 +170,23 @@ class CoreComicSource private constructor(
             }
         }
 
-        /**
-         * ZIP streams by central directory. Everything else — RAR (index walk needs the
-         * native bridge), 7z solid (random access impossible without full decode), TAR
-         * (index needs a full sequential scan), non-archives — needs the whole file first.
-         */
-        private fun sniffReason(transport: RangeTransport, size: Long): String? {
-            if (size < MAGIC_SIZE) return "file too small for an archive — download for offline"
-            return if (!isZipMagic(transport.readAt(0, MAGIC_SIZE))) {
-                "remote streaming is ZIP/CBZ-only (CBR/CB7/CBT need a full-file index) " +
-                    "— download for offline"
-            } else {
-                null
-            }
+        private fun sniffFormat(magic: ByteArray): SniffedFormat = when {
+            isPdfMagic(magic) -> SniffedFormat.PDF
+            isZipMagic(magic) -> SniffedFormat.ZIP
+            else -> SniffedFormat.UNSUPPORTED
+        }
+
+        private fun isPdfMagic(magic: ByteArray): Boolean {
+            if (magic.size < PDF_MAGIC_SIZE) return false
+            return magic[0].toInt() and BYTE_MASK == PDF_MAGIC_0 &&
+                magic[1].toInt() and BYTE_MASK == PDF_MAGIC_1 &&
+                magic[BYTE_INDEX_2].toInt() and BYTE_MASK == PDF_MAGIC_2 &&
+                magic[BYTE_INDEX_3].toInt() and BYTE_MASK == PDF_MAGIC_3 &&
+                magic[BYTE_INDEX_4].toInt() and BYTE_MASK == PDF_MAGIC_4
         }
 
         private fun isZipMagic(magic: ByteArray): Boolean {
+            if (magic.size < MIN_MAGIC_SIZE) return false
             val header = magic[0].toInt() and BYTE_MASK == ZIP_MAGIC_0 &&
                 magic[1].toInt() and BYTE_MASK == ZIP_MAGIC_1
             val kind = magic[BYTE_INDEX_2].toInt() and BYTE_MASK == ZIP_MAGIC_2 &&
@@ -199,11 +207,6 @@ class CoreComicSource private constructor(
             }
         }
 
-        /**
-         * Raw-DEFLATE entry bytes with an exact output bound: a valid entry inflates to
-         * exactly its declared size, so anything beyond is a bomb or a corrupt stream.
-         * The owned inflater always ends — native zlib state must not leak per page.
-         */
         private fun inflateEntry(data: ByteArray, entry: ZipDirectory.Entry): ByteArray {
             val declared = entry.uncompressedSize
             checkDeclaredSize(declared)
@@ -228,7 +231,6 @@ class CoreComicSource private constructor(
             }
         }
 
-        /** One inflation step: corrupt DEFLATE surfaces as IOException, never unchecked. */
         private fun inflateOnce(inflater: Inflater, chunk: ByteArray, entryName: String): Int {
             try {
                 return inflater.inflate(chunk)
@@ -237,7 +239,6 @@ class CoreComicSource private constructor(
             }
         }
 
-        /** A stream that ends cleanly short of its declared size is corrupt, not short. */
         private fun ensureExactSize(entry: ZipDirectory.Entry, total: Long, declared: Long) {
             if (total < declared) throw IOException("decompressed output shorter than declared: ${entry.name}")
         }
@@ -245,5 +246,6 @@ class CoreComicSource private constructor(
         private const val BYTE_MASK = 0xFF
         private const val BYTE_INDEX_2 = 2
         private const val BYTE_INDEX_3 = 3
+        private const val BYTE_INDEX_4 = 4
     }
 }

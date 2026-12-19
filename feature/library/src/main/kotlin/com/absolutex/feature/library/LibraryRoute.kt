@@ -19,6 +19,7 @@ import com.absolutex.core.ui.Motion
 import com.absolutex.core.ui.A11y
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material.icons.outlined.Cloud
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.foundation.layout.size
@@ -82,6 +83,7 @@ fun LibraryRoute(
     onOpenBook: (String) -> Unit,
     onAddLocation: () -> Unit,
     onOpenSettings: () -> Unit = {},
+    onOpenRemote: () -> Unit = {},
     onOpenFile: () -> Unit = {},
     onRescan: () -> Unit = {},
     modifier: Modifier = Modifier,
@@ -102,6 +104,7 @@ fun LibraryRoute(
         onOpenBook = onOpenBook,
         onAddLocation = onAddLocation,
         onOpenSettings = onOpenSettings,
+        onOpenRemote = onOpenRemote,
         onOpenFile = onOpenFile,
         onRescan = onRescan,
         modifier = modifier,
@@ -142,6 +145,7 @@ internal fun LibraryScreen(
     onOpenBook: (String) -> Unit,
     onAddLocation: () -> Unit,
     onOpenSettings: () -> Unit = {},
+    onOpenRemote: () -> Unit = {},
     onOpenFile: () -> Unit = {},
     onRescan: () -> Unit = {},
     modifier: Modifier = Modifier,
@@ -171,7 +175,7 @@ internal fun LibraryScreen(
         },
     ) {
         CompositionLocalProvider(LocalFloatingBarClearance provides if (floating) FloatingBarClearance else 0.dp) {
-            LibraryBody(state, actions, onOpenBook, onAddLocation, onOpenSettings, onOpenFile, onRescan)
+            LibraryBody(state, actions, onOpenBook, onAddLocation, onOpenSettings, onOpenRemote, onOpenFile, onRescan)
         }
     }
     if (floating) {
@@ -188,6 +192,7 @@ private fun LibraryBody(
     onOpenBook: (String) -> Unit,
     onAddLocation: () -> Unit,
     onOpenSettings: () -> Unit,
+    onOpenRemote: () -> Unit,
     onOpenFile: () -> Unit,
     onRescan: () -> Unit,
 ) {
@@ -216,7 +221,7 @@ private fun LibraryBody(
                     if (selecting) {
                         SelectionTopBar(state, actions)
                     } else {
-                        LibraryTopBar(state.section, onOpenSettings, onOpenFile)
+                        LibraryTopBar(state.section, onOpenSettings, onOpenRemote, onOpenFile)
                     }
                 }
                 LibraryControls(state, actions)
@@ -237,7 +242,12 @@ private fun LibraryBody(
  * replaced insets its actions 4 dp more, which put the pair 12 dp from the edge and off the row.
  */
 @Composable
-private fun LibraryTopBar(section: HomeSection, onOpenSettings: () -> Unit, onOpenFile: () -> Unit) {
+private fun LibraryTopBar(
+    section: HomeSection,
+    onOpenSettings: () -> Unit,
+    onOpenRemote: () -> Unit,
+    onOpenFile: () -> Unit,
+) {
     PageHeader(
         title = {
             // The section name is the title; it cross-fades rather than jumping.
@@ -248,6 +258,12 @@ private fun LibraryTopBar(section: HomeSection, onOpenSettings: () -> Unit, onOp
         actions = {
             // Icon-only controls, so the description is the only thing a screen reader has to go
             // on. Tonal and full-size so each reads as a button, not a stray glyph.
+            FilledTonalIconButton(onClick = onOpenRemote, modifier = Modifier.size(A11y.MinTouchTarget)) {
+                Icon(
+                    imageVector = Icons.Outlined.Cloud,
+                    contentDescription = stringResource(R.string.library_open_remote),
+                )
+            }
             FilledTonalIconButton(onClick = onOpenFile, modifier = Modifier.size(A11y.MinTouchTarget)) {
                 // An open folder, not FileOpen: that glyph is a page with a cursor, which read as
                 // the Documents tab's page icon in the bar below.

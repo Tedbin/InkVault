@@ -40,6 +40,7 @@ import com.absolutex.source.libarchive.ArchivePasswordException
 import com.absolutex.source.libarchive.LibArchiveSource
 import com.absolutex.source.libarchive.UnsupportedEncryptionException
 import com.absolutex.source.libarchive.WrongPasswordException
+import com.absolutex.source.pdf.PdfBlockReader
 import com.absolutex.source.pdf.PdfDocument
 import com.absolutex.source.pdf.PdfPasswordException
 import java.io.Closeable
@@ -760,9 +761,31 @@ private suspend fun closeSource(handle: Closeable?, remote: Boolean) {
     }
 }
 
-private suspend fun openRemote(opener: RemoteBookOpener, uri: Uri): Pair<Closeable, String> =
+private suspend fun openRemote(
+    opener: RemoteBookOpener,
+    uri: Uri,
+    password: String?,
+): Pair<Closeable, String> =
     when (val result = opener.open(uri.toString())) {
         is RemoteOpenResult.Ready -> result.source to result.identity
+        is RemoteOpenResult.ReadyPdf -> {
+            try {
+                val doc = withContext(DecodeDispatchers.extract) {
+                    PdfDocument.open(
+                        reader = PdfBlockReader { offset, length -> result.reader.readAt(offset, length) },
+                        sizeBytes = result.sizeBytes,
+                        backing = result,
+                        password = password,
+                    )
+                }
+                doc to result.identity
+            } catch (t: Throwable) {
+                withContext(NonCancellable + DecodeDispatchers.extract) {
+                    runCatching { result.close() }
+                }
+                throw t
+            }
+        }
         is RemoteOpenResult.DownloadRequired -> throw IOException(result.reason)
     }
 
@@ -812,7 +835,7 @@ private suspend fun openAttempt(
             // survive without leaking whatever it opened — see RemoteModule in
             // :feature:remote for how the real binding does that. The reader only has
             // to trust the suspend contract, the same way it trusts BookOpener's.
-            openRemote(remoteBookOpener, uri)
+            openRemote(remoteBookOpener, uri, password)
         } else {
             // NonCancellable: bookOpener.open() (openBook()/identityOf() in production —
             // see ContextBookOpener) is a blocking call with no suspension point of its
