@@ -1,0 +1,42 @@
+# Record Roborazzi golden screenshots on the exact same Ubuntu Linux Runner used by ci.yml
+# so FreeType/Skia font metrics match 100% with zero cross-OS pixel drift.
+
+name: Update Roborazzi Goldens
+
+on:
+  workflow_dispatch:
+    inputs:
+      modules:
+        description: 'Gradle Roborazzi record tasks to run'
+        required: false
+        default: ':core:ui:recordRoborazziDebug :feature:remote:recordRoborazziDebug'
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  record:
+    name: Record golden snapshots
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7.0.1
+
+      - uses: actions/setup-java@v6.0.1
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - uses: gradle/actions/setup-gradle@v6.3.0
+
+      - name: Record Roborazzi goldens
+        env:
+          RECORD_TASKS: ${{ inputs.modules }}
+        run: ./gradlew --continue $RECORD_TASKS
+
+      - name: Upload recorded golden PNGs
+        uses: actions/upload-artifact@v7.0.1
+        with:
+          name: roborazzi-goldens
+          path: '**/src/test/snapshots/*.png'

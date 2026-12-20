@@ -86,6 +86,9 @@ jobs:
       - name: Exported Room schemas are committed
         run: python3 tools/check-schemas.py
 
+      - name: License compliance (no GPL/LGPL/AGPL)
+        run: python3 tools/check-licenses.py --self-test && python3 tools/check-licenses.py
+
       - name: No module dropped by accident
         if: github.event_name == 'pull_request'
         env:
@@ -132,6 +135,77 @@ jobs:
             cat "$RUNNER_TEMP/corpus/corpus-manifest.json"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
+
+  native-host:
+    name: Native Rust workspace (host)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7.0.1
+
+      - name: Check native workspace presence
+        id: check
+        run: |
+          if [ -f native/absx-vfs/Cargo.toml ]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "present=false" >> "$GITHUB_OUTPUT"
+            echo "native/absx-vfs/Cargo.toml not yet added (scheduled for M2a) — skipping."
+          fi
+
+      - name: Rust fmt, clippy and host tests
+        if: steps.check.outputs.present == 'true'
+        run: |
+          cargo fmt --manifest-path native/absx-vfs/Cargo.toml --all -- --check
+          cargo clippy --manifest-path native/absx-vfs/Cargo.toml --workspace --all-targets -- -D warnings
+          cargo test --manifest-path native/absx-vfs/Cargo.toml --workspace
+
+  smb-e2e:
+    name: Real Samba E2E
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7.0.1
+
+      - uses: actions/setup-python@v7.0.0
+        with:
+          python-version: '3.11'
+
+      - name: Install Samba
+        run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends samba
+
+      - name: Verify real smbd orchestrator and corpus
+        run: python3 tools/setup-ci-samba.py --self-test --require-smbd
+
+      - name: Verify anti-cheat gate self-test
+        run: python3 tools/verify-pr.py --self-test
+
+  visual-regression:
+    name: Roborazzi visual regression
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7.0.1
+
+      - uses: actions/setup-java@v6.0.1
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - uses: gradle/actions/setup-gradle@v6.3.0
+
+      - name: Verify Roborazzi snapshots
+        run: ./gradlew --continue :core:ui:verifyRoborazziDebug :feature:remote:verifyRoborazziDebug
+
+      - name: Upload visual diff artifacts on failure
+        if: failure()
+        uses: actions/upload-artifact@v7.0.1
+        with:
+          name: roborazzi-diffs
+          if-no-files-found: ignore
+          path: |
+            **/src/test/snapshots/*_compare.png
+            **/build/outputs/roborazzi/**
 
   android:
     name: Build, analyse and test

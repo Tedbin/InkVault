@@ -300,10 +300,11 @@ def evaluate_pom_licenses(names: list[str]) -> Verdict:
     cleaned = [n.strip() for n in names if n and n.strip()]
     if not cleaned:
         return Verdict(False, "POM carries no <license> name or URL")
-    if len(cleaned) == 1:
-        return evaluate_license(cleaned[0])
-    combined = " OR ".join(f"({c})" for c in cleaned)
-    return evaluate_license(combined)
+    verdicts = [evaluate_license(c) for c in cleaned]
+    for v in verdicts:
+        if v.allowed:
+            return v
+    return Verdict(False, "; ".join(v.reason for v in verdicts))
 
 
 # --------------------------------------------------------------------------------------
