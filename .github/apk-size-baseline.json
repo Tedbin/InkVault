@@ -3,24 +3,24 @@
   "apk": "app-release-unsigned.apk",
   "categories": {
     "assets": {
-      "compressed": 58450,
+      "compressed": 58748,
       "entries": 20,
-      "uncompressed": 147304
+      "uncompressed": 147602
     },
     "dex": {
-      "compressed": 3924168,
+      "compressed": 4120944,
       "entries": 1,
-      "uncompressed": 3924168
+      "uncompressed": 4120944
     },
     "manifest": {
-      "compressed": 3084,
+      "compressed": 3089,
       "entries": 1,
-      "uncompressed": 12424
+      "uncompressed": 12412
     },
     "native": {
-      "compressed": 6901304,
+      "compressed": 6920200,
       "entries": 5,
-      "uncompressed": 6901304
+      "uncompressed": 6920200
     },
     "other": {
       "compressed": 13262,
@@ -28,9 +28,9 @@
       "uncompressed": 59519
     },
     "resources": {
-      "compressed": 301370,
+      "compressed": 343926,
       "entries": 14,
-      "uncompressed": 304628
+      "uncompressed": 347184
     },
     "signing": {
       "compressed": 35715,
@@ -38,5 +38,5 @@
       "uncompressed": 97492
     }
   },
-  "total_bytes": 11307898
+  "total_bytes": 11563448
 }

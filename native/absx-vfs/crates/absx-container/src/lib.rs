@@ -4,7 +4,6 @@ pub mod zip;
 pub mod zipcrypto;
 
 pub use zip::{
-    ContainerError, ReadRange, ZipDirectory, ZipEntry, CD_MAX_BYTES, METHOD_DEFLATED,
-    METHOD_STORED,
+    ContainerError, ReadRange, ZipDirectory, ZipEntry, CD_MAX_BYTES, METHOD_DEFLATED, METHOD_STORED,
 };
 pub use zipcrypto::ZipCryptoDecryptor;

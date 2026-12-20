@@ -172,7 +172,10 @@ impl ZipDirectory {
 
     /// Parses the local header at the start of a fetched buffer and returns the byte offset of
     /// the entry's compressed payload inside that buffer.
-    pub fn local_payload_offset(local_header: &[u8], entry: &ZipEntry) -> Result<usize, ContainerError> {
+    pub fn local_payload_offset(
+        local_header: &[u8],
+        entry: &ZipEntry,
+    ) -> Result<usize, ContainerError> {
         if local_header.len() < LF_FIXED {
             return Err(ContainerError::InvalidFormat(format!(
                 "truncated local header for {}",
@@ -276,7 +279,9 @@ impl ZipDirectory {
             });
         }
         if cursor != payload.len() {
-            return Err(ContainerError::InvalidFormat("trailing bytes in index".into()));
+            return Err(ContainerError::InvalidFormat(
+                "trailing bytes in index".into(),
+            ));
         }
         Ok(Self { entries, file_size })
     }
@@ -287,7 +292,9 @@ where
     F: FnMut(u64, usize) -> Result<Vec<u8>, ContainerError>,
 {
     if file_size < EOCD_LEN as u64 {
-        return Err(ContainerError::EocdNotFound("file shorter than eocd".into()));
+        return Err(ContainerError::EocdNotFound(
+            "file shorter than eocd".into(),
+        ));
     }
     let tail_len = file_size.min(EOCD_SCAN_MAX) as usize;
     let tail_start = file_size - tail_len as u64;
@@ -364,8 +371,7 @@ where
     } else {
         read(locator_abs, ZIP64_LOCATOR_LEN)?
     };
-    if locator_buf.len() < ZIP64_LOCATOR_LEN
-        || read_u32(&locator_buf, 0) != ZIP64_EOCD_LOCATOR_SIG
+    if locator_buf.len() < ZIP64_LOCATOR_LEN || read_u32(&locator_buf, 0) != ZIP64_EOCD_LOCATOR_SIG
     {
         return Ok(None);
     }
@@ -587,13 +593,7 @@ fn read_u64(bytes: &[u8], off: usize) -> u64 {
 mod tests {
     use super::*;
 
-    fn push_entry(
-        buf: &mut Vec<u8>,
-        cd: &mut Vec<u8>,
-        name: &str,
-        data: &[u8],
-        flags: u16,
-    ) -> u64 {
+    fn push_entry(buf: &mut Vec<u8>, cd: &mut Vec<u8>, name: &str, data: &[u8], flags: u16) -> u64 {
         let lho = buf.len() as u64;
         let name_b = name.as_bytes();
         let crc = crc32(data);

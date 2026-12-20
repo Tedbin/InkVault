@@ -268,12 +268,7 @@ mod tests {
         closed: AtomicBool,
     }
 
-    unsafe extern "C" fn test_read(
-        ctx: *mut c_void,
-        offset: u64,
-        dst: *mut u8,
-        len: usize,
-    ) -> i64 {
+    unsafe extern "C" fn test_read(ctx: *mut c_void, offset: u64, dst: *mut u8, len: usize) -> i64 {
         let ctx = &*(ctx as *const TestCtx);
         ctx.read_calls.fetch_add(1, Ordering::SeqCst);
         ctx.read_bytes.fetch_add(len as u64, Ordering::SeqCst);
@@ -335,7 +330,10 @@ mod tests {
             );
             assert_eq!(rc, 256);
             assert_eq!(hdr, data[0..256]);
-            assert_eq!(ctx.read_bytes.load(Ordering::SeqCst), HEADER_SUB_BLOCK_SIZE as u64);
+            assert_eq!(
+                ctx.read_bytes.load(Ordering::SeqCst),
+                HEADER_SUB_BLOCK_SIZE as u64
+            );
 
             // Visible read hits full block path and caches block 0.
             let mut page = vec![0u8; 4096];
@@ -358,7 +356,11 @@ mod tests {
             {
                 std::thread::sleep(Duration::from_millis(10));
             }
-            assert!(absx_stream_is_range_cached(stream, BLOCK_SIZE as u64, BLOCK_SIZE));
+            assert!(absx_stream_is_range_cached(
+                stream,
+                BLOCK_SIZE as u64,
+                BLOCK_SIZE
+            ));
             absx_stream_cancel_prefetch(stream);
 
             // Metrics check.

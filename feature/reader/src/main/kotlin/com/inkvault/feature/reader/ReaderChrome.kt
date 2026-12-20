@@ -1,6 +1,6 @@
 package com.inkvault.feature.reader
 
-import android.app.Activity
+import androidx.activity.compose.LocalActivity
 import android.graphics.Bitmap
 import android.net.Uri
 import android.view.WindowManager
@@ -72,7 +72,6 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -300,7 +299,7 @@ internal fun ReaderChrome(
 
 @Composable
 private fun ApplyWindowBrightness(enabled: Boolean, brightness: Float) {
-    val activity = LocalContext.current as? Activity ?: return
+    val activity = LocalActivity.current ?: return
     DisposableEffect(activity, enabled, brightness) {
         val window = activity.window
         val attrs = window.attributes

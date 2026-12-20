@@ -175,7 +175,7 @@ jobs:
         run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends samba
 
       - name: Verify real smbd orchestrator and corpus
-        run: python3 tools/setup-ci-samba.py --self-test --require-smbd
+        run: sudo python3 tools/setup-ci-samba.py --self-test --require-smbd
 
       - name: Verify anti-cheat gate self-test
         run: python3 tools/verify-pr.py --self-test

@@ -118,7 +118,9 @@ mod tests {
 
     fn encrypt_payload(password: &[u8], check_byte: u8, plaintext: &[u8]) -> ([u8; 12], Vec<u8>) {
         let mut state = ZipCryptoDecryptor::from_password(password);
-        let mut header = [0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88, 0x99, 0xAA, 0xBB, check_byte];
+        let mut header = [
+            0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88, 0x99, 0xAA, 0xBB, check_byte,
+        ];
         for b in header.iter_mut() {
             let plain = *b;
             let cipher = plain ^ state.keystream_byte();

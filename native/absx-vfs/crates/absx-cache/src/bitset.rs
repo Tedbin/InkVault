@@ -197,7 +197,11 @@ pub fn total_physical_bytes(cache_dir: &Path) -> u64 {
 /// Enforces `max_bytes` on `cache_dir` by evicting the oldest-modified books (`.bits` + `.sparse`)
 /// whose file stem is not in `pinned_keys`. Usage is measured strictly via
 /// `popcount(ready_bits) * block_size`. Returns the number of evicted books.
-pub fn enforce_l2_quota(cache_dir: &Path, max_bytes: u64, pinned_keys: &[&str]) -> io::Result<usize> {
+pub fn enforce_l2_quota(
+    cache_dir: &Path,
+    max_bytes: u64,
+    pinned_keys: &[&str],
+) -> io::Result<usize> {
     let entries = match fs::read_dir(cache_dir) {
         Ok(e) => e,
         Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(0),

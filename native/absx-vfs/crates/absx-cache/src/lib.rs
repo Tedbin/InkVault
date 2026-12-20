@@ -191,9 +191,7 @@ impl Flight {
         while !st.done {
             st = self.cvar.wait(st).unwrap_or_else(|e| e.into_inner());
         }
-        st.result
-            .clone()
-            .map_err(io::Error::other)
+        st.result.clone().map_err(io::Error::other)
     }
 }
 
@@ -239,7 +237,10 @@ impl L2Store {
         };
 
         let (file, ready_bits) = if let Some(bits) = loaded_bits {
-            let f = OpenOptions::new().read(true).write(true).open(&sparse_path)?;
+            let f = OpenOptions::new()
+                .read(true)
+                .write(true)
+                .open(&sparse_path)?;
             (f, bits)
         } else {
             // Remove any stale/corrupt `.bits` immediately so a crash before next commit stays
@@ -306,7 +307,12 @@ impl L2Store {
         if needs_commit {
             // Crash-safety invariant: fdatasync(.sparse) MUST succeed before `.bits` commit.
             self.sync_sparse_data()?;
-            save_bits_atomic(&self.bits_path, self.block_size, self.file_size, &st.ready_bits)?;
+            save_bits_atomic(
+                &self.bits_path,
+                self.block_size,
+                self.file_size,
+                &st.ready_bits,
+            )?;
             st.dirty_since_sync = 0;
         }
         Ok(())
@@ -318,7 +324,12 @@ impl L2Store {
             return Ok(());
         }
         self.sync_sparse_data()?;
-        save_bits_atomic(&self.bits_path, self.block_size, self.file_size, &st.ready_bits)?;
+        save_bits_atomic(
+            &self.bits_path,
+            self.block_size,
+            self.file_size,
+            &st.ready_bits,
+        )?;
         st.dirty_since_sync = 0;
         Ok(())
     }
@@ -435,7 +446,10 @@ impl CacheCore {
             return if offset <= self.file_size {
                 Ok(())
             } else {
-                Err(io::Error::new(io::ErrorKind::UnexpectedEof, "offset past EOF"))
+                Err(io::Error::new(
+                    io::ErrorKind::UnexpectedEof,
+                    "offset past EOF",
+                ))
             };
         }
         let end = offset
@@ -512,7 +526,11 @@ impl CacheCore {
     fn try_get_cached_block(&self, block_idx: u64) -> io::Result<Option<Arc<[u8]>>> {
         let key = EntryKey::Block(block_idx);
         let shard = key.shard();
-        if let Some(data) = self.l1[shard].lock().unwrap_or_else(|e| e.into_inner()).get(key) {
+        if let Some(data) = self.l1[shard]
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(key)
+        {
             self.metrics
                 .l1_hit_bytes
                 .fetch_add(data.len() as u64, Ordering::Relaxed);
@@ -538,7 +556,11 @@ impl CacheCore {
         let shard = key.shard();
 
         // 1. Check L1.
-        if let Some(data) = self.l1[shard].lock().unwrap_or_else(|e| e.into_inner()).get(key) {
+        if let Some(data) = self.l1[shard]
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(key)
+        {
             self.metrics
                 .l1_hit_bytes
                 .fetch_add(data.len() as u64, Ordering::Relaxed);
@@ -547,7 +569,9 @@ impl CacheCore {
 
         // 2. Single-flight claim for this block.
         let (flight, is_leader) = {
-            let mut table = self.flights[shard].lock().unwrap_or_else(|e| e.into_inner());
+            let mut table = self.flights[shard]
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
             if let Some(existing) = table.get(&key) {
                 (Arc::clone(existing), false)
             } else {
@@ -567,7 +591,11 @@ impl CacheCore {
 
         let res = (|| -> io::Result<Arc<[u8]>> {
             // Re-check L1 and L2 inside leader flight.
-            if let Some(data) = self.l1[shard].lock().unwrap_or_else(|e| e.into_inner()).get(key) {
+            if let Some(data) = self.l1[shard]
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .get(key)
+            {
                 self.metrics
                     .l1_hit_bytes
                     .fetch_add(data.len() as u64, Ordering::Relaxed);
@@ -578,11 +606,10 @@ impl CacheCore {
                     self.metrics
                         .l2_hit_bytes
                         .fetch_add(data.len() as u64, Ordering::Relaxed);
-                    self.l1[shard].lock().unwrap_or_else(|e| e.into_inner()).put(
-                        key,
-                        Arc::clone(&data),
-                        self.l1_shard_budget,
-                    );
+                    self.l1[shard]
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .put(key, Arc::clone(&data), self.l1_shard_budget);
                     return Ok(data);
                 }
             }
@@ -591,9 +618,13 @@ impl CacheCore {
             let len = ((self.file_size - offset).min(self.block_size as u64)) as usize;
             let mut buf = vec![0u8; len];
 
-            self.metrics.in_flight_credits.fetch_add(1, Ordering::Relaxed);
+            self.metrics
+                .in_flight_credits
+                .fetch_add(1, Ordering::Relaxed);
             let read_res = self.backend.read_exact(offset, &mut buf);
-            self.metrics.in_flight_credits.fetch_sub(1, Ordering::Relaxed);
+            self.metrics
+                .in_flight_credits
+                .fetch_sub(1, Ordering::Relaxed);
             read_res?;
 
             self.metrics
@@ -619,7 +650,9 @@ impl CacheCore {
         })();
 
         {
-            let mut table = self.flights[shard].lock().unwrap_or_else(|e| e.into_inner());
+            let mut table = self.flights[shard]
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
             table.remove(&key);
         }
         flight.finish(res.as_ref().map(Arc::clone).map_err(|e| e.to_string()));
@@ -635,7 +668,11 @@ impl CacheCore {
         let key = EntryKey::SubBlock(sub_idx);
         let shard = key.shard();
 
-        if let Some(data) = self.l1[shard].lock().unwrap_or_else(|e| e.into_inner()).get(key) {
+        if let Some(data) = self.l1[shard]
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(key)
+        {
             self.metrics
                 .l1_hit_bytes
                 .fetch_add(data.len() as u64, Ordering::Relaxed);
@@ -643,7 +680,9 @@ impl CacheCore {
         }
 
         let (flight, is_leader) = {
-            let mut table = self.flights[shard].lock().unwrap_or_else(|e| e.into_inner());
+            let mut table = self.flights[shard]
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
             if let Some(existing) = table.get(&key) {
                 (Arc::clone(existing), false)
             } else {
@@ -662,7 +701,11 @@ impl CacheCore {
         }
 
         let res = (|| -> io::Result<Arc<[u8]>> {
-            if let Some(data) = self.l1[shard].lock().unwrap_or_else(|e| e.into_inner()).get(key) {
+            if let Some(data) = self.l1[shard]
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .get(key)
+            {
                 self.metrics
                     .l1_hit_bytes
                     .fetch_add(data.len() as u64, Ordering::Relaxed);
@@ -670,9 +713,13 @@ impl CacheCore {
             }
 
             let mut buf = vec![0u8; sub_len];
-            self.metrics.in_flight_credits.fetch_add(1, Ordering::Relaxed);
+            self.metrics
+                .in_flight_credits
+                .fetch_add(1, Ordering::Relaxed);
             let read_res = self.backend.read_exact(sub_start, &mut buf);
-            self.metrics.in_flight_credits.fetch_sub(1, Ordering::Relaxed);
+            self.metrics
+                .in_flight_credits
+                .fetch_sub(1, Ordering::Relaxed);
             read_res?;
 
             self.metrics
@@ -688,7 +735,9 @@ impl CacheCore {
         })();
 
         {
-            let mut table = self.flights[shard].lock().unwrap_or_else(|e| e.into_inner());
+            let mut table = self.flights[shard]
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
             table.remove(&key);
         }
         flight.finish(res.as_ref().map(Arc::clone).map_err(|e| e.to_string()));
@@ -843,11 +892,18 @@ impl SparseBlockCache {
     }
 
     pub fn physical_l2_bytes(&self) -> u64 {
-        self.core.l2.as_ref().map(|l2| l2.physical_bytes()).unwrap_or(0)
+        self.core
+            .l2
+            .as_ref()
+            .map(|l2| l2.physical_bytes())
+            .unwrap_or(0)
     }
 
     fn ensure_prefetch_worker(&self) {
-        let mut guard = self.prefetch_worker.lock().unwrap_or_else(|e| e.into_inner());
+        let mut guard = self
+            .prefetch_worker
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         if guard.is_some() {
             return;
         }
@@ -901,7 +957,12 @@ impl Drop for SparseBlockCache {
             st.pending = None;
             cvar.notify_all();
         }
-        if let Some(handle) = self.prefetch_worker.lock().unwrap_or_else(|e| e.into_inner()).take() {
+        if let Some(handle) = self
+            .prefetch_worker
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .take()
+        {
             let _ = handle.join();
         }
         if let Some(l2) = &self.core.l2 {
@@ -1025,7 +1086,9 @@ mod tests {
 
         // Second header read inside the same 64 KiB sub-block hits L1.
         let mut buf2 = vec![0u8; 1024];
-        cache.pread_exact(4096, &mut buf2, Priority::Header).unwrap();
+        cache
+            .pread_exact(4096, &mut buf2, Priority::Header)
+            .unwrap();
         assert_eq!(buf2, backend.data[4096..4096 + 1024]);
         assert_eq!(backend.calls.load(Ordering::SeqCst), 1);
     }
@@ -1073,14 +1136,22 @@ mod tests {
             let mut b0 = vec![0u8; 1024];
             cache.pread_exact(0, &mut b0, Priority::Visible).unwrap();
             assert_eq!(b0, backend2.data[0..1024]);
-            assert_eq!(backend2.calls.load(Ordering::SeqCst), 0, "block 0 should hit L2");
+            assert_eq!(
+                backend2.calls.load(Ordering::SeqCst),
+                0,
+                "block 0 should hit L2"
+            );
 
             let mut b1 = vec![0u8; 1024];
             cache
                 .pread_exact(BLOCK_SIZE as u64, &mut b1, Priority::Visible)
                 .unwrap();
             assert_eq!(b1, backend2.data[BLOCK_SIZE..BLOCK_SIZE + 1024]);
-            assert_eq!(backend2.calls.load(Ordering::SeqCst), 1, "uncommitted block 1 must refetch");
+            assert_eq!(
+                backend2.calls.load(Ordering::SeqCst),
+                1,
+                "uncommitted block 1 must refetch"
+            );
         }
 
         // 3. Corrupt `.bits` CRC byte -> reopen MUST fail closed and refetch block 0.

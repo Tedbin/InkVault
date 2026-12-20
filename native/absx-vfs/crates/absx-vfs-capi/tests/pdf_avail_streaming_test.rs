@@ -95,12 +95,7 @@ impl BackendCtx {
     }
 }
 
-unsafe extern "C" fn backend_read(
-    ctx: *mut c_void,
-    offset: u64,
-    dst: *mut u8,
-    len: usize,
-) -> i64 {
+unsafe extern "C" fn backend_read(ctx: *mut c_void, offset: u64, dst: *mut u8, len: usize) -> i64 {
     let ctx = &*(ctx as *const BackendCtx);
     let call_idx = ctx.read_calls.fetch_add(1, Ordering::SeqCst);
     ctx.read_bytes.fetch_add(len as u64, Ordering::SeqCst);
@@ -484,7 +479,11 @@ fn visible_vs_cover_concurrent_preemption_and_cancel_prefetch() {
                 let mut step = 0usize;
                 while !stop_p.load(Ordering::Acquire) {
                     let block = step % num_blocks;
-                    absx_stream_prefetch_hint(s.as_ptr(), (block * BLOCK_SIZE) as u64, BLOCK_SIZE * 2);
+                    absx_stream_prefetch_hint(
+                        s.as_ptr(),
+                        (block * BLOCK_SIZE) as u64,
+                        BLOCK_SIZE * 2,
+                    );
                     if step % 2 == 1 {
                         absx_stream_cancel_prefetch(s.as_ptr());
                     }
@@ -524,9 +523,9 @@ fn cross_restart_l2_sparse_reuse_and_200_page_flip_zero_leak() {
         let c_key = CString::new("pdf-l2-reuse-key").expect("valid key");
 
         let segments = [
-            (0usize, 16 * 1024usize),                       // block 0 (header)
-            (BLOCK_SIZE * 5 + 4096, 32 * 1024usize),        // block 5 (middle objstm)
-            (file_size - 8192, 8192usize),                  // block 11 (tail xref)
+            (0usize, 16 * 1024usize),                // block 0 (header)
+            (BLOCK_SIZE * 5 + 4096, 32 * 1024usize), // block 5 (middle objstm)
+            (file_size - 8192, 8192usize),           // block 11 (tail xref)
         ];
 
         // Session 1: populate L2 and destroy stream.
@@ -633,11 +632,7 @@ fn cross_restart_l2_sparse_reuse_and_200_page_flip_zero_leak() {
             let mut page_buf = vec![0u8; PAGE_SIZE];
             for page in 0..PAGE_COUNT {
                 if page + 1 < PAGE_COUNT {
-                    absx_stream_prefetch_hint(
-                        stream,
-                        ((page + 1) * PAGE_SIZE) as u64,
-                        PAGE_SIZE,
-                    );
+                    absx_stream_prefetch_hint(stream, ((page + 1) * PAGE_SIZE) as u64, PAGE_SIZE);
                 }
                 let off = page * PAGE_SIZE;
                 let rc = absx_stream_pread_exact(

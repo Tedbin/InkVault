@@ -923,7 +923,7 @@ def _provision_smb_user(
     stdin_payload = f"{password}\n{password}\n"
 
     if smbpasswd:
-        cmd = [*prefix, smbpasswd, "-c", str(smb_conf), "-a", "-s", user]
+        cmd = [*prefix, smbpasswd, "-L", "-c", str(smb_conf), "-a", "-s", user]
     elif pdbedit:
         cmd = [*prefix, pdbedit, "-s", str(smb_conf), "-a", "-u", user, "-t"]
     else:
