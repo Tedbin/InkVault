@@ -51,6 +51,7 @@ internal object Pdfium {
         scaledWidth: Int,
         scaledHeight: Int,
         flags: Int,
+        preemptible: Boolean,
         bitmap: Bitmap,
     ): Boolean
 

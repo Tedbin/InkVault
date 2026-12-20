@@ -35,10 +35,19 @@ class PdfDocument private constructor(
         return PdfPageSize(out[0], out[1])
     }
 
-    override fun renderTile(pageIndex: Int, tile: Rect, scale: Float, flags: Int): Bitmap {
+    override fun renderTile(pageIndex: Int, tile: Rect, scale: Float, flags: Int): Bitmap =
+        renderTile(pageIndex, tile, scale, flags, preemptible = false)
+
+    override fun renderTile(
+        pageIndex: Int,
+        tile: Rect,
+        scale: Float,
+        flags: Int,
+        preemptible: Boolean,
+    ): Bitmap {
         PdfTiling.requireUsableTile(tile.left, tile.top, tile.right, tile.bottom)
         val bitmap = Bitmap.createBitmap(tile.width(), tile.height(), Bitmap.Config.ARGB_8888)
-        renderTileInto(pageIndex, tile, scale, bitmap, flags)
+        renderTileInto(pageIndex, tile, scale, bitmap, flags, preemptible)
         return bitmap
     }
 
@@ -48,6 +57,7 @@ class PdfDocument private constructor(
         scale: Float,
         bitmap: Bitmap,
         flags: Int = 0,
+        preemptible: Boolean = false,
     ) {
         requirePageInRange(pageIndex)
         PdfTiling.requireUsableTile(tile.left, tile.top, tile.right, tile.bottom)
@@ -65,7 +75,15 @@ class PdfDocument private constructor(
 
         val ok = withHandle {
             Pdfium.nativeRenderTile(
-                it, pageIndex, tile.left, tile.top, scaledWidth, scaledHeight, flags, bitmap,
+                it,
+                pageIndex,
+                tile.left,
+                tile.top,
+                scaledWidth,
+                scaledHeight,
+                flags,
+                preemptible,
+                bitmap,
             )
         }
         if (!ok) throw IOException("failed to render page $pageIndex tile $tile at scale $scale")

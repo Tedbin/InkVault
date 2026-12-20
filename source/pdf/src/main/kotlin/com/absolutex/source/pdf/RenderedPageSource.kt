@@ -42,6 +42,24 @@ interface RenderedPageSource : Closeable {
      */
     fun renderTile(pageIndex: Int, tile: Rect, scale: Float, flags: Int = 0): Bitmap
 
+    /**
+     * Renders one tile with an optional [preemptible] priority hint.
+     *
+     * When [preemptible] is true (e.g. thumbnails or background tiles), PDFium renders
+     * progressively via `IFSDK_PAUSE` and yields the global mutex whenever a high-priority
+     * visible/zoom tile request is waiting.
+     *
+     * Declared as a separate 5-argument overload so existing [RenderedPageSource]
+     * implementations overriding the 4-argument form remain source- and binary-compatible.
+     */
+    fun renderTile(
+        pageIndex: Int,
+        tile: Rect,
+        scale: Float,
+        flags: Int,
+        preemptible: Boolean,
+    ): Bitmap = renderTile(pageIndex, tile, scale, flags)
+
     /** Empty when the document declares no outline. */
     fun outline(): List<PdfOutlineEntry>
 }

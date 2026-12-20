@@ -1,0 +1,100 @@
+package com.absolutex.source.pdf
+
+import android.graphics.Bitmap
+import android.graphics.Rect
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * Pure JVM contract tests verifying that the M2b-A `preemptible` parameter and
+ * JNI signatures remain intact and backwards-compatible without loading native libs.
+ */
+class PdfRenderPriorityContractTest {
+
+    @Test fun `Pdfium nativeRenderTile includes preemptible boolean before bitmap`() {
+        val method = Pdfium::class.java.getDeclaredMethod(
+            "nativeRenderTile",
+            Long::class.javaPrimitiveType,
+            Int::class.javaPrimitiveType,
+            Int::class.javaPrimitiveType,
+            Int::class.javaPrimitiveType,
+            Int::class.javaPrimitiveType,
+            Int::class.javaPrimitiveType,
+            Int::class.javaPrimitiveType,
+            Boolean::class.javaPrimitiveType,
+            Bitmap::class.java,
+        )
+        assertEquals(Boolean::class.javaPrimitiveType, method.returnType)
+    }
+
+    @Test fun `PdfBlockReader readAt keeps JNI signature (JI)byteArray`() {
+        val method = PdfBlockReader::class.java.getDeclaredMethod(
+            "readAt",
+            Long::class.javaPrimitiveType,
+            Int::class.javaPrimitiveType,
+        )
+        assertEquals(ByteArray::class.java, method.returnType)
+    }
+
+    @Test fun `RenderedPageSource preserves 4-arg renderTile and adds 5-arg preemptible overload`() {
+        val legacy = RenderedPageSource::class.java.getDeclaredMethod(
+            "renderTile",
+            Int::class.javaPrimitiveType,
+            Rect::class.java,
+            Float::class.javaPrimitiveType,
+            Int::class.javaPrimitiveType,
+        )
+        val preemptible = RenderedPageSource::class.java.getDeclaredMethod(
+            "renderTile",
+            Int::class.javaPrimitiveType,
+            Rect::class.java,
+            Float::class.javaPrimitiveType,
+            Int::class.javaPrimitiveType,
+            Boolean::class.javaPrimitiveType,
+        )
+        assertEquals(Bitmap::class.java, legacy.returnType)
+        assertEquals(Bitmap::class.java, preemptible.returnType)
+    }
+
+    @Test fun `PdfDocument exposes renderTileInto with preemptible parameter and default bridge`() {
+        val direct = PdfDocument::class.java.getDeclaredMethod(
+            "renderTileInto",
+            Int::class.javaPrimitiveType,
+            Rect::class.java,
+            Float::class.javaPrimitiveType,
+            Bitmap::class.java,
+            Int::class.javaPrimitiveType,
+            Boolean::class.javaPrimitiveType,
+        )
+        assertNotNull(direct)
+
+        val defaultBridge = PdfDocument::class.java.getDeclaredMethod(
+            "renderTileInto\$default",
+            PdfDocument::class.java,
+            Int::class.javaPrimitiveType,
+            Rect::class.java,
+            Float::class.javaPrimitiveType,
+            Bitmap::class.java,
+            Int::class.javaPrimitiveType,
+            Boolean::class.javaPrimitiveType,
+            Int::class.javaPrimitiveType,
+            Any::class.java,
+        )
+        assertNotNull(defaultBridge)
+    }
+
+    @Test fun `legacy 4-arg RenderedPageSource implementation compiles and inherits 5-arg overload`() {
+        val impl = object : RenderedPageSource {
+            override val pageCount: Int = 1
+            override fun pageSize(pageIndex: Int) = PdfPageSize(612f, 792f)
+            override fun renderTile(pageIndex: Int, tile: Rect, scale: Float, flags: Int): Bitmap {
+                throw UnsupportedOperationException("stub")
+            }
+            override fun outline(): List<PdfOutlineEntry> = emptyList()
+            override fun close() = Unit
+        }
+        assertTrue(impl.pageCount == 1)
+    }
+}
