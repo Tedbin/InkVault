@@ -4,6 +4,9 @@ import android.graphics.Bitmap
 import android.net.Uri
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.ViewModelStore
 import com.inkvault.core.thumbnails.ThumbnailPipeline
 import com.inkvault.remote.core.TransportCoverFetcher
 import com.inkvault.remote.core.parseRemoteUri
@@ -11,6 +14,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
@@ -46,6 +50,10 @@ class BrowseViewModelTest {
 
     @get:Rule val tmp = TemporaryFolder()
 
+    private val viewModelStore = ViewModelStore()
+    private val historyScopes = mutableListOf<CoroutineScope>()
+    private var vmKeySeq = 0
+
     // viewModelScope runs on Dispatchers.Main: an eager test dispatcher keeps it synchronous.
     @OptIn(ExperimentalCoroutinesApi::class)
     @Before fun setMain() {
@@ -54,6 +62,9 @@ class BrowseViewModelTest {
 
     @OptIn(ExperimentalCoroutinesApi::class)
     @After fun resetMain() {
+        viewModelStore.clear()
+        historyScopes.forEach { it.cancel() }
+        historyScopes.clear()
         Dispatchers.resetMain()
     }
 
@@ -111,13 +122,16 @@ class BrowseViewModelTest {
         return out.toByteArray()
     }
 
-    private fun history(name: String = "browse.preferences_pb"): BrowseHistoryStore =
-        BrowseHistoryStore(
+    private fun history(name: String = "browse.preferences_pb"): BrowseHistoryStore {
+        val scope = CoroutineScope(Dispatchers.IO + Job())
+        historyScopes.add(scope)
+        return BrowseHistoryStore(
             PreferenceDataStoreFactory.create(
-                scope = CoroutineScope(Dispatchers.IO + Job()),
+                scope = scope,
                 produceFile = { File(tmp.root, name) },
             ),
         )
+    }
 
     private fun pngBytes(width: Int = 8, height: Int = 8): ByteArray {
         val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
@@ -144,7 +158,16 @@ class BrowseViewModelTest {
             onCoverFetch?.invoke(path)
             FakeCoverTransport(archives[path] ?: throw IOException("no such book: $path"))
         }
-        return BrowseViewModel(handle, browser, fetcher, store, pipeline)
+        val vm = BrowseViewModel(handle, browser, fetcher, store, pipeline)
+        return registerVm(vm)
+    }
+
+    private fun registerVm(vm: BrowseViewModel): BrowseViewModel {
+        val factory = object : ViewModelProvider.Factory {
+            @Suppress("UNCHECKED_CAST")
+            override fun <T : ViewModel> create(modelClass: Class<T>): T = vm as T
+        }
+        return ViewModelProvider(viewModelStore, factory)["vm_", BrowseViewModel::class.java]
     }
 
     private fun handle(serverId: String = "srv-1", path: String? = null): SavedStateHandle =
@@ -227,7 +250,7 @@ class BrowseViewModelTest {
         val holder = handle()
         val store = history()
         val fetcher = TransportCoverFetcher { _, _ -> throw IOException("no covers here") }
-        val vm = BrowseViewModel(holder, browser, fetcher, store, thumbs())
+        val vm = registerVm(BrowseViewModel(holder, browser, fetcher, store, thumbs()))
         contentAt(vm, "/books")
         vm.openDir("/books/sub")
         contentAt(vm, "/books/sub")
