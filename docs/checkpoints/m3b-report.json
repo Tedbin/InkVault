@@ -1,0 +1,99 @@
+{
+  "milestone": "m3b",
+  "git_sha": "79934041172af1f61abcbde258bf13e7cc703ee4",
+  "base_ref": "ckpt/m3a",
+  "timestamp_utc": "2026-12-20T02:05:32Z",
+  "skip_gradle": false,
+  "overall_passed": true,
+  "anti_cheat": {
+    "passed": true,
+    "golden_tamper": false,
+    "test_or_threshold_tamper": false,
+    "conflict_markers": false,
+    "allow_golden_update": true,
+    "allow_test_removal": false,
+    "violations": []
+  },
+  "checks": [
+    {
+      "name": "anti-cheat:conflict-markers",
+      "command": "git grep -nE conflict-markers (ci.yml parity)",
+      "passed": true,
+      "exit_code": 0,
+      "duration_ms": 52,
+      "output_tail": "OK: zero conflict markers in tracked workspace files"
+    },
+    {
+      "name": "anti-cheat:golden-tamper",
+      "command": "git diff --no-renames --name-status ckpt/m3a (golden PNG guard)",
+      "passed": true,
+      "exit_code": 0,
+      "duration_ms": 10,
+      "output_tail": "OK: golden PNG update authorized:\nM feature/remote/src/test/snapshots/com.absolutex.feature.remote.RemoteSnapshotTest.browse_content_phoneTrueBlack.png\nM feature/remote/src/test/snapshots/com.absolutex.feature.remote.RemoteSnapshotTest.browse_content_smallPhoneRtl150.png\nM feature/remote/src/test/snapshots/com.absolutex.feature.remote.RemoteSnapshotTest.browse_content_tabletLandscape.png\nM feature/remote/src/test/snapshots/com.absolutex.feature.remote.RemoteSnapshotTest.browse_error_phoneTrueBlack.png\nM feature/remote/src/test/snapshots/com.absolutex.feature.remote.RemoteSnapshotTest.browse_loading_phoneTrueBlack.png\nM feature/remote/src/test/snapshots/com.absolutex.feature.remote.RemoteSnapshotTest.serverForm_smb_phoneTrueBlack.png\nM feature/remote/src/test/snapshots/com.absolutex.feature.remote.RemoteSnapshotTest.serverForm_smb_smallPhoneRtl150.png\nM feature/remote/src/test/snapshots/com.absolutex.feature.remote.RemoteSnapshotTest.serverList_empty_phoneTrueBlack.png\nM feature/remote/src/test/snapshots/com.absolutex.feature.remote.RemoteSnapshotTest.serverList_empty_smallPhoneRtl150.png\nM feature/remote/src/test/snapshots/com.absolutex.feature.remote.RemoteSnapshotTest.serverList_populated_phoneLight.png\nM feature/remote/src/test/snapshots/com.absolutex.feature.remote.RemoteSnapshotTest.serverList_populated_phoneTrueBlack.png\nM feature/remote/src/test/snapshots/com.absolutex.feature.remote.RemoteSnapshotTest.serverList_populated_tabletLandscape.png"
+    },
+    {
+      "name": "anti-cheat:test-or-threshold-tamper",
+      "command": "git diff ckpt/m3a (@Test count & tools/check-*.py AST threshold guard)",
+      "passed": true,
+      "exit_code": 0,
+      "duration_ms": 25,
+      "output_tail": "OK: @Test delta 12 -> 38; gate thresholds intact"
+    },
+    {
+      "name": "hygiene:no-module-dropped",
+      "command": "git diff ckpt/m3a -- settings.gradle.kts",
+      "passed": true,
+      "exit_code": 0,
+      "duration_ms": 2,
+      "output_tail": "OK: settings.gradle.kts module includes intact"
+    },
+    {
+      "name": "hygiene:check-strings",
+      "command": "/usr/sbin/python3 tools/check-strings.py",
+      "passed": true,
+      "exit_code": 0,
+      "duration_ms": 162,
+      "output_tail": "OK: 130 UI source file(s), no new hardcoded strings (1 baselined)"
+    },
+    {
+      "name": "hygiene:check-translations",
+      "command": "/usr/sbin/python3 tools/check-translations.py",
+      "passed": true,
+      "exit_code": 0,
+      "duration_ms": 68,
+      "output_tail": "OK: 8 English source(s), no translated locales yet — nothing to compare, and that is the expected state before milestone 5. 20 locale(s) tracked: 1 source, 0 reviewed, 0 draft, 19 planned."
+    },
+    {
+      "name": "hygiene:check-schemas",
+      "command": "/usr/sbin/python3 tools/check-schemas.py",
+      "passed": true,
+      "exit_code": 0,
+      "duration_ms": 122,
+      "output_tail": "OK: 1 database(s), 10 exported schema(s) present and tracked by git"
+    },
+    {
+      "name": "hygiene:check-licenses",
+      "command": "/usr/sbin/python3 tools/check-licenses.py",
+      "passed": true,
+      "exit_code": 0,
+      "duration_ms": 371,
+      "output_tail": "OK: licence compliance verified — 59 Gradle catalog entries (382 cached POMs + 13 allowlist-only), 3 CMake FetchContent targets, 17 LICENSES.md components, Cargo: 8 crates; 0 GPL/LGPL/AGPL/SSPL violations."
+    },
+    {
+      "name": "hygiene:setup-ci-samba",
+      "command": "/usr/sbin/python3 tools/setup-ci-samba.py --self-test",
+      "passed": true,
+      "exit_code": 0,
+      "duration_ms": 354,
+      "output_tail": "smbd binary not installed; config & corpus staging verified"
+    },
+    {
+      "name": "gradle:m3b-roborazzi-and-detekt",
+      "command": "./gradlew --continue verifyRoborazziDebug detekt :core:ui:testDebugUnitTest :feature:library:testDebugUnitTest :feature:remote:testDebugUnitTest :feature:reader:testDebugUnitTest",
+      "passed": true,
+      "exit_code": 0,
+      "duration_ms": 3036,
+      "output_tail": "> Task :feature:remote:compileDebugKotlin UP-TO-DATE\n> Task :core:ui:finalizeTestRoborazziDebug\n> Task :feature:remote:processDebugJavaRes UP-TO-DATE\n> Task :feature:reader:kspDebugUnitTestKotlin UP-TO-DATE\n> Task :feature:remote:compileDebugJavaWithJavac UP-TO-DATE\n> Task :feature:library:compileDebugUnitTestKotlin UP-TO-DATE\n> Task :feature:remote:transformDebugClassesWithAsm UP-TO-DATE\n> Task :feature:library:processDebugUnitTestJavaRes UP-TO-DATE\n> Task :feature:remote:bundleLibCompileToJarDebug UP-TO-DATE\n> Task :feature:library:compileDebugUnitTestJavaWithJavac NO-SOURCE\n> Task :feature:remote:bundleLibRuntimeToJarDebug UP-TO-DATE\n> Task :feature:library:hiltCollectClassesDebugUnitTest UP-TO-DATE\n> Task :feature:reader:compileDebugUnitTestKotlin UP-TO-DATE\n> Task :feature:reader:processDebugUnitTestJavaRes UP-TO-DATE\n> Task :feature:reader:compileDebugUnitTestJavaWithJavac NO-SOURCE\n> Task :feature:reader:hiltCollectClassesDebugUnitTest UP-TO-DATE\n> Task :feature:remote:kspDebugUnitTestKotlin UP-TO-DATE\n> Task :feature:remote:compileDebugUnitTestKotlin UP-TO-DATE\n> Task :feature:library:hiltAggregateDepsDebugUnitTest UP-TO-DATE\n> Task :feature:remote:processDebugUnitTestJavaRes UP-TO-DATE\n> Task :feature:remote:compileDebugUnitTestJavaWithJavac NO-SOURCE\n> Task :feature:remote:hiltCollectClassesDebugUnitTest UP-TO-DATE\n> Task :feature:library:hiltJavaCompileDebugUnitTest NO-SOURCE\n> Task :feature:reader:hiltAggregateDepsDebugUnitTest UP-TO-DATE\n> Task :feature:reader:hiltJavaCompileDebugUnitTest NO-SOURCE\n> Task :feature:library:transformDebugUnitTestClassesWithAsm UP-TO-DATE\n> Task :feature:reader:transformDebugUnitTestClassesWithAsm UP-TO-DATE\n> Task :feature:remote:hiltAggregateDepsDebugUnitTest UP-TO-DATE\n> Task :feature:remote:hiltJavaCompileDebugUnitTest NO-SOURCE\n> Task :feature:library:testDebugUnitTest UP-TO-DATE\n> Task :feature:remote:transformDebugUnitTestClassesWithAsm UP-TO-DATE\n> Task :feature:reader:testDebugUnitTest UP-TO-DATE\n> Task :feature:remote:testDebugUnitTest UP-TO-DATE\n> Task :feature:remote:verifyRoborazziDebug UP-TO-DATE\n> Task :feature:remote:finalizeTestRoborazziDebug\n> Task :detekt\n\nBUILD SUCCESSFUL in 2s\n307 actionable tasks: 3 executed, 304 up-to-date\nConfiguration cache entry reused."
+    }
+  ]
+}

@@ -19,7 +19,7 @@
 | `ckpt/m2b` | **M2b**：PDF `FPDFAvail` 锁外拉块与 `IFSDK_PAUSE` 抢占 | `DONE` | `ckpt/m2a` | 2 Lanes | `ckpt/m2b` | `docs/checkpoints/m2b-report.json` |
 | `ckpt/m2c` | **M2c**（条件）：Rust `absx-smb` 合入与 Feature Flag | `SKIPPED (ADR-0001: 固化 SMBJ Async+GCM)` | `ckpt/spike-smb` (净胜≥30%) & `ckpt/m2a` | 2 Lanes | — | `docs/adr/0001-smb-transport-engine.md` |
 | `ckpt/m3a` | **M3a**：Room v10 整体迁移、Scan Safety 与离线转正 | `DONE` | `ckpt/m2a` | 1 Seam + 3 Lanes | `ckpt/m3a` | `docs/checkpoints/m3a-report.json` |
-| `ckpt/m3b` | **M3b**：Ink Editorial OLED v2 与统一混合书架 UI | `PENDING` | `ckpt/m2b` & `ckpt/m3a` | 1 Seam + 3 Lanes | — | `docs/checkpoints/m3b-report.json` |
+| `ckpt/m3b` | **M3b**：Ink Editorial OLED v2 与统一混合书架 UI | `DONE` | `ckpt/m2b` & `ckpt/m3a` | 1 Seam + 3 Lanes | `ckpt/m3b` | `docs/checkpoints/m3b-report.json` |
 
 ### 30 秒跨会话冷启动恢复指令（Cold-Start Resume）
 

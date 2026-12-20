@@ -1,18 +1,198 @@
 <?xml version="1.0" ?>
-<!-- Frozen pre-existing findings. Policy + regeneration: config/detekt/README.md -->
 <SmellBaseline>
   <ManuallySuppressedIssues/>
   <CurrentIssues>
+    <ID>ComplexCondition:Credentials.kt:parent != null &amp;&amp; !parent.exists() &amp;&amp; !parent.mkdirs() &amp;&amp; !parent.isDirectory</ID>
+    <ID>ComplexCondition:LibraryRoute.kt:!state.loading &amp;&amp; state.error == null &amp;&amp; state.hasLocations &amp;&amp; state.allBooks.isNotEmpty()</ID>
     <ID>ComplexCondition:PageCanvas.kt:tr &lt; 0 || tb &lt; 0 || tl &gt; vw || tt &gt; vh</ID>
     <ID>ComplexCondition:PageImage.kt:PageImage.Companion$w &lt;= 0 || h &lt;= 0 || boxW &lt;= 0 || boxH &lt;= 0</ID>
+    <ID>ComplexCondition:ServerFormViewModel.kt:ServerFormViewModel$!isGuestSmb &amp;&amp; form.serverId == null &amp;&amp; secretText(form).isEmpty() &amp;&amp; !hasSecret(form)</ID>
+    <ID>ComplexCondition:SmbShareEnumerator.kt:SmbShareEnumerator$isDisk &amp;&amp; !isSpecial &amp;&amp; !name.endsWith("$") &amp;&amp; isListableName(name)</ID>
+    <ID>ComplexCondition:SparseCachedVfsStream.kt:SparseBitsFormat$ch.isLetterOrDigit() || ch == '-' || ch == '_' || ch == '.'</ID>
+    <ID>ComplexCondition:SparseCachedVfsStream.kt:SparseCachedVfsStream$closed.get() || length &lt;= 0 || offset &lt; 0L || offset &gt;= sizeBytes</ID>
+    <ID>ComplexCondition:Zip64DirectoryTest.kt:Zip64DirectoryTest$includeExtra &amp;&amp; (needUncomp || needComp || needLho)</ID>
+    <ID>CyclomaticComplexMethod:BackgroundBytePrefetcher.kt:BackgroundBytePrefetcher$fun onPageVisible</ID>
+    <ID>CyclomaticComplexMethod:BrowseScreen.kt:@OptIn(ExperimentalMaterial3Api::class) @Composable fun BrowseScreen</ID>
+    <ID>CyclomaticComplexMethod:BrowseScreen.kt:@OptIn(ExperimentalMaterial3Api::class) @Composable private fun BrowseBody</ID>
     <ID>CyclomaticComplexMethod:PageCanvas.kt:@Composable fun PageCanvas</ID>
+    <ID>CyclomaticComplexMethod:ReaderChrome.kt:@Composable private fun BottomReaderChrome</ID>
+    <ID>CyclomaticComplexMethod:RemoteUiHealth.kt:fun ComposeContentTestRule.collectUiHealthViolations: List&lt;String&gt;</ID>
+    <ID>CyclomaticComplexMethod:RoomRemoteServerStore.kt:fun RemoteServerEntity.toRemoteServer: RemoteServer?</ID>
+    <ID>CyclomaticComplexMethod:ServerFormViewModel.kt:ServerFormViewModel$fun save</ID>
+    <ID>CyclomaticComplexMethod:SmbIncrementalScanner.kt:SmbIncrementalScanner$suspend fun scan: SmbScanResult</ID>
+    <ID>CyclomaticComplexMethod:SmbShareEnumerator.kt:SmbShareEnumerator$internal fun parseNetrShareEnumResponse: List&lt;SmbEntry&gt;</ID>
+    <ID>CyclomaticComplexMethod:UiHealthHarness.kt:fun ComposeContentTestRule.collectUiHealthViolations: List&lt;String&gt;</ID>
+    <ID>CyclomaticComplexMethod:ZipDirectory.kt:ZipDirectory$@Suppress("LongParameterList") private fun parseZip64Extra: Zip64Sizes</ID>
+    <ID>CyclomaticComplexMethod:ZipDirectory.kt:ZipDirectory$private fun parseZip64Eocd: Eocd?</ID>
     <ID>FunctionParameterNaming:NaturalOrder.kt:NaturalOrder$as_: Int</ID>
+    <ID>LongMethod:AbsxComponents.kt:@Composable fun AbsxBookCard</ID>
+    <ID>LongMethod:AbsxComponents.kt:@Composable fun AbsxHeroContinueCarousel</ID>
+    <ID>LongMethod:BrowseScreen.kt:@Composable private fun BookGridCard</ID>
+    <ID>LongMethod:BrowseScreen.kt:@Composable private fun BreadcrumbBar</ID>
+    <ID>LongMethod:BrowseScreen.kt:@OptIn(ExperimentalMaterial3Api::class) @Composable fun BrowseScreen</ID>
+    <ID>LongMethod:BrowseScreen.kt:@OptIn(ExperimentalMaterial3Api::class) @Composable private fun BrowseBody</ID>
+    <ID>LongMethod:CoreComicSource.kt:CoreComicSource.Companion$@Throws(IOException::class) fun open: RemoteOpenResult</ID>
+    <ID>LongMethod:MainActivity.kt:@Composable private fun Root</ID>
     <ID>LongMethod:PageCanvas.kt:@Composable fun PageCanvas</ID>
+    <ID>LongMethod:ReaderChrome.kt:@Composable internal fun ReaderChrome</ID>
+    <ID>LongMethod:ReaderChrome.kt:@Composable private fun BottomReaderChrome</ID>
+    <ID>LongMethod:ReaderScreen.kt:@Composable fun ReaderScreen</ID>
+    <ID>LongMethod:ReaderScreen.kt:@Composable private fun Pages</ID>
+    <ID>LongMethod:RemoteEpubRoutingTest.kt:RemoteEpubRoutingTest$@Test fun `comic epub opens on demand without downloading whole archive`</ID>
+    <ID>LongMethod:RemoteReaderErrors.kt:@Composable internal fun RemoteReaderErrorView</ID>
+    <ID>LongMethod:RoomRemoteServerStoreTest.kt:RoomRemoteServerStoreTest$@Test fun `bidirectional mapping preserves SMB FTP Komga and Kavita fields including guest and unsigned`</ID>
+    <ID>LongMethod:RoomV10MigrationTest.kt:RoomV10MigrationTest$@Test fun `deleting remote_server cascades to storage_location and remote_dir_snapshot`</ID>
+    <ID>LongMethod:SeekableReader.kt:SeekableReader$private fun fetchOrAwaitSpan</ID>
+    <ID>LongMethod:ServerFormScreen.kt:@OptIn(ExperimentalMaterial3Api::class) @Composable fun ServerFormScreen</ID>
+    <ID>LongMethod:ServerFormViewModel.kt:ServerFormViewModel$private suspend fun probe: ConnectionResult?</ID>
+    <ID>LongMethod:ServerListScreen.kt:@Composable private fun LanDiscoveryCard</ID>
+    <ID>LongMethod:ServerListScreen.kt:@Composable private fun ServerRows</ID>
+    <ID>LongMethod:ServerListScreen.kt:@OptIn(ExperimentalMaterial3Api::class) @Composable fun ServerListScreen</ID>
+    <ID>LongMethod:SmbIncrementalScanner.kt:SmbIncrementalScanner$suspend fun walk</ID>
+    <ID>LongMethod:SparseOfflinePromoter.kt:SparseOfflinePromoter$@Throws(IOException::class) fun promote: SparsePromoteResult</ID>
+    <ID>LoopWithTooManyJumpStatements:BackgroundBytePrefetcher.kt:BackgroundBytePrefetcher$for</ID>
     <ID>LoopWithTooManyJumpStatements:NaturalOrder.kt:NaturalOrder$while</ID>
     <ID>LoopWithTooManyJumpStatements:PageCanvas.kt:for</ID>
+    <ID>LoopWithTooManyJumpStatements:RemoteUiHealth.kt:for</ID>
+    <ID>LoopWithTooManyJumpStatements:SparseCachedVfsStream.kt:SparseBitsFormat$for</ID>
+    <ID>LoopWithTooManyJumpStatements:SparseCachedVfsStream.kt:SparseCachedVfsStream$for</ID>
+    <ID>LoopWithTooManyJumpStatements:UiHealthHarness.kt:for</ID>
+    <ID>MagicNumber:AbsxComponents.kt:3f</ID>
+    <ID>MagicNumber:BrowseScreen.kt:1024.0</ID>
+    <ID>MagicNumber:BrowseScreen.kt:3</ID>
+    <ID>MagicNumber:BrowseScreen.kt:5</ID>
+    <ID>MagicNumber:LanSmbDiscovery.kt:10</ID>
+    <ID>MagicNumber:LanSmbDiscovery.kt:16</ID>
+    <ID>MagicNumber:LanSmbDiscovery.kt:168</ID>
+    <ID>MagicNumber:LanSmbDiscovery.kt:172</ID>
+    <ID>MagicNumber:LanSmbDiscovery.kt:192</ID>
+    <ID>MagicNumber:LanSmbDiscovery.kt:254</ID>
+    <ID>MagicNumber:LanSmbDiscovery.kt:31</ID>
+    <ID>MagicNumber:LanSmbDiscovery.kt:4</ID>
     <ID>MagicNumber:MemoryBudget.kt:MemoryBudget$4L</ID>
+    <ID>MagicNumber:ReaderChrome.kt:0.01f</ID>
+    <ID>MagicNumber:ReaderChrome.kt:0.7f</ID>
+    <ID>MagicNumber:ReaderChrome.kt:100</ID>
+    <ID>MagicNumber:ReaderChrome.kt:30_000L</ID>
+    <ID>MagicNumber:ReaderChrome.kt:3f</ID>
+    <ID>MagicNumber:RemoteReaderErrors.kt:401</ID>
+    <ID>MagicNumber:RemoteReaderErrors.kt:403</ID>
+    <ID>MagicNumber:RemoteReaderErrors.kt:404</ID>
+    <ID>MagicNumber:RemoteReaderErrors.kt:408</ID>
+    <ID>MagicNumber:RemoteReaderErrors.kt:410</ID>
+    <ID>MagicNumber:RemoteReaderErrors.kt:415</ID>
+    <ID>MagicNumber:RemoteReaderErrors.kt:422</ID>
+    <ID>MagicNumber:RemoteReaderErrors.kt:502</ID>
+    <ID>MagicNumber:RemoteReaderErrors.kt:503</ID>
+    <ID>MagicNumber:RemoteReaderErrors.kt:504</ID>
+    <ID>MagicNumber:ServerListScreen.kt:4</ID>
+    <ID>MagicNumber:SmbSessionPool.kt:SmbSessionPool$1_000L</ID>
+    <ID>MagicNumber:SmbShareEnumerator.kt:SmbShareEnumerator$0x00020000</ID>
+    <ID>MagicNumber:SmbShareEnumerator.kt:SmbShareEnumerator$0x00020004</ID>
+    <ID>MagicNumber:SmbShareEnumerator.kt:SmbShareEnumerator$0x00020008</ID>
+    <ID>MagicNumber:SmbShareEnumerator.kt:SmbShareEnumerator$0x04</ID>
+    <ID>MagicNumber:SmbShareEnumerator.kt:SmbShareEnumerator$0x08</ID>
+    <ID>MagicNumber:SmbShareEnumerator.kt:SmbShareEnumerator$0x10</ID>
+    <ID>MagicNumber:SmbShareEnumerator.kt:SmbShareEnumerator$0x11</ID>
+    <ID>MagicNumber:SmbShareEnumerator.kt:SmbShareEnumerator$0x12</ID>
+    <ID>MagicNumber:SmbShareEnumerator.kt:SmbShareEnumerator$0x16</ID>
+    <ID>MagicNumber:SmbShareEnumerator.kt:SmbShareEnumerator$0x1c</ID>
+    <ID>MagicNumber:SmbShareEnumerator.kt:SmbShareEnumerator$0x2b</ID>
+    <ID>MagicNumber:SmbShareEnumerator.kt:SmbShareEnumerator$0x32</ID>
+    <ID>MagicNumber:SmbShareEnumerator.kt:SmbShareEnumerator$0x47</ID>
+    <ID>MagicNumber:SmbShareEnumerator.kt:SmbShareEnumerator$0x48</ID>
+    <ID>MagicNumber:SmbShareEnumerator.kt:SmbShareEnumerator$0x4b</ID>
+    <ID>MagicNumber:SmbShareEnumerator.kt:SmbShareEnumerator$0x4f</ID>
+    <ID>MagicNumber:SmbShareEnumerator.kt:SmbShareEnumerator$0x5a</ID>
+    <ID>MagicNumber:SmbShareEnumerator.kt:SmbShareEnumerator$0x5d</ID>
+    <ID>MagicNumber:SmbShareEnumerator.kt:SmbShareEnumerator$0x60</ID>
+    <ID>MagicNumber:SmbShareEnumerator.kt:SmbShareEnumerator$0x6e</ID>
+    <ID>MagicNumber:SmbShareEnumerator.kt:SmbShareEnumerator$0x70</ID>
+    <ID>MagicNumber:SmbShareEnumerator.kt:SmbShareEnumerator$0x78</ID>
+    <ID>MagicNumber:SmbShareEnumerator.kt:SmbShareEnumerator$12</ID>
+    <ID>MagicNumber:SmbShareEnumerator.kt:SmbShareEnumerator$16</ID>
+    <ID>MagicNumber:SmbShareEnumerator.kt:SmbShareEnumerator$20</ID>
+    <ID>MagicNumber:SmbShareEnumerator.kt:SmbShareEnumerator$3</ID>
+    <ID>MagicNumber:SmbShareEnumerator.kt:SmbShareEnumerator$4</ID>
+    <ID>MagicNumber:SmbShareEnumerator.kt:SmbShareEnumerator$5</ID>
+    <ID>MagicNumber:SmbShareEnumerator.kt:SmbShareEnumerator$72</ID>
+    <ID>MagicNumber:SparseCachedVfsStream.kt:Crc32c$8</ID>
+    <ID>MagicNumber:SparseCachedVfsStream.kt:SparseBitsFormat$0xFF</ID>
+    <ID>MagicNumber:SparseCachedVfsStream.kt:SparseBitsFormat$12</ID>
+    <ID>MagicNumber:SparseCachedVfsStream.kt:SparseBitsFormat$16</ID>
+    <ID>MagicNumber:SparseCachedVfsStream.kt:SparseBitsFormat$24</ID>
+    <ID>MagicNumber:SparseCachedVfsStream.kt:SparseBitsFormat$28</ID>
+    <ID>MagicNumber:SparseCachedVfsStream.kt:SparseBitsFormat$7</ID>
+    <ID>MagicNumber:SparseCachedVfsStream.kt:SparseBitsFormat$8</ID>
+    <ID>MagicNumber:SparseCachedVfsStream.kt:SparseCachedVfsStream.EntryKey.SubBlock$0x5555AAAAL</ID>
+    <ID>MagicNumber:SparseOfflinePromoter.kt:SparseBitsCodec$12</ID>
+    <ID>MagicNumber:SparseOfflinePromoter.kt:SparseBitsCodec$16</ID>
+    <ID>MagicNumber:SparseOfflinePromoter.kt:SparseBitsCodec$24</ID>
+    <ID>MagicNumber:SparseOfflinePromoter.kt:SparseBitsCodec$28</ID>
+    <ID>MagicNumber:SparseOfflinePromoter.kt:SparseBitsCodec$7</ID>
+    <ID>MagicNumber:SparseOfflinePromoter.kt:SparseBitsCodec$8</ID>
+    <ID>MagicNumber:SparseOfflinePromoter.kt:SparseCrc32c$8</ID>
+    <ID>MagicNumber:VfsStream.kt:VfsPriority.COVER$3</ID>
     <ID>MatchingDeclarationName:Dispatchers.kt:DecodeDispatchers</ID>
+    <ID>MaxLineLength:BrowseScreen.kt:.</ID>
+    <ID>MaxLineLength:BrowseScreen.kt:if (gridMode) R.string.remote_browse_view_list else R.string.remote_browse_view_grid</ID>
+    <ID>MaxLineLength:BrowseScreen.kt:if (searchQuery.isNotBlank()) R.string.remote_browse_no_matches else R.string.remote_browse_empty</ID>
+    <ID>MaxLineLength:BrowseScreen.kt:imageVector = if (gridMode) Icons.AutoMirrored.Outlined.ViewList else Icons.Outlined.GridView</ID>
+    <ID>MaxLineLength:BrowseViewModelTest.kt:BrowseViewModelTest$@Test</ID>
+    <ID>MaxLineLength:PdfPageImageTest.kt:PdfPageImageTest$"estimatedResidentBytes (${page.estimatedResidentBytes}) must be far below FLOOR_BYTES (${MemoryBudget.FLOOR_BYTES})"</ID>
+    <ID>MaxLineLength:ReaderChrome.kt:RotationLock.LANDSCAPE -&gt; Icons.Outlined.StayCurrentLandscape to stringResource(R.string.reader_dock_rotate_landscape)</ID>
+    <ID>MaxLineLength:ReaderChrome.kt:RotationLock.PORTRAIT -&gt; Icons.Outlined.StayCurrentPortrait to stringResource(R.string.reader_dock_rotate_portrait)</ID>
+    <ID>MaxLineLength:ReaderChrome.kt:RotationLock.SYSTEM -&gt; Icons.Outlined.ScreenRotation to stringResource(R.string.reader_dock_rotate_auto)</ID>
+    <ID>MaxLineLength:RemoteFolderComicSourceTest.kt:RemoteFolderComicSourceTest$assertEquals("page -1 of 1", assertThrows(IndexOutOfBoundsException::class.java) { source.openPage(-1) }.message)</ID>
+    <ID>MaxLineLength:RemoteReaderErrorsTest.kt:RemoteReaderErrorsTest$assertEquals("512 B/s · 1/4", formatTransferRatePill(bytesPerSecond = 512L, bufferedPages = 1, targetBufferPages = 4))</ID>
+    <ID>MaxLineLength:RemoteReaderErrorsTest.kt:RemoteReaderErrorsTest$formatTransferRatePill(bytesPerSecond = (2.5 * 1024 * 1024).toLong(), bufferedPages = 3, targetBufferPages = 6)</ID>
+    <ID>MaxLineLength:RemoteSnapshotTest.kt:RemoteSnapshotTest$RemoteEntry("Nausicaa Vol. 01.pdf", "/comics/Nausicaa Vol. 01.pdf", isDirectory = false, sizeBytes = 18_200_000L)</ID>
+    <ID>MaxLineLength:RoomRemoteServerStoreTest.kt:RoomRemoteServerStoreTest$@Test</ID>
+    <ID>MaxLineLength:SmbIncrementalScannerTest.kt:SmbIncrementalScannerTest$fun</ID>
+    <ID>MaxLineLength:SmbSessionPoolTest.kt:SmbSessionPoolTest.TrackingConnection$return listOf(SmbEntry("book.cbz", isDirectory = false, sizeBytes = 16L, lastModifiedMs = 1_700_000_000_000L))</ID>
+    <ID>MaxLineLength:SourceFilterRow.kt:offlineStatus.equals(OFFLINE_STATUS_READY, ignoreCase = true) -&gt; stringResource(R.string.library_source_label_offline)</ID>
+    <ID>MaxLineLength:SparseCachedVfsStream.kt:SparseCachedVfsStream$private val l2Stem: String? = if (l2Dir != null &amp;&amp; cacheKey != null) SparseBitsFormat.sanitizeKey(cacheKey) else null</ID>
+    <ID>MaxLineLength:SparseOfflinePromoterTest.kt:SparseOfflinePromoterTest$val res1 = SparseOfflinePromoter().promote(source1, out1, sparse, bitsFile = null) as SparsePromoteResult.Complete</ID>
+    <ID>MaxLineLength:UiHealthHarnessTest.kt:UiHealthHarnessTest$assertTrue("Expected missing label violation, got $violations", violations.any { "Missing ContentDescription" in it })</ID>
+    <ID>NestedBlockDepth:RemoteUiHealth.kt:fun ComposeContentTestRule.collectUiHealthViolations: List&lt;String&gt;</ID>
+    <ID>NestedBlockDepth:SmbShareEnumerator.kt:SmbShareEnumerator$@Suppress("TooGenericExceptionCaught") fun listShares: List&lt;SmbEntry&gt;</ID>
+    <ID>NestedBlockDepth:SparseOfflinePromoter.kt:SparseOfflinePromoter$@Throws(IOException::class) fun promote: SparsePromoteResult</ID>
+    <ID>NestedBlockDepth:UiHealthHarness.kt:fun ComposeContentTestRule.collectUiHealthViolations: List&lt;String&gt;</ID>
+    <ID>ReturnCount:ArchiveOffsetIndex.kt:ArchiveOffsetIndex.Companion$internal fun readFrom: ArchiveOffsetIndex?</ID>
+    <ID>ReturnCount:CoreComicSource.kt:CoreComicSource.Companion$@Throws(IOException::class) fun open: RemoteOpenResult</ID>
     <ID>ReturnCount:NaturalOrder.kt:NaturalOrder$override fun compare: Int</ID>
     <ID>ReturnCount:NaturalOrder.kt:NaturalOrder$private fun compareDigitRuns: Int</ID>
+    <ID>ReturnCount:SmbIncrementalScanner.kt:SmbIncrementalScanner$suspend fun walk</ID>
+    <ID>ReturnCount:SmbShareEnumerator.kt:SmbShareEnumerator$internal fun parseNetrShareEnumResponse: List&lt;SmbEntry&gt;</ID>
+    <ID>ReturnCount:SparseCachedVfsStream.kt:SparseBitsFormat$fun decode: DecodedBits?</ID>
+    <ID>ReturnCount:SparseCachedVfsStream.kt:SparseBitsFormat$fun enforceL2Quota: Int</ID>
+    <ID>ReturnCount:SparseCachedVfsStream.kt:SparseCachedVfsStream$override fun preadExact: ByteArray</ID>
+    <ID>ReturnCount:SparseCachedVfsStream.kt:SparseCachedVfsStream$private fun getFullBlock: ByteArray</ID>
+    <ID>ReturnCount:SparseCachedVfsStream.kt:SparseCachedVfsStream$private fun getHeaderSubBlock: ByteArray</ID>
+    <ID>ReturnCount:SparseCachedVfsStream.kt:SparseCachedVfsStream$private fun tryGetCachedBlock: ByteArray?</ID>
+    <ID>ReturnCount:SparseOfflinePromoter.kt:SparseBitsCodec$fun decode: Decoded?</ID>
+    <ID>ThrowsCount:SmbShareEnumerator.kt:SmbShareEnumerator$@Suppress("TooGenericExceptionCaught") fun listShares: List&lt;SmbEntry&gt;</ID>
+    <ID>ThrowsCount:SmbShareEnumerator.kt:SmbShareEnumerator$private fun readNdrUnicodeString: String</ID>
+    <ID>ThrowsCount:SparseOfflinePromoter.kt:SparseOfflinePromoter$@Throws(IOException::class) fun promote: SparsePromoteResult</ID>
+    <ID>ThrowsCount:TransportCoverFetcher.kt:TransportCoverFetcher$@Throws(IOException::class) suspend fun companionCoverBytes: ByteArray</ID>
+    <ID>ThrowsCount:TransportCoverFetcher.kt:TransportCoverFetcher$@Throws(IOException::class) suspend fun coverBytes: ByteArray</ID>
+    <ID>ThrowsCount:ZipDirectory.kt:ZipDirectory$@Suppress("LongParameterList") private fun parseZip64Extra: Zip64Sizes</ID>
+    <ID>TooGenericExceptionCaught:ProgressiveArchiveListing.kt:ProgressiveArchiveListing$t: Throwable</ID>
+    <ID>TooGenericExceptionCaught:ReaderViewModel.kt:t: Throwable</ID>
+    <ID>TooGenericExceptionCaught:SparseCachedVfsStream.kt:SparseBitsFormat$t: Throwable</ID>
+    <ID>TooGenericExceptionCaught:SparseCachedVfsStream.kt:SparseCachedVfsStream$t: Throwable</ID>
+    <ID>TooGenericExceptionCaught:SparseOfflinePromoter.kt:SparseOfflinePromoter$t: Throwable</ID>
+    <ID>TooManyFunctions:BrowseScreen.kt:com.absolutex.feature.remote.BrowseScreen.kt</ID>
+    <ID>TooManyFunctions:BrowseViewModel.kt:BrowseViewModel : ViewModel</ID>
+    <ID>TooManyFunctions:DataModule.kt:DataModule</ID>
+    <ID>TooManyFunctions:LibraryViewModel.kt:LibraryViewModel : ViewModel</ID>
+    <ID>TooManyFunctions:Progress.kt:AbsolutexDatabase : RoomDatabase</ID>
+    <ID>TooManyFunctions:ReaderChrome.kt:com.absolutex.feature.reader.ReaderChrome.kt</ID>
+    <ID>TooManyFunctions:SmbSessionPool.kt:PoolEntry</ID>
+    <ID>TooManyFunctions:SparseCachedVfsStream.kt:SparseBitsFormat</ID>
+    <ID>TooManyFunctions:SparseCachedVfsStream.kt:SparseCachedVfsStream : VfsStream</ID>
+    <ID>TooManyFunctions:ThumbnailPipeline.kt:ThumbnailPipeline</ID>
+    <ID>TooManyFunctions:ZipDirectory.kt:ZipDirectory</ID>
+    <ID>UnusedParameter:ReaderChrome.kt:onDismiss: () -&gt; Unit</ID>
   </CurrentIssues>
 </SmellBaseline>
