@@ -9,6 +9,7 @@ import com.absolutex.remote.core.RemoteBookOpener
 import com.absolutex.remote.core.RemoteOpenResult
 import com.absolutex.remote.core.TransportBookOpener
 import com.absolutex.remote.core.TransportCoverFetcher
+import com.absolutex.remote.smb.SmbSessionPool
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -57,6 +58,10 @@ object RemoteModule {
      * Dedicated L1/L2 WebP thumbnail pipeline for remote browsing. Uses its own cache directory
      * so its disk journal never contends with the reader's `ThumbPipelineHolder` ("thumbs").
      */
+    @Provides
+    @Singleton
+    fun smbSessionPool(): SmbSessionPool = SmbSessionPool()
+
     @Provides
     @Singleton
     fun remoteThumbnailPipeline(@ApplicationContext context: Context): ThumbnailPipeline =

@@ -44,7 +44,7 @@ private const val MAX_URL_LENGTH = 2048
  */
 fun validateSmb(server: SmbServer): String? {
     if (server.host.isBlank()) return "SMB host must not be blank"
-    if (server.username.isBlank()) return "SMB username must not be blank"
+    if (!server.isGuest && server.username.isBlank()) return "SMB username must not be blank"
     if (server.port !in MIN_PORT..MAX_PORT) return "SMB port out of range: ${server.port}"
     if (server.path.isNotBlank() && hasParentEscape(server.path)) {
         return "SMB path must not escape its root: ${server.path}"

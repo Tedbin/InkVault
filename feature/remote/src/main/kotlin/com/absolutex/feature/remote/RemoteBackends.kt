@@ -8,8 +8,9 @@ import com.absolutex.remote.ftp.bind
 import com.absolutex.remote.smb.SmbCredentialStore
 import com.absolutex.remote.smb.SmbEntry
 import com.absolutex.remote.smb.SmbLocation
+import com.absolutex.remote.smb.SmbSessionPool
 import com.absolutex.remote.smb.SmbShareEnumerator
-import com.absolutex.remote.smb.SmbjTransport
+import com.absolutex.remote.smb.SmbTransport
 import com.absolutex.remote.smb.bind
 import com.absolutex.remote.sync.FtpServer
 import com.absolutex.remote.sync.SmbServer
@@ -27,7 +28,10 @@ import javax.inject.Inject
  */
 class SmbBookBackend @Inject constructor(
     private val secrets: SyncSecrets,
+    private val sessionPool: SmbSessionPool,
 ) {
+    constructor(secrets: SyncSecrets) : this(secrets, SmbSessionPool())
+
     fun transportFor(server: SmbServer, path: String): RangeTransport {
         // Presence check only: the transport retrieves (and zeroes) its own copy later
         // through smbStore, so this copy must not outlive the check. A live plaintext
@@ -38,14 +42,19 @@ class SmbBookBackend @Inject constructor(
             password.fill(Char.MIN_VALUE)
         }
         val location = server.toLocation(path)
-        return SmbjTransport(location, smbStore(server.id, server.isGuest), server.id).bind(location.path)
+        return sessionPool.acquire(
+            location = location,
+            credentials = smbStore(server.id, server.isGuest),
+            credentialAlias = server.id,
+            serverId = server.id,
+        ).bind(location.path)
     }
 
     /**
-     * Unbound share transport for folder listing: same credentials, no file attached. The
-     * caller closes it after listing — one transport per listing pass, never shared.
+     * Unbound share transport lease for folder listing: shares the pooled session/handles with
+     * cover fetches and book opens; closing the lease releases only the caller's reference.
      */
-    fun listingTransport(server: SmbServer, shareOverride: String? = null): SmbjTransport {
+    fun listingTransport(server: SmbServer, shareOverride: String? = null): SmbTransport {
         // Presence check only, same discipline as transportFor above: the transport pulls
         // (and zeroes) its own copy later, so this copy dies with the check.
         if (!server.isGuest) {
@@ -55,7 +64,12 @@ class SmbBookBackend @Inject constructor(
         }
         val effective = if (shareOverride != null) server.copy(share = shareOverride) else server
         val location = effective.toLocation(effective.path.ifBlank { ROOT_PATH })
-        return SmbjTransport(location, smbStore(server.id, server.isGuest), server.id)
+        return sessionPool.acquire(
+            location = location,
+            credentials = smbStore(server.id, server.isGuest),
+            credentialAlias = server.id,
+            serverId = server.id,
+        )
     }
 
     /** Enumerates visible disk shares on [server] when no fixed share was configured. */

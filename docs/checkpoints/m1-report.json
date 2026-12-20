@@ -1,0 +1,99 @@
+{
+  "milestone": "m1",
+  "git_sha": "6eb37589b616a97b7a141e6a9a21b4252826e61a",
+  "base_ref": "ckpt/m0",
+  "timestamp_utc": "2026-12-20T01:39:10Z",
+  "skip_gradle": false,
+  "overall_passed": true,
+  "anti_cheat": {
+    "passed": true,
+    "golden_tamper": false,
+    "test_or_threshold_tamper": false,
+    "conflict_markers": false,
+    "allow_golden_update": false,
+    "allow_test_removal": false,
+    "violations": []
+  },
+  "checks": [
+    {
+      "name": "anti-cheat:conflict-markers",
+      "command": "git grep -nE conflict-markers (ci.yml parity)",
+      "passed": true,
+      "exit_code": 0,
+      "duration_ms": 37,
+      "output_tail": "OK: zero conflict markers in tracked workspace files"
+    },
+    {
+      "name": "anti-cheat:golden-tamper",
+      "command": "git diff --no-renames --name-status ckpt/m0 (golden PNG guard)",
+      "passed": true,
+      "exit_code": 0,
+      "duration_ms": 7,
+      "output_tail": "OK: no tracked golden PNGs modified or deleted"
+    },
+    {
+      "name": "anti-cheat:test-or-threshold-tamper",
+      "command": "git diff ckpt/m0 (@Test count & tools/check-*.py AST threshold guard)",
+      "passed": true,
+      "exit_code": 0,
+      "duration_ms": 52,
+      "output_tail": "OK: @Test delta 159 -> 210; gate thresholds intact"
+    },
+    {
+      "name": "hygiene:no-module-dropped",
+      "command": "git diff ckpt/m0 -- settings.gradle.kts",
+      "passed": true,
+      "exit_code": 0,
+      "duration_ms": 1,
+      "output_tail": "OK: settings.gradle.kts module includes intact"
+    },
+    {
+      "name": "hygiene:check-strings",
+      "command": "/usr/sbin/python3 tools/check-strings.py",
+      "passed": true,
+      "exit_code": 0,
+      "duration_ms": 125,
+      "output_tail": "OK: 125 UI source file(s), no new hardcoded strings (1 baselined)"
+    },
+    {
+      "name": "hygiene:check-translations",
+      "command": "/usr/sbin/python3 tools/check-translations.py",
+      "passed": true,
+      "exit_code": 0,
+      "duration_ms": 58,
+      "output_tail": "OK: 8 English source(s), no translated locales yet — nothing to compare, and that is the expected state before milestone 5. 20 locale(s) tracked: 1 source, 0 reviewed, 0 draft, 19 planned."
+    },
+    {
+      "name": "hygiene:check-schemas",
+      "command": "/usr/sbin/python3 tools/check-schemas.py",
+      "passed": true,
+      "exit_code": 0,
+      "duration_ms": 153,
+      "output_tail": "OK: 1 database(s), 9 exported schema(s) present and tracked by git"
+    },
+    {
+      "name": "hygiene:check-licenses",
+      "command": "/usr/sbin/python3 tools/check-licenses.py",
+      "passed": true,
+      "exit_code": 0,
+      "duration_ms": 292,
+      "output_tail": "OK: licence compliance verified — 59 Gradle catalog entries (351 cached POMs + 16 allowlist-only), 3 CMake FetchContent targets, 17 LICENSES.md components, Cargo: 0 crates (no native/**/Cargo.toml present; skipped); 0 GPL/LGPL/AGPL/SSPL violations."
+    },
+    {
+      "name": "hygiene:setup-ci-samba",
+      "command": "/usr/sbin/python3 tools/setup-ci-samba.py --self-test",
+      "passed": true,
+      "exit_code": 0,
+      "duration_ms": 318,
+      "output_tail": "smbd binary not installed; config & corpus staging verified"
+    },
+    {
+      "name": "gradle:m1-unit-tests",
+      "command": "./gradlew --continue :remote:smb:testDebugUnitTest :core:thumbnails:testDebugUnitTest :remote:core:test :source:pdf:testDebugUnitTest :source:folder:test :feature:reader:testDebugUnitTest :feature:remote:testDebugUnitTest",
+      "passed": true,
+      "exit_code": 0,
+      "duration_ms": 23840,
+      "output_tail": "...te/src/main/kotlin/com/absolutex/feature/remote/ServerListScreen.kt:82:47 'val Icons.Filled.ArrowBack: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Filled.ArrowBack.\nw: file:///home/zyj/ClaudeProject/Absolutex/feature/remote/src/main/kotlin/com/absolutex/feature/remote/ServerListScreen.kt:245:47 'val Icons.Filled.KeyboardArrowRight: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Filled.KeyboardArrowRight.\n\n> Task :feature:reader:testDebugUnitTest\n\n> Task :feature:remote:compileDebugKotlin\nw: file:///home/zyj/ClaudeProject/Absolutex/feature/remote/src/main/kotlin/com/absolutex/feature/remote/BrowseScreen.kt:93:34 'fun <reified VM : ViewModel> hiltViewModel(viewModelStoreOwner: ViewModelStoreOwner = ..., key: String? = ...): VM' is deprecated. Moved to package: androidx.hilt.lifecycle.viewmodel.compose.\nw: file:///home/zyj/ClaudeProject/Absolutex/feature/remote/src/main/kotlin/com/absolutex/feature/remote/BrowseScreen.kt:826:41 'val Icons.Rounded.MenuBook: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Rounded.MenuBook.\nw: file:///home/zyj/ClaudeProject/Absolutex/feature/remote/src/main/kotlin/com/absolutex/feature/remote/ServerFormScreen.kt:52:38 'fun <reified VM : ViewModel> hiltViewModel(viewModelStoreOwner: ViewModelStoreOwner = ..., key: String? = ...): VM' is deprecated. Moved to package: androidx.hilt.lifecycle.viewmodel.compose.\nw: file:///home/zyj/ClaudeProject/Absolutex/feature/remote/src/main/kotlin/com/absolutex/feature/remote/ServerListScreen.kt:63:38 'fun <reified VM : ViewModel> hiltViewModel(viewModelStoreOwner: ViewModelStoreOwner = ..., key: String? = ...): VM' is deprecated. Moved to package: androidx.hilt.lifecycle.viewmodel.compose.\nw: file:///home/zyj/ClaudeProject/Absolutex/feature/remote/src/main/kotlin/com/absolutex/feature/remote/ServerListScreen.kt:82:47 'val Icons.Filled.ArrowBack: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Filled.ArrowBack.\nw: file:///home/zyj/ClaudeProject/Absolutex/feature/remote/src/main/kotlin/com/absolutex/feature/remote/ServerListScreen.kt:245:47 'val Icons.Filled.KeyboardArrowRight: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Filled.KeyboardArrowRight.\n\n> Task :feature:remote:processDebugJavaRes UP-TO-DATE\n> Task :feature:remote:compileDebugJavaWithJavac\n> Task :feature:remote:transformDebugClassesWithAsm\n> Task :feature:remote:bundleLibRuntimeToJarDebug\n> Task :feature:remote:bundleLibCompileToJarDebug\n> Task :feature:remote:kspDebugUnitTestKotlin\n\n> Task :feature:remote:compileDebugUnitTestKotlin\nw: file:///home/zyj/ClaudeProject/Absolutex/feature/remote/src/test/kotlin/com/absolutex/feature/remote/RemoteSnapshotTest.kt:63:19 'fun createComposeRule(effectContext: CoroutineContext = ...): ComposeContentTestRule' is deprecated. Use `androidx.compose.ui.test.junit4.v2.createComposeRule` instead. The v2 APIs use StandardTestDispatcher instead of UnconfinedTestDispatcher, which aligns with standard coroutine behavior by queuing tasks rather than executing them immediately. Tests relying on immediate execution may require explicit synchronization. Please refer to the migration guide for more details.\n\n> Task :feature:remote:compileDebugUnitTestJavaWithJavac NO-SOURCE\n> Task :feature:remote:hiltCollectClassesDebugUnitTest\n> Task :feature:remote:processDebugUnitTestJavaRes UP-TO-DATE\n> Task :feature:remote:hiltAggregateDepsDebugUnitTest UP-TO-DATE\n> Task :feature:remote:hiltJavaCompileDebugUnitTest NO-SOURCE\n> Task :feature:remote:transformDebugUnitTestClassesWithAsm\n> Task :feature:remote:testDebugUnitTest\n> Task :feature:remote:finalizeTestRoborazziDebug SKIPPED\n\n[Incubating] Problems report is available at: file:///home/zyj/ClaudeProject/Absolutex/build/reports/problems/problems-report.html\n\nBUILD SUCCESSFUL in 23s\n282 actionable tasks: 24 executed, 3 from cache, 255 up-to-date\nConfiguration cache entry stored."
+    }
+  ]
+}
