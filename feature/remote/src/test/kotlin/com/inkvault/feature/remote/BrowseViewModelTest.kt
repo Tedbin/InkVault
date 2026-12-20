@@ -19,7 +19,10 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
-import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.ExecutorCoroutineDispatcher
+import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.runBlocking
+import java.util.concurrent.Executors
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -53,11 +56,14 @@ class BrowseViewModelTest {
     private val viewModelStore = ViewModelStore()
     private val historyScopes = mutableListOf<CoroutineScope>()
     private var vmKeySeq = 0
+    private lateinit var mainDispatcher: ExecutorCoroutineDispatcher
 
-    // viewModelScope runs on Dispatchers.Main: an eager test dispatcher keeps it synchronous.
+    // viewModelScope runs on Dispatchers.Main while listings/DataStore hop to Dispatchers.IO:
+    // a dedicated single-thread dispatcher avoids UnconfinedTestDispatcher cross-thread races.
     @OptIn(ExperimentalCoroutinesApi::class)
     @Before fun setMain() {
-        Dispatchers.setMain(UnconfinedTestDispatcher())
+        mainDispatcher = Executors.newSingleThreadExecutor().asCoroutineDispatcher()
+        Dispatchers.setMain(mainDispatcher)
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)
@@ -65,7 +71,9 @@ class BrowseViewModelTest {
         viewModelStore.clear()
         historyScopes.forEach { it.cancel() }
         historyScopes.clear()
+        runBlocking(mainDispatcher) {}
         Dispatchers.resetMain()
+        mainDispatcher.close()
     }
 
     private class FakeBrowser(

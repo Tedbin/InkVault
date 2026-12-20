@@ -116,17 +116,23 @@ class BrowseViewModel private constructor(
     private val _covers = MutableStateFlow<Map<String, CoverState>>(emptyMap())
     val coversByPath: StateFlow<Map<String, CoverState>> = _covers
 
-    val pinnedDirs: StateFlow<Set<String>> = history.observePinnedDirs(serverId)
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
+    val pinnedDirs: StateFlow<Set<String>> by lazy {
+        history.observePinnedDirs(serverId)
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
+    }
 
-    val mountedDirs: StateFlow<Set<String>> = history.observeMountedDirs(serverId)
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
+    val mountedDirs: StateFlow<Set<String>> by lazy {
+        history.observeMountedDirs(serverId)
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
+    }
 
-    val offlineStates: StateFlow<Map<String, String>> = (
-        offlineCopies?.observeAll()?.map { list ->
-            list.filter { it.serverId == serverId }.associate { it.bookPath to it.state }
-        } ?: MutableStateFlow(emptyMap())
-    ).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
+    val offlineStates: StateFlow<Map<String, String>> by lazy {
+        (
+            offlineCopies?.observeAll()?.map { list ->
+                list.filter { it.serverId == serverId }.associate { it.bookPath to it.state }
+            } ?: MutableStateFlow(emptyMap())
+        ).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
+    }
 
     /** Queues or marks a remote book entry for offline local caching (#43). */
     fun queueOfflineDownload(entry: RemoteEntry) {
