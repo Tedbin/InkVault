@@ -47,9 +47,11 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowLooper
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
+import java.util.concurrent.TimeUnit
 
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -153,6 +155,22 @@ class RemoteSnapshotTest {
             history,
             thumbnails,
         )
+    }
+
+    private fun awaitBrowseState(
+        vm: BrowseViewModel,
+        predicate: (BrowseState) -> Boolean,
+    ) {
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(15L)
+        while (!predicate(vm.state.value)) {
+            ShadowLooper.idleMainLooper()
+            if (!predicate(vm.state.value)) {
+                check(System.nanoTime() < deadline) {
+                    "Timed out waiting for BrowseViewModel state; last=${vm.state.value}"
+                }
+                Thread.sleep(10L)
+            }
+        }
     }
 
     private fun sampleEntries(): List<RemoteEntry> = listOf(
@@ -298,12 +316,12 @@ class RemoteSnapshotTest {
     @Config(qualifiers = DeviceQualifiers.PHONE_PORTRAIT)
     fun browse_content_phoneTrueBlack() {
         val vm = browseViewModel(ScriptedBrowser(entries = sampleEntries()))
+        awaitBrowseState(vm) { it is BrowseState.Content }
         compose.setContent {
             InkVaultTheme(darkTheme = true, trueBlack = true) {
                 BrowseScreen(viewModel = vm)
             }
         }
-        compose.waitUntil(15_000) { vm.state.value is BrowseState.Content }
         compose.waitForIdle()
         compose.assertUiHealth(checkTouchTargets = true)
         compose.onRoot().captureRoboImage(roborazziOptions = STRICT_ROBORAZZI_OPTIONS)
@@ -313,6 +331,7 @@ class RemoteSnapshotTest {
     @Config(qualifiers = DeviceQualifiers.SMALL_PHONE_RTL_150)
     fun browse_content_smallPhoneRtl150() {
         val vm = browseViewModel(ScriptedBrowser(entries = sampleEntries()))
+        awaitBrowseState(vm) { it is BrowseState.Content }
         compose.setContent {
             val base = LocalDensity.current
             CompositionLocalProvider(
@@ -324,7 +343,6 @@ class RemoteSnapshotTest {
                 }
             }
         }
-        compose.waitUntil(15_000) { vm.state.value is BrowseState.Content }
         compose.waitForIdle()
         compose.assertUiHealth(checkTouchTargets = true)
         compose.onRoot().captureRoboImage(roborazziOptions = STRICT_ROBORAZZI_OPTIONS)
@@ -334,12 +352,12 @@ class RemoteSnapshotTest {
     @Config(qualifiers = DeviceQualifiers.TABLET_LANDSCAPE)
     fun browse_content_tabletLandscape() {
         val vm = browseViewModel(ScriptedBrowser(entries = sampleEntries()))
+        awaitBrowseState(vm) { it is BrowseState.Content }
         compose.setContent {
             InkVaultTheme(darkTheme = true, trueBlack = true) {
                 BrowseScreen(viewModel = vm)
             }
         }
-        compose.waitUntil(15_000) { vm.state.value is BrowseState.Content }
         compose.waitForIdle()
         compose.assertUiHealth(checkTouchTargets = true)
         compose.onRoot().captureRoboImage(roborazziOptions = STRICT_ROBORAZZI_OPTIONS)
@@ -349,12 +367,12 @@ class RemoteSnapshotTest {
     @Config(qualifiers = DeviceQualifiers.PHONE_PORTRAIT)
     fun browse_error_phoneTrueBlack() {
         val vm = browseViewModel(ScriptedBrowser(fail = true))
+        awaitBrowseState(vm) { it is BrowseState.Failed }
         compose.setContent {
             InkVaultTheme(darkTheme = true, trueBlack = true) {
                 BrowseScreen(viewModel = vm)
             }
         }
-        compose.waitUntil(15_000) { vm.state.value is BrowseState.Failed }
         compose.waitForIdle()
         compose.assertUiHealth()
         compose.onRoot().captureRoboImage(roborazziOptions = STRICT_ROBORAZZI_OPTIONS)
