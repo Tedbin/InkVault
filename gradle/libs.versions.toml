@@ -10,7 +10,7 @@ kotlin               = "2.4.20"
 # upgrade to for Kotlin 2.4.20. Kept deliberately; re-check with:
 #   curl -s https://repo1.maven.org/maven2/com/google/devtools/ksp/com.google.devtools.ksp.gradle.plugin/maven-metadata.xml
 # KSP/Room/Hilt wiring is proved by ./gradlew :core:data:kspDebugKotlin (see phase-4 PR).
-ksp                  = "2.3.12"         # KSP moved to independent versioning; no longer <kotlin>-<ksp>
+ksp                  = "2.3.16"         # KSP moved to independent versioning; no longer <kotlin>-<ksp>
 composeBom           = "2026.08.00"     # Compose 1.12
 hilt                 = "2.60.1"
 androidxHilt         = "1.4.0"
