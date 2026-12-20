@@ -1,42 +1,42 @@
 {
   "_comment": "Compressed on-disk size of the release APK. Regenerate with: python3 tools/check-apk-size.py --apk <path> --update",
-  "apk": "app-release-unsigned.apk",
+  "apk": "app-release.apk",
   "categories": {
     "assets": {
-      "compressed": 58748,
+      "compressed": 58901,
       "entries": 20,
-      "uncompressed": 147602
+      "uncompressed": 147755
     },
     "dex": {
-      "compressed": 4120944,
+      "compressed": 4317792,
       "entries": 1,
-      "uncompressed": 4120944
+      "uncompressed": 4317792
     },
     "manifest": {
-      "compressed": 3089,
+      "compressed": 3104,
       "entries": 1,
-      "uncompressed": 12412
+      "uncompressed": 12460
     },
     "native": {
-      "compressed": 6920200,
+      "compressed": 6919656,
       "entries": 5,
-      "uncompressed": 6920200
+      "uncompressed": 6919656
     },
     "other": {
-      "compressed": 13262,
+      "compressed": 13256,
       "entries": 10,
-      "uncompressed": 59519
+      "uncompressed": 59514
     },
     "resources": {
-      "compressed": 343926,
+      "compressed": 425383,
       "entries": 14,
-      "uncompressed": 347184
+      "uncompressed": 428708
     },
     "signing": {
-      "compressed": 35715,
-      "entries": 104,
-      "uncompressed": 97492
+      "compressed": 35723,
+      "entries": 106,
+      "uncompressed": 97496
     }
   },
-  "total_bytes": 11563448
+  "total_bytes": 11854190
 }
