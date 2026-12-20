@@ -32,6 +32,9 @@ interface RemoteBrowser {
     /** The server record's root folder, absolute: the listing start and the top of back nav. */
     suspend fun rootPath(serverId: String): String
 
+    /** Human-readable server title (custom label, host/share, or host) for the top bar. */
+    suspend fun serverTitle(serverId: String): String = ""
+
     /** Display rows for [path]: subfolders plus book files, folders first, sorted by name. */
     @Throws(IOException::class)
     suspend fun listDir(serverId: String, path: String): List<RemoteEntry>
@@ -48,6 +51,17 @@ class RemoteListingResolver @Inject constructor(
     private val smb: SmbBookBackend,
     private val ftp: FtpBookBackend,
 ) : RemoteBrowser {
+
+    override suspend fun serverTitle(serverId: String): String {
+        val server = servers.current().firstOrNull { it.id == serverId } ?: return ""
+        if (server.label.isNotBlank()) return server.label.trim()
+        return when (server) {
+            is SmbServer -> if (server.share.isNotBlank()) "${server.host}/${server.share}" else server.host
+            is FtpServer -> server.host
+            is KomgaServer -> server.baseUrl
+            is KavitaServer -> server.baseUrl
+        }
+    }
 
     override suspend fun rootPath(serverId: String): String =
         when (val server = current(serverId)) {

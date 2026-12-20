@@ -25,16 +25,20 @@ import androidx.compose.ui.unit.dp
  *
  * No folder or server yet: connect SMB/NAS, add a local folder, or open a single file (UI Spec §4.1).
  * Folders that yielded nothing, or could not be read: rescan, or add another.
+ * Empty Documents tab or empty Local source filter: direct add-folder and open-file CTAs.
  */
 @Composable
 internal fun EmptyActions(
     reason: LibraryEmptyReason,
+    section: HomeSection = HomeSection.COMICS,
+    sourceFilter: LibrarySourceFilter = LibrarySourceFilter.All,
     onAddLocation: () -> Unit,
     onOpenRemote: () -> Unit = {},
     onOpenFile: () -> Unit,
     onRescan: () -> Unit,
 ) {
     val addFolder = stringResource(R.string.library_empty_no_locations_action)
+    val openFile = stringResource(R.string.library_empty_open_file_action)
     when (reason) {
         LibraryEmptyReason.NO_LOCATIONS -> {
             EmptyButton(
@@ -50,7 +54,7 @@ internal fun EmptyActions(
                 onClick = onAddLocation,
             )
             EmptyButton(
-                stringResource(R.string.library_empty_open_file_action),
+                openFile,
                 Icons.Outlined.FileOpen,
                 style = EmptyButtonStyle.TEXT,
                 onClick = onOpenFile,
@@ -69,6 +73,22 @@ internal fun EmptyActions(
                 style = EmptyButtonStyle.OUTLINED,
                 onClick = onAddLocation,
             )
+        }
+        LibraryEmptyReason.SECTION_EMPTY -> {
+            if (section == HomeSection.DOCUMENTS || sourceFilter == LibrarySourceFilter.Local) {
+                EmptyButton(
+                    addFolder,
+                    Icons.Outlined.CreateNewFolder,
+                    style = EmptyButtonStyle.PRIMARY,
+                    onClick = onAddLocation,
+                )
+                EmptyButton(
+                    openFile,
+                    Icons.Outlined.FileOpen,
+                    style = EmptyButtonStyle.OUTLINED,
+                    onClick = onOpenFile,
+                )
+            }
         }
         else -> Unit
     }

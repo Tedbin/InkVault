@@ -117,4 +117,12 @@
     <string name="reader_keep_screen_on">保持屏幕常亮</string>
     <string name="reader_auto_advance">读完自动切换下一本</string>
     <string name="reader_rotation_label">屏幕旋转</string>
+    <string name="reader_section_direction">阅读方向</string>
+    <string name="reader_section_processing">画面处理</string>
+    <string name="reader_jump_page_title">跳转到页码</string>
+    <string name="reader_jump_page_hint">页码（1–%1$d）</string>
+    <string name="reader_jump_page_confirm">跳转</string>
+    <string name="reader_jump_page_cancel">取消</string>
+    <string name="reader_pages_grid_desc">打开全页缩略图网格</string>
+    <string name="reader_pages_grid_title">全部页面</string>
 </resources>

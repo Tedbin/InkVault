@@ -152,12 +152,20 @@ private fun SmbFields(
     isDark: Boolean,
     onUpdate: (ServerForm) -> Unit,
 ) {
+    val hint = stringResource(R.string.remote_field_label_hint)
+    FormField(R.string.remote_field_label, form.label, ServerFormViewModel.FIELD_LABEL, status, placeholder = hint) {
+        onUpdate(form.copy(label = it))
+    }
     FormField(R.string.remote_field_host, form.host, ServerFormViewModel.FIELD_HOST, status) {
         onUpdate(form.copy(host = it))
     }
-    CheckRow(R.string.remote_guest_login, form.isGuest) {
-        onUpdate(form.copy(isGuest = it))
+    FormField(R.string.remote_field_share_optional, form.share, ServerFormViewModel.FIELD_SHARE, status) {
+        onUpdate(form.copy(share = it))
     }
+    FormField(R.string.remote_field_path_optional, form.path, ServerFormViewModel.FIELD_PATH, status) {
+        onUpdate(form.copy(path = it))
+    }
+    CheckRow(R.string.remote_guest_login, form.isGuest) { onUpdate(form.copy(isGuest = it)) }
     if (!form.isGuest) {
         FormField(R.string.remote_field_username, form.username, ServerFormViewModel.FIELD_USERNAME, status) {
             onUpdate(form.copy(username = it))
@@ -168,23 +176,16 @@ private fun SmbFields(
             ServerFormViewModel.FIELD_PASSWORD,
             status,
             secret = true,
-        ) {
-            onUpdate(form.copy(password = it))
-        }
+        ) { onUpdate(form.copy(password = it)) }
     }
-    CheckRow(R.string.remote_allow_unsigned, form.allowUnsigned) {
-        onUpdate(form.copy(allowUnsigned = it))
-    }
+    CheckRow(R.string.remote_allow_unsigned, form.allowUnsigned) { onUpdate(form.copy(allowUnsigned = it)) }
     Surface(
         color = if (isDark) Ink.Panel else MaterialTheme.colorScheme.surfaceContainer,
         shape = RoundedCornerShape(10.dp),
         border = BorderStroke(1.dp, if (isDark) Ink.Hairline else MaterialTheme.colorScheme.outlineVariant),
         modifier = Modifier.fillMaxWidth(),
     ) {
-        Row(
-            modifier = Modifier.padding(12.dp),
-            verticalAlignment = Alignment.Top,
-        ) {
+        Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.Top) {
             AbsxSignalDot(
                 kind = if (form.allowUnsigned) AbsxSignalKind.WARNING else AbsxSignalKind.ONLINE,
                 modifier = Modifier.padding(top = 5.dp),
@@ -205,6 +206,15 @@ private fun FtpFields(
     status: ServerFormStatus,
     onUpdate: (ServerForm) -> Unit,
 ) {
+    FormField(
+        R.string.remote_field_label,
+        form.label,
+        ServerFormViewModel.FIELD_LABEL,
+        status,
+        placeholder = stringResource(R.string.remote_field_label_hint),
+    ) {
+        onUpdate(form.copy(label = it))
+    }
     FormField(R.string.remote_field_host, form.host, ServerFormViewModel.FIELD_HOST, status) {
         onUpdate(form.copy(host = it))
     }

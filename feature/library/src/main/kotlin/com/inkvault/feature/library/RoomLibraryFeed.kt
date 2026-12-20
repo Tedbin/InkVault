@@ -79,19 +79,25 @@ internal class RoomLibraryFeed private constructor(
 
     override fun observeBooks(): Flow<List<LibraryBookUi>> =
         combine(
-            repository.observeLibrary(), progressDao.observeAll(), pageViews.observeLastRead(), appPrefsSource.appPrefs,
-        ) {
-                books, progress, views, prefs ->
+            repository.observeLibrary(),
+            progressDao.observeAll(),
+            pageViews.observeLastRead(),
+            appPrefsSource.appPrefs,
+            remoteServerDao?.observeAll() ?: flowOf(emptyList()),
+        ) { books, progress, views, prefs, servers ->
             // Index the positions once, then look up per book: scanning the progress table per
             // row instead would be quadratic on a large library.
             val byIdentity = progress.associateBy { it.bookId }
             val lastViews = views.associate { it.bookKey to it.atEpochMs }
+            val serverLabels = servers.associate { server ->
+                server.id to resolveServerDisplayName(server.label, server.host, server.share)
+            }
             // Deduplicated before mapping, so the expensive part runs once per book that is shown.
             // Remote (SMB) books and books with reading progress must never be hidden by the local
             // generic-archive scan filter (#19).
             books.filter { it.isShown(prefs) || it.sourceType != SOURCE_TYPE_LOCAL || it.contentKey in byIdentity }
                 .deduplicatedByIdentity()
-                .map { it.toUi(byIdentity, lastViews, prefs) }
+                .map { it.toUi(byIdentity, lastViews, prefs, serverLabels) }
             // Mapping thousands of rows is real work and Room emits on its own executor; Default
             // keeps it off both the main thread and Room's.
         }.flowOn(Dispatchers.Default)
@@ -100,6 +106,9 @@ internal class RoomLibraryFeed private constructor(
         val progress = progressDao.observeAll().first().associateBy { it.bookId }
         val prefs = appPrefsSource.currentAppPrefs()
         val lastViews = pageViews.observeLastRead().first().associate { it.bookKey to it.atEpochMs }
+        val serverLabels = remoteServerDao?.observeAll()?.first().orEmpty().associate { server ->
+            server.id to resolveServerDisplayName(server.label, server.host, server.share)
+        }
         // The DAO is the source of truth for what matches (series, title, path, and — since a SAF
         // book's path is a percent-encoded document Uri — the encoded query too). Filtering again
         // here could only ever remove rows the DAO already chose correctly, never add the ones it
@@ -107,7 +116,7 @@ internal class RoomLibraryFeed private constructor(
         return repository.search(query)
             .filter { it.isShown(prefs) || it.sourceType != SOURCE_TYPE_LOCAL || it.contentKey in progress }
             .deduplicatedByIdentity()
-            .map { it.toUi(progress, lastViews, prefs) }
+            .map { it.toUi(progress, lastViews, prefs, serverLabels) }
     }
 
     /**
@@ -171,6 +180,7 @@ internal class RoomLibraryFeed private constructor(
         progress: Map<String, ReadingProgress>,
         lastViews: Map<String, Long>,
         prefs: AppPrefs,
+        serverLabels: Map<String, String>,
     ): LibraryBookUi {
         val position = progress[contentKey]
         return LibraryBookUi(
@@ -191,11 +201,12 @@ internal class RoomLibraryFeed private constructor(
             lastReadAt = position?.let { maxOf(it.updatedAt, lastViews[contentKey] ?: 0) },
             sourceType = sourceType,
             serverId = serverId,
+            serverLabel = serverId?.let(serverLabels::get)?.takeIf(String::isNotBlank),
             offlineStatus = offlineStatus,
         )
     }
 
-    private companion object {
+    internal companion object {
 
         /**
          * Rebuilds the scanner's [ParsedName] so the library labels a book exactly as the rest of
@@ -212,7 +223,7 @@ internal class RoomLibraryFeed private constructor(
             // named "2025-08-09 22-52-06" as issue #2025 of a series called "08-09 22-52-06".
             // A text EPUB's parsed name is already its title; only a PDF is named like a file.
             if (book.format == PDF_FORMAT && book.fileName.isNotEmpty()) return file.substringBeforeLast('.')
-            return ParsedName(
+            val parsed = ParsedName(
                 series = book.series,
                 issue = book.issue?.let { value -> IssueNumber(value, book.issueRaw ?: value.toString()) },
                 volume = book.volume,
@@ -220,7 +231,18 @@ internal class RoomLibraryFeed private constructor(
                 title = book.title,
                 originalFilename = BookPath.nameOf(book.path),
             ).displayName
+            return stripKnownContainerExtension(parsed)
         }
+
+        /** Strips trailing comic/archive extensions (e.g. `01.zip` -> `01`) when displaying clean titles. */
+        fun stripKnownContainerExtension(name: String): String {
+            val dot = name.lastIndexOf('.')
+            if (dot <= 0 || dot == name.lastIndex) return name
+            val ext = name.substring(dot + 1).lowercase()
+            return if (ext in STRIPPABLE_EXTENSIONS) name.substring(0, dot) else name
+        }
+
+        private val STRIPPABLE_EXTENSIONS = setOf("zip", "cbz", "cbr", "cb7", "cbt", "rar", "7z", "tar", "pdf", "epub")
     }
 }
 

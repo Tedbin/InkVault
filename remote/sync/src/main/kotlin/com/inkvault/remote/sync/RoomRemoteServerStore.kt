@@ -75,7 +75,7 @@ class RoomRemoteServerStore(
  * Converts a domain [RemoteServer] to its non-secret Room v10 [RemoteServerEntity].
  */
 fun RemoteServer.toEntity(
-    label: String = "",
+    label: String = this.label,
     createdAt: Long = 0L,
 ): RemoteServerEntity = when (this) {
     is SmbServer -> RemoteServerEntity(
@@ -148,6 +148,7 @@ fun RemoteServerEntity.toRemoteServer(): RemoteServer? = when (kind) {
             username = username,
             allowUnsigned = securityMode != RoomRemoteServerStore.SECURITY_MODE_ENCRYPTED_SMB3,
             isGuest = isGuest,
+            label = label,
         )
     }
 
@@ -161,6 +162,7 @@ fun RemoteServerEntity.toRemoteServer(): RemoteServer? = when (kind) {
             username = username,
             useTls = useTls,
             allowCleartext = allowCleartext,
+            label = label,
         )
     }
 
@@ -172,6 +174,7 @@ fun RemoteServerEntity.toRemoteServer(): RemoteServer? = when (kind) {
             allowCleartext = allowCleartext,
             username = username.ifBlank { null },
             usesApiKey = usesApiKey,
+            label = label,
         )
     }
 
@@ -183,6 +186,7 @@ fun RemoteServerEntity.toRemoteServer(): RemoteServer? = when (kind) {
             allowCleartext = allowCleartext,
             username = username.ifBlank { null },
             usesApiKey = usesApiKey,
+            label = label,
         )
     }
 

@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -31,10 +32,12 @@ import com.inkvault.core.ui.AbsxSignalKind
 import com.inkvault.core.ui.rememberHaptics
 import com.inkvault.core.ui.tabular
 
+private val ChipMaxWidth = 140.dp
+
 /**
  * Horizontal source filter chips for the unified hybrid library (`All` / `Local` / mounted NAS /
- * `Offline ready`). Adapts to all three themes (Warm Paper, Graphite Dark, OLED True Black) via
- * [MaterialTheme.colorScheme] tokens with `>= 48dp` touch height and tabular counts (`tnum`).
+ * `Offline ready`). Counts strictly bind to the active tab's [LibraryUiState.sectionBooks] dataset
+ * and constrain each chip width with single-line ellipsis so long server labels never clip off-screen.
  */
 @Composable
 internal fun SourceFilterRow(
@@ -42,16 +45,26 @@ internal fun SourceFilterRow(
     onSelect: (LibrarySourceFilter) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val chips = remember(state.allBooks, state.nasFilters) {
+    val scopedBooks = state.sectionBooks
+    val chips = remember(scopedBooks, state.nasFilters, state.sourceFilter) {
         buildList {
             add(LibrarySourceFilter.All)
-            add(LibrarySourceFilter.Local)
+            val hasLocal = scopedBooks.any { it.matchesSource(LibrarySourceFilter.Local) }
+            if (hasLocal || state.sourceFilter == LibrarySourceFilter.Local) {
+                add(LibrarySourceFilter.Local)
+            }
             addAll(state.nasFilters)
-            add(LibrarySourceFilter.OfflineReady)
+            if (state.sourceFilter is LibrarySourceFilter.Nas && state.sourceFilter !in state.nasFilters) {
+                add(state.sourceFilter)
+            }
+            val hasOffline = scopedBooks.any { it.matchesSource(LibrarySourceFilter.OfflineReady) }
+            if (hasOffline || state.sourceFilter == LibrarySourceFilter.OfflineReady) {
+                add(LibrarySourceFilter.OfflineReady)
+            }
         }
     }
-    val counts = remember(state.allBooks, chips) {
-        chips.associateWith { filter -> state.allBooks.count { it.matchesSource(filter) } }
+    val counts = remember(scopedBooks, chips) {
+        chips.associateWith { filter -> scopedBooks.count { it.matchesSource(filter) } }
     }
     val haptics = rememberHaptics()
     LazyRow(
@@ -78,7 +91,6 @@ internal fun SourceFilterRow(
     }
 }
 
-
 @Composable
 private fun SourceFilterChip(
     label: String,
@@ -92,6 +104,7 @@ private fun SourceFilterChip(
     Surface(
         modifier = Modifier
             .heightIn(min = A11y.MinTouchTarget)
+            .widthIn(max = ChipMaxWidth)
             .clip(shape)
             .semantics { selected = active }
             .clickable(role = Role.Tab, onClick = onClick),

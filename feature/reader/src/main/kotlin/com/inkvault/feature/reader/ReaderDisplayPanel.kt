@@ -6,8 +6,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
@@ -18,6 +16,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -37,11 +37,11 @@ internal fun ReaderDisplayEntry(onClick: () -> Unit) {
 }
 
 @Composable
-internal fun ReaderDisplayPanel(onBack: () -> Unit, vm: ReaderDisplayViewModel = hiltViewModel()) {
+internal fun ReaderDisplayPanel(
+    @Suppress("UNUSED_PARAMETER") onBack: () -> Unit = {},
+    vm: ReaderDisplayViewModel = hiltViewModel(),
+) {
     val prefs by vm.prefs.collectAsStateWithLifecycle()
-    TextButton(onClick = onBack, modifier = Modifier.defaultMinSize(minHeight = A11y.MinTouchTarget)) {
-        Text(stringResource(R.string.reader_display_back))
-    }
     Text(stringResource(R.string.reader_display), style = MaterialTheme.typography.titleMedium)
     Row(
         Modifier.fillMaxWidth()

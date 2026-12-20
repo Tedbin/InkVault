@@ -178,6 +178,63 @@ def check_regression_invariants(root: Path) -> list[str]:
     return errors
 
 
+
+def check_real_device_qa_invariants(root: Path) -> list[str]:
+    """Static regression gates for real-device QA findings (OnePlus PJZ110 audit)."""
+    errors: list[str] = []
+
+    # 1. SourceFilterRow must count active sectionBooks (not allBooks) and bound chip width.
+    sfr = root / "feature/library/src/main/kotlin/com/inkvault/feature/library/SourceFilterRow.kt"
+    if sfr.is_file():
+        src = strip_kotlin_comments(sfr.read_text(encoding="utf-8"))
+        if "state.sectionBooks" not in src:
+            errors.append("[qa-source-counts] SourceFilterRow.kt must bind counts to state.sectionBooks")
+        if "widthIn(max =" not in src:
+            errors.append("[qa-source-chip-width] SourceFilterRow.kt must constrain chip max width with widthIn(max = ...)")
+
+    # 2. LibrarySourceFilter must guard against raw UUID chip labels.
+    lsf = root / "feature/library/src/main/kotlin/com/inkvault/feature/library/LibrarySourceFilter.kt"
+    if lsf.is_file():
+        src = strip_kotlin_comments(lsf.read_text(encoding="utf-8"))
+        if "RAW_UUID_REGEX" not in src:
+            errors.append("[qa-no-raw-uuid] LibrarySourceFilter.kt must filter out raw server UUIDs from chip labels")
+
+    # 3. ReaderChrome must register a gated BackHandler and keep SeekBarRow page labels >= 44.dp + clipToBounds().
+    rc = root / "feature/reader/src/main/kotlin/com/inkvault/feature/reader/ReaderChrome.kt"
+    if rc.is_file():
+        src = strip_kotlin_comments(rc.read_text(encoding="utf-8"))
+        if "BackHandler(enabled =" not in src:
+            errors.append("[qa-reader-back] ReaderChrome.kt must register BackHandler(enabled = ...) for panel/HUD dismissal")
+        if "widthIn(min = 44.dp)" not in src or "clipToBounds()" not in src:
+            errors.append("[qa-reader-slider-overlap] ReaderChrome.kt SeekBarRow must keep widthIn(min = 44.dp) and clipToBounds()")
+
+    # 4. BookCovers must support remote SMB/FTP covers via RemoteBookOpener.
+    bc = root / "feature/reader/src/main/kotlin/com/inkvault/feature/reader/BookCovers.kt"
+    if bc.is_file():
+        src = strip_kotlin_comments(bc.read_text(encoding="utf-8"))
+        if "RemoteBookOpener" not in src or "REMOTE_URI_SCHEME" not in src:
+            errors.append("[qa-smb-covers] BookCovers.kt must support REMOTE_URI_SCHEME via RemoteBookOpener")
+
+    # 5. Settings switch descriptions must never repeat their own switch title in en or zh-rCN.
+    for lang_file in (
+        root / "feature/settings/src/main/res/values/strings.xml",
+        root / "feature/settings/src/main/res/values-zh-rCN/strings.xml",
+    ):
+        if not lang_file.is_file():
+            continue
+        tree = ET.fromstring(lang_file.read_text(encoding="utf-8"))
+        strings = {e.get("name"): (e.text or "").strip() for e in tree if e.tag == "string" and e.get("name")}
+        rel = lang_file.relative_to(root).as_posix()
+        for key, desc in strings.items():
+            if not key.endswith("_desc"):
+                continue
+            title = strings.get(key[:-5], "")
+            if title and desc.startswith(title):
+                errors.append(f"[qa-settings-no-repeat] {rel}: {key} repeats its title {title!r}")
+
+    return errors
+
+
 def self_test() -> int:
     # Verify BackHandler detector catches ungated and accepts gated.
     ungated = 'BackHandler(onBack = { close() })'
@@ -208,6 +265,7 @@ def main(argv: list[str] | None = None) -> int:
     errors += check_nav_bar_layout_stability(root)
     errors += check_zh_cn_parity(root)
     errors += check_regression_invariants(root)
+    errors += check_real_device_qa_invariants(root)
 
     if errors:
         for err in errors:

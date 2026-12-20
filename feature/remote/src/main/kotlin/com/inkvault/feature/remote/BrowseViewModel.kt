@@ -40,8 +40,9 @@ sealed interface BrowseState {
         val sortAscending: Boolean = true,
         val imageEntryCount: Int = countScatterImages(entries),
         val hasScatterImages: Boolean = imageEntryCount > 0,
+        val serverTitle: String = "",
     ) : BrowseState
-    data class Failed(val path: String) : BrowseState
+    data class Failed(val path: String, val serverTitle: String = "") : BrowseState
 }
 
 /** True when [BrowseState] sits below the server's root so Back steps up instead of popping the screen (#26). */
@@ -90,6 +91,7 @@ class BrowseViewModel @Inject constructor(
     private var listJob: Job? = null
     private var coverJob: Job? = null
     private var rootCache: String? = null
+    private var resolvedServerTitle: String = ""
     private val dirCache = LinkedHashMap<String, List<RemoteEntry>>(MAX_DIR_CACHE, 0.75f, true)
     private var currentSortOrder: BrowseSortOrder = BrowseSortOrder.NAME
     private var currentSortAscending: Boolean = true
@@ -197,6 +199,11 @@ class BrowseViewModel @Inject constructor(
                 val root = rootCache ?: withContext(Dispatchers.IO) {
                     browser.rootPath(serverId)
                 }.also { rootCache = it }
+                if (resolvedServerTitle.isEmpty()) {
+                    resolvedServerTitle = runCatching {
+                        withContext(Dispatchers.IO) { browser.serverTitle(serverId) }
+                    }.getOrDefault("")
+                }
                 val entries = withContext(Dispatchers.IO) {
                     browser.listDir(serverId, path)
                 }
@@ -208,7 +215,7 @@ class BrowseViewModel @Inject constructor(
                 // If a cached snapshot is already on screen for this path, keep it visible rather
                 // than replacing it with a full-screen error on a transient refresh hiccup (#26).
                 if (cachedEntries == null) {
-                    _state.value = BrowseState.Failed(path)
+                    _state.value = BrowseState.Failed(path, resolvedServerTitle)
                 }
             }
         }
@@ -227,6 +234,7 @@ class BrowseViewModel @Inject constructor(
             entries = ordered,
             sortOrder = currentSortOrder,
             sortAscending = currentSortAscending,
+            serverTitle = resolvedServerTitle,
         )
         startCovers(ordered)
     }

@@ -34,6 +34,7 @@ import javax.inject.Inject
 data class ServerForm(
     val serverId: String? = null,
     val kind: RemoteKind = RemoteKind.SMB,
+    val label: String = "",
     val host: String = "",
     val share: String = "",
     val path: String = "",
@@ -311,18 +312,22 @@ class ServerFormViewModel @Inject constructor(
             username = form.username.trim().ifBlank { if (form.isGuest) GUEST_USERNAME else "" },
             allowUnsigned = form.allowUnsigned,
             isGuest = form.isGuest,
+            label = form.label.trim(),
         )
         RemoteKind.FTP -> FtpServer(
             id = id, host = form.host.trim(), port = form.port.toInt(), path = form.path.trim(),
             username = form.username.trim(), useTls = form.useTls, allowCleartext = form.allowCleartext,
+            label = form.label.trim(),
         )
         RemoteKind.KOMGA -> KomgaServer(
             id = id, baseUrl = form.baseUrl.trim(), allowCleartext = form.allowCleartext,
             username = form.username.trim().ifEmpty { null }, usesApiKey = form.useApiKey,
+            label = form.label.trim(),
         )
         RemoteKind.KAVITA -> KavitaServer(
             id = id, baseUrl = form.baseUrl.trim(), allowCleartext = form.allowCleartext,
             username = form.username.trim().ifEmpty { null }, usesApiKey = form.useApiKey,
+            label = form.label.trim(),
         )
     }
 
@@ -357,6 +362,7 @@ class ServerFormViewModel @Inject constructor(
     }
 
     companion object {
+        const val FIELD_LABEL = "label"
         const val FIELD_HOST = "host"
         const val FIELD_SHARE = "share"
         const val FIELD_PATH = "path"

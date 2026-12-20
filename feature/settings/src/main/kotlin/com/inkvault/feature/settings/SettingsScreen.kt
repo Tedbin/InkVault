@@ -175,6 +175,7 @@ fun SettingsContent(
 @Composable
 private fun RenderingGroup(app: AppPrefs, rendering: RenderingPrefs, actions: SettingsActions) {
     CacheSizeRow(valueMiB = app.cacheSizeMiB, onChange = actions.onCacheSize)
+    StorageCacheRow()
     // Reader Display and Settings share this panel and the same global rendering preferences.
     ColourPanel(
         state = rendering.colour,
@@ -275,14 +276,13 @@ private fun ReaderGroup(reader: ReaderPrefs, actions: SettingsActions) {
             labelRes = ::readingFlowLabelRes,
             descriptionRes = R.string.settings_reading_flow_desc,
         )
-        // Four fit modes will not fit a segmented row on a narrow phone, so radio rows.
-        FitMode.entries.forEach { mode ->
-            RadioSettingRow(
-                titleRes = fitModeLabelRes(mode),
-                selected = reader.fitMode == mode,
-                onClick = { actions.onFitMode(mode) },
-            )
-        }
+        PickerSettingRow(
+            titleRes = R.string.settings_fit_mode_title,
+            options = FitMode.entries,
+            selected = reader.fitMode,
+            onSelect = actions.onFitMode,
+            labelRes = ::fitModeLabelRes,
+        )
         LayoutRows(reader, actions)
         AnimationRows(reader, actions)
         SegmentedSettingRow(
@@ -370,20 +370,20 @@ private fun AnimationRows(reader: ReaderPrefs, actions: SettingsActions) {
  */
 @Composable
 private fun LayoutRows(reader: ReaderPrefs, actions: SettingsActions) {
-    PageLayout.entries.forEach { layout ->
-        RadioSettingRow(
-            titleRes = pageLayoutLabelRes(layout),
-            selected = reader.pageLayout == layout,
-            onClick = { actions.onReader { it.copy(pageLayout = layout) } },
-        )
-    }
-    PageTransition.entries.forEach { transition ->
-        RadioSettingRow(
-            titleRes = transitionLabelRes(transition),
-            selected = reader.transition == transition,
-            onClick = { actions.onReader { it.copy(transition = transition) } },
-        )
-    }
+    PickerSettingRow(
+        titleRes = R.string.settings_page_layout_title,
+        options = PageLayout.entries,
+        selected = reader.pageLayout,
+        onSelect = { layout -> actions.onReader { it.copy(pageLayout = layout) } },
+        labelRes = ::pageLayoutLabelRes,
+    )
+    PickerSettingRow(
+        titleRes = R.string.settings_page_transition_title,
+        options = PageTransition.entries,
+        selected = reader.transition,
+        onSelect = { transition -> actions.onReader { it.copy(transition = transition) } },
+        labelRes = ::transitionLabelRes,
+    )
 }
 
 @Composable

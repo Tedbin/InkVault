@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.FlowRowScope
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -182,6 +183,9 @@ internal fun BookOptionsRow(
             vm.setGlobalLayout(bookId, prefs.pageLayout)
         }
     }
+    val labelStyle = MaterialTheme.typography.labelMedium
+    val labelColor = MaterialTheme.colorScheme.onSurfaceVariant
+    Text(stringResource(R.string.reader_section_direction), style = labelStyle, color = labelColor)
     OptionRow {
         ReadingFlow.entries.forEach { flow ->
             OptionButton(stringResource(flowLabel(flow)), flow == prefs.readingFlow) {
@@ -189,11 +193,13 @@ internal fun BookOptionsRow(
             }
         }
     }
+    Text(stringResource(R.string.reader_section_processing), style = labelStyle, color = labelColor)
     OptionRow {
         val crop by vm.cropEnabled.collectAsStateWithLifecycle(initialValue = true)
         OptionButton(stringResource(R.string.reader_crop), crop) { vm.setCrop(!crop) }
         OptionButton(stringResource(R.string.reader_dark_pages), prefs.darkPages) { vm.setDarkPages(!prefs.darkPages) }
     }
+    Text(stringResource(R.string.reader_section_transition), style = labelStyle, color = labelColor)
     OptionRow {
         PageTransition.entries.forEach { transition ->
             OptionButton(stringResource(transitionLabel(transition)), transition == prefs.transition) {

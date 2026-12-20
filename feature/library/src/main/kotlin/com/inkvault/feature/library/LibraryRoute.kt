@@ -1,80 +1,69 @@
 package com.inkvault.feature.library
 
-import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.material3.TopAppBarDefaults
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.material3.IconButton
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.activity.compose.BackHandler
-import androidx.compose.ui.Alignment
-import androidx.compose.foundation.layout.Row
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.animation.togetherWith
-import androidx.compose.animation.AnimatedContent
-import com.inkvault.core.ui.rememberHaptics
-import com.inkvault.core.ui.Motion
-import com.inkvault.core.ui.A11y
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material.icons.outlined.Cloud
-import androidx.compose.material.icons.outlined.FolderOpen
-import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.foundation.layout.size
-import androidx.compose.animation.shrinkVertically
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.Crossfade
-import androidx.compose.animation.AnimatedVisibility
 import android.content.res.Configuration
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.Cloud
+import androidx.compose.material.icons.outlined.FolderOpen
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffold
-import androidx.compose.ui.unit.dp
-import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.adaptive.currentWindowAdaptiveInfo
-import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteType
+import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffold
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffoldDefaults
-import androidx.compose.material.icons.Icons
+import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteType
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.inkvault.core.scan.SortKey
-import com.inkvault.core.ui.PageTitle
+import com.inkvault.core.ui.A11y
+import com.inkvault.core.ui.Motion
 import com.inkvault.core.ui.PageHeader
+import com.inkvault.core.ui.PageTitle
+import com.inkvault.core.ui.rememberHaptics
 
 /**
  * The library screen.
  *
  * The one public entry point of this module — navigation is wired by :app, which is why this
  * takes plain callbacks rather than a NavController.
- *
- * @param onOpenBook handed the absolute path of the book to open.
- * @param onAddLocation invoked from the empty state a fresh install sees; the storage-location
- *   picker lives outside this module.
- * @param onOpenFile launches the single-file picker, from the top bar and the first-run empty
- *   state. What happens to the picked file is the host's: it opens it the way it opens any book.
- * @param onRescan re-reads the saved folders, from the "no books found" and "couldn't read" states.
- * @param onOpenSettings the library's way in to the settings screen. Until this existed the only
- *   navigation to it was from the reader chrome, so a fresh install with an empty library could
- *   not reach settings at all — and therefore could not add a storage location from there, change
- *   a preference, or open the remote servers list.
  */
 @Composable
 fun LibraryRoute(
@@ -156,31 +145,40 @@ internal fun LibraryScreen(
     val suite = NavigationSuiteScaffoldDefaults.calculateFromAdaptiveInfo(currentWindowAdaptiveInfo())
     val floating = suite == NavigationSuiteType.NavigationBar
     Box(modifier) {
-    NavigationSuiteScaffold(
-        layoutType = if (floating) NavigationSuiteType.None else suite,
-        navigationSuiteItems = {
-            HomeSection.entries.forEach { section ->
-                val selected = section == state.section
-                item(
-                    selected = selected,
-                    onClick = {
-                        if (!selected) haptics.select()
-                        actions.onSectionChange(section)
-                    },
-                    // The label names the tab for TalkBack, so the icon is decoration.
-                    icon = { Icon(section.icon(selected), contentDescription = null) },
-                    label = { Text(section.label()) },
+        NavigationSuiteScaffold(
+            layoutType = if (floating) NavigationSuiteType.None else suite,
+            navigationSuiteItems = {
+                HomeSection.entries.forEach { section ->
+                    val selected = section == state.section
+                    item(
+                        selected = selected,
+                        onClick = {
+                            if (!selected) haptics.select()
+                            actions.onSectionChange(section)
+                        },
+                        // The label names the tab for TalkBack, so the icon is decoration.
+                        icon = { Icon(section.icon(selected), contentDescription = null) },
+                        label = { Text(section.label()) },
+                    )
+                }
+            },
+        ) {
+            CompositionLocalProvider(LocalFloatingBarClearance provides if (floating) FloatingBarClearance else 0.dp) {
+                LibraryBody(
+                    state = state,
+                    actions = actions,
+                    onOpenBook = onOpenBook,
+                    onAddLocation = onAddLocation,
+                    onOpenSettings = onOpenSettings,
+                    onOpenRemote = onOpenRemote,
+                    onOpenFile = onOpenFile,
+                    onRescan = onRescan,
                 )
             }
-        },
-    ) {
-        CompositionLocalProvider(LocalFloatingBarClearance provides if (floating) FloatingBarClearance else 0.dp) {
-            LibraryBody(state, actions, onOpenBook, onAddLocation, onOpenSettings, onOpenRemote, onOpenFile, onRescan)
         }
-    }
-    if (floating) {
-        FloatingNavBar(state.section, actions.onSectionChange, Modifier.align(Alignment.BottomCenter))
-    }
+        if (floating) {
+            FloatingNavBar(state.section, actions.onSectionChange, Modifier.align(Alignment.BottomCenter))
+        }
     }
 }
 
@@ -197,9 +195,6 @@ private fun LibraryBody(
     onRescan: () -> Unit,
 ) {
     val snackbar = remember { SnackbarHostState() }
-    // Resolved here and not inside the effect: the words are a string resource, and the effect's
-    // block is not @Composable. Keyed on the notice itself rather than its text, so two identical
-    // messages in a row both show.
     val notice = state.message
     val noticeText = notice?.text()
     LaunchedEffect(notice) {
@@ -224,15 +219,19 @@ private fun LibraryBody(
                         LibraryTopBar(state.section, onOpenSettings, onOpenRemote, onOpenFile)
                     }
                 }
-                LibraryControls(state, actions)
+                AnimatedVisibility(
+                    visible = !state.selectionActive,
+                    enter = expandVertically(Motion.enter()) + fadeIn(Motion.enter()),
+                    exit = shrinkVertically(Motion.exit()) + fadeOut(Motion.exit()),
+                ) {
+                    LibraryControls(state, actions)
+                }
             }
         },
         snackbarHost = { SnackbarHost(snackbar) },
-        // Scaffold consumes the system bars for us; the app draws edge to edge (§7).
     ) { padding ->
         Column(Modifier.padding(padding).fillMaxSize()) {
-            // Keep source filters visible even when a filter yields zero items so the user can always tap back to All.
-            if (!state.loading && state.error == null && state.allBooks.isNotEmpty()) {
+            if (state.showSourceFilterRow) {
                 SourceFilterRow(state = state, onSelect = actions.onSourceFilterChange)
             }
             LibraryContent(state, actions, onOpenBook, onAddLocation, onOpenRemote, onOpenFile, onRescan)
@@ -240,11 +239,6 @@ private fun LibraryBody(
     }
 }
 
-/**
- * The title, and the open-file and settings buttons at its end, on the [PageHeader] grid the
- * search row beneath shares: open-file sits over sort and settings over view. The TopAppBar this
- * replaced insets its actions 4 dp more, which put the pair 12 dp from the edge and off the row.
- */
 @Composable
 private fun LibraryTopBar(
     section: HomeSection,
@@ -254,7 +248,6 @@ private fun LibraryTopBar(
 ) {
     PageHeader(
         title = {
-            // The section name is the title; it cross-fades rather than jumping.
             Crossfade(section, animationSpec = Motion.tabCrossfade(), label = "title") { shown ->
                 PageTitle(shown.label())
             }
@@ -289,7 +282,6 @@ private fun LibraryTopBar(
 @Composable
 private fun LibraryControls(state: LibraryUiState, actions: LibraryActions) {
     val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
-    // One line: the search field takes the width, sort and view sit at its end.
     Row(
         modifier = Modifier.padding(horizontal = Space.Edge).padding(bottom = Space.Gap),
         horizontalArrangement = Arrangement.spacedBy(Space.Gap),
@@ -313,8 +305,6 @@ private fun LibraryContent(
     val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     val error = state.error
     if (error != null) {
-        // A database failure replaces the whole surface, including the empty state: "nothing here
-        // yet" over a library that could not be read is a different claim, and a false one.
         LibraryErrorState(error)
         return
     }
@@ -327,20 +317,16 @@ private fun LibraryContent(
             onOpenFile = onOpenFile,
             onRescan = onRescan,
             onOpenRemote = onOpenRemote,
+            sourceFilter = state.sourceFilter,
         )
         return
     }
-    // Built rather than remembered: it is three fields, and a remember keyed on only some of
-    // the lambdas it captures is how a stale callback survives a recomposition.
     val context = RowContext(
         selectionActive = state.selectionActive,
         onOpen = { book -> onOpenBook(book.path) },
         onToggleSelection = actions.onToggleSelection,
         columns = state.grid.columnsFor(landscape),
     )
-    // Material fade-through between tabs: the old tab fades out fast, the new one fades in just
-    // after, and each renders its own state — the outgoing grid never flashes the new tab's books.
-    // Each tab also starts at its own top rather than inheriting the last tab's scroll offset.
     AnimatedContent(
         targetState = state,
         contentKey = { it.section },
@@ -354,11 +340,6 @@ private fun LibraryContent(
     }
 }
 
-/**
- * The shelf, or one series opened from it: a back arrow and the series' name over its issues.
- * Back (the arrow or the system gesture) returns to the shelf. Keyed on the tab, so another tab
- * never opens on a series left open in this one.
- */
 @Composable
 private fun SeriesOrShelf(
     state: LibraryUiState,

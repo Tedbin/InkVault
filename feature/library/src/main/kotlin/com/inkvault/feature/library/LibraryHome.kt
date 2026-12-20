@@ -26,8 +26,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
-import com.inkvault.core.ui.A11y
-
 
 /**
  * The words for a notice.
@@ -89,8 +87,7 @@ internal fun LibraryErrorState(notice: LibraryNotice, modifier: Modifier = Modif
  *
  * §5.1 is explicit that a fresh install must say what to do next. Each state offers what would
  * actually change it: no folder, add one or open a file; nothing found or unreadable, rescan or add
- * another. A statement of fact (a section with nothing in it, a search with no match, a scan still
- * running) offers nothing, because a button that does not address the problem is worse than none.
+ * another; empty Documents or empty Local filter, add a local folder or open a file directly.
  */
 @Composable
 internal fun LibraryEmptyState(
@@ -101,6 +98,7 @@ internal fun LibraryEmptyState(
     onOpenFile: () -> Unit,
     onRescan: () -> Unit,
     onOpenRemote: () -> Unit = {},
+    sourceFilter: LibrarySourceFilter = LibrarySourceFilter.All,
     modifier: Modifier = Modifier,
 ) {
     if (reason == LibraryEmptyReason.NONE) return
@@ -130,7 +128,15 @@ internal fun LibraryEmptyState(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
         )
-        EmptyActions(reason, onAddLocation, onOpenRemote, onOpenFile, onRescan)
+        EmptyActions(
+            reason = reason,
+            section = section,
+            sourceFilter = sourceFilter,
+            onAddLocation = onAddLocation,
+            onOpenRemote = onOpenRemote,
+            onOpenFile = onOpenFile,
+            onRescan = onRescan,
+        )
     }
 }
 

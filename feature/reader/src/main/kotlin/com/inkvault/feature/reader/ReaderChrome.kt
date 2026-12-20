@@ -3,6 +3,7 @@ package com.inkvault.feature.reader
 import android.graphics.Bitmap
 import android.net.Uri
 import android.view.WindowManager
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -38,6 +39,7 @@ import androidx.compose.material.icons.automirrored.outlined.List
 import androidx.compose.material.icons.outlined.AutoStories
 import androidx.compose.material.icons.outlined.MoreHoriz
 import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.ViewCarousel
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
@@ -64,6 +66,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -185,9 +189,20 @@ internal fun ReaderChrome(
     val extraDim = prefs.readerExtraDim
     var activePanel by rememberSaveable { mutableStateOf(ReaderPanel.NONE) }
     var dragging by remember { mutableStateOf<Float?>(null) }
+    var showJumpDialog by rememberSaveable { mutableStateOf(false) }
+    var showThumbGrid by rememberSaveable { mutableStateOf(false) }
 
     LaunchedEffect(visible) {
         if (!visible) activePanel = ReaderPanel.NONE
+    }
+
+    // Back priority: collapse expanded bottom panel -> hide chrome HUD -> exit reader.
+    BackHandler(enabled = activePanel != ReaderPanel.NONE || visible) {
+        when (resolveReaderBackAction(activePanel != ReaderPanel.NONE, visible)) {
+            ReaderBackAction.CLOSE_PANEL -> activePanel = ReaderPanel.NONE
+            ReaderBackAction.HIDE_CHROME -> onDismiss()
+            ReaderBackAction.EXIT_READER -> Unit
+        }
     }
 
     ApplyWindowBrightness(enabled = customBrightnessEnabled, brightness = customBrightness)
@@ -253,7 +268,7 @@ internal fun ReaderChrome(
                 subtitle = subtitle,
                 onSettings = onSettings,
                 bookId = bookId,
-                showEnhance = readerShowsEnhance(isTextEpub = false),
+                showEnhance = false,
                 enhanceEnabled = enhanceEnabled,
                 onBack = onBack,
             )
@@ -298,11 +313,32 @@ internal fun ReaderChrome(
                 onHudVisibleChange = optionsVm::setShowHud,
                 onPrevBook = onPrevBook,
                 onNextBook = onNextBook,
+                onRequestJump = { showJumpDialog = true },
+                onRequestThumbGrid = if (strip != null) { { showThumbGrid = true } } else null,
                 optionsVm = optionsVm,
             )
         }
 
         TapGuide(rightToLeft = prefs.readingFlow == ReadingFlow.RTL)
+
+        if (showJumpDialog) {
+            JumpToPageDialog(
+                currentPage = page,
+                pageCount = pageCount,
+                onJump = onSeek,
+                onDismiss = { showJumpDialog = false },
+            )
+        }
+        if (showThumbGrid && strip != null) {
+            ThumbnailGridDialog(
+                pageCount = pageCount,
+                currentPage = page,
+                bookId = bookId,
+                strip = strip,
+                onJump = onSeek,
+                onDismiss = { showThumbGrid = false },
+            )
+        }
     }
 }
 
@@ -433,6 +469,8 @@ private fun BottomReaderChrome(
     onHudVisibleChange: (Boolean) -> Unit,
     onPrevBook: (() -> Unit)?,
     onNextBook: (() -> Unit)?,
+    onRequestJump: () -> Unit,
+    onRequestThumbGrid: (() -> Unit)?,
     optionsVm: ReaderOptionsViewModel = hiltViewModel(),
 ) {
     val indicator = stringResource(R.string.reader_page_indicator_desc, shown, pageCount)
@@ -449,8 +487,10 @@ private fun BottomReaderChrome(
     ) {
         // Expandable quick-settings card directly above the floating island
         if (activePanel != ReaderPanel.NONE) {
+            val panelBg = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.96f)
+            val panelScroll = rememberScrollState()
             Surface(
-                color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.96f),
+                color = panelBg,
                 contentColor = MaterialTheme.colorScheme.onSurface,
                 shape = RoundedCornerShape(24.dp),
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
@@ -458,12 +498,13 @@ private fun BottomReaderChrome(
                     .fillMaxWidth()
                     .heightIn(max = maxPanelHeight),
             ) {
-                Column(
-                    modifier = Modifier
-                        .verticalScroll(rememberScrollState())
-                        .padding(horizontal = 16.dp, vertical = 14.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
+                Box(modifier = Modifier.fillMaxWidth()) {
+                    Column(
+                        modifier = Modifier
+                            .verticalScroll(panelScroll)
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
                     when (activePanel) {
                         ReaderPanel.LAYOUT -> LayoutQuickPanel(
                             bookId = bookId,
@@ -488,6 +529,8 @@ private fun BottomReaderChrome(
                             toc = toc,
                             onSeek = onSeek,
                             onExport = onExport,
+                            onRequestJump = onRequestJump,
+                            onRequestThumbGrid = onRequestThumbGrid,
                         )
                         ReaderPanel.MORE -> MoreQuickPanel(
                             prefs = prefs,
@@ -496,6 +539,16 @@ private fun BottomReaderChrome(
                             optionsVm = optionsVm,
                         )
                         ReaderPanel.NONE -> Unit
+                    }
+                    }
+                    if (panelScroll.canScrollForward) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .fillMaxWidth()
+                                .height(24.dp)
+                                .background(Brush.verticalGradient(listOf(Color.Transparent, panelBg))),
+                        )
                     }
                 }
             }
@@ -538,6 +591,7 @@ private fun BottomReaderChrome(
                     isRtl = isRtl,
                     onPrevBook = onPrevBook,
                     onNextBook = onNextBook,
+                    onRequestJump = onRequestJump,
                 )
 
                 HorizontalDivider(color = Ink.ReaderIslandBorder, thickness = 1.dp)
@@ -599,19 +653,19 @@ private fun SeekBarRow(
     isRtl: Boolean,
     onPrevBook: (() -> Unit)?,
     onNextBook: (() -> Unit)?,
+    onRequestJump: () -> Unit,
 ) {
+    val pageLabelModifier = Modifier
+        .widthIn(min = 44.dp)
+        .clip(RoundedCornerShape(8.dp))
+        .clickable(onClick = onRequestJump)
+        .padding(vertical = 8.dp)
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 52.dp)
-            .padding(horizontal = 6.dp, vertical = 2.dp),
+        modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = 6.dp, vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        IconButton(
-            onClick = { onPrevBook?.invoke() },
-            enabled = onPrevBook != null,
-            modifier = Modifier.size(48.dp),
-        ) {
+        IconButton(onClick = { onPrevBook?.invoke() }, enabled = onPrevBook != null, modifier = Modifier.size(48.dp)) {
             Icon(
                 imageVector = Icons.Rounded.SkipPrevious,
                 contentDescription = stringResource(R.string.reader_prev_book),
@@ -624,9 +678,10 @@ private fun SeekBarRow(
             fontWeight = FontWeight.Medium,
             color = Color.White,
             textAlign = TextAlign.Center,
-            modifier = Modifier.widthIn(min = 32.dp),
+            maxLines = 1,
+            modifier = pageLabelModifier,
         )
-        Box(Modifier.weight(1f).padding(horizontal = 4.dp)) {
+        Box(Modifier.weight(1f).clipToBounds()) {
             val dir = if (isRtl) LayoutDirection.Rtl else LayoutDirection.Ltr
             CompositionLocalProvider(LocalLayoutDirection provides dir) {
                 PageSlider(page, pageCount, dragging, onDrag, onSeek, seekLabel, indicator)
@@ -638,13 +693,10 @@ private fun SeekBarRow(
             fontWeight = FontWeight.Medium,
             color = Color.White.copy(alpha = 0.78f),
             textAlign = TextAlign.Center,
-            modifier = Modifier.widthIn(min = 32.dp),
+            maxLines = 1,
+            modifier = pageLabelModifier,
         )
-        IconButton(
-            onClick = { onNextBook?.invoke() },
-            enabled = onNextBook != null,
-            modifier = Modifier.size(48.dp),
-        ) {
+        IconButton(onClick = { onNextBook?.invoke() }, enabled = onNextBook != null, modifier = Modifier.size(48.dp)) {
             Icon(
                 imageVector = Icons.Rounded.SkipNext,
                 contentDescription = stringResource(R.string.reader_next_book),
@@ -848,6 +900,8 @@ private fun PagesQuickPanel(
     toc: List<TocEntry>,
     onSeek: (Int) -> Unit,
     onExport: suspend () -> Uri?,
+    onRequestJump: () -> Unit,
+    onRequestThumbGrid: (() -> Unit)?,
 ) {
     var showToc by rememberSaveable { mutableStateOf(false) }
     Row(
@@ -858,8 +912,19 @@ private fun PagesQuickPanel(
         Text(
             text = stringResource(R.string.reader_page_indicator, page + 1, pageCount),
             style = MaterialTheme.typography.titleMedium.tabular(),
-            modifier = Modifier.weight(1f),
+            modifier = Modifier
+                .weight(1f)
+                .clip(RoundedCornerShape(8.dp))
+                .clickable(onClick = onRequestJump)
+                .padding(vertical = 6.dp),
         )
+        if (onRequestThumbGrid != null) {
+            ChromeButton(
+                icon = Icons.Outlined.GridView,
+                label = stringResource(R.string.reader_pages_grid_desc),
+                onClick = onRequestThumbGrid,
+            )
+        }
         if (toc.isNotEmpty()) {
             ChromeButton(
                 icon = Icons.AutoMirrored.Outlined.List,

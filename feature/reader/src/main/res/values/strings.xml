@@ -127,4 +127,12 @@
     <string name="reader_keep_screen_on">Keep screen on</string>
     <string name="reader_auto_advance">Auto-advance to next book</string>
     <string name="reader_rotation_label">Screen rotation</string>
+    <string name="reader_section_direction">Reading direction</string>
+    <string name="reader_section_processing">Page processing</string>
+    <string name="reader_jump_page_title">Jump to page</string>
+    <string name="reader_jump_page_hint">Page number (1–%1$d)</string>
+    <string name="reader_jump_page_confirm">Jump</string>
+    <string name="reader_jump_page_cancel">Cancel</string>
+    <string name="reader_pages_grid_desc">Open page thumbnail grid</string>
+    <string name="reader_pages_grid_title">All pages</string>
 </resources>

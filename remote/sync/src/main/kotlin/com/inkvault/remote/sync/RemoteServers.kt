@@ -36,6 +36,7 @@ enum class RemoteKind {
 sealed interface RemoteServer {
     val id: String
     val kind: RemoteKind
+    val label: String get() = ""
 }
 
 /**
@@ -55,6 +56,7 @@ data class SmbServer(
     val username: String,
     val allowUnsigned: Boolean = false,
     val isGuest: Boolean = false,
+    override val label: String = "",
 ) : RemoteServer {
     override val kind: RemoteKind = RemoteKind.SMB
 
@@ -79,6 +81,7 @@ data class FtpServer(
     val username: String,
     val useTls: Boolean,
     val allowCleartext: Boolean = false,
+    override val label: String = "",
 ) : RemoteServer {
     override val kind: RemoteKind = RemoteKind.FTP
 
@@ -94,6 +97,7 @@ data class KomgaServer(
     val allowCleartext: Boolean = false,
     val username: String? = null,
     val usesApiKey: Boolean = false,
+    override val label: String = "",
 ) : RemoteServer {
     override val kind: RemoteKind = RemoteKind.KOMGA
 }
@@ -105,6 +109,7 @@ data class KavitaServer(
     val allowCleartext: Boolean = false,
     val username: String? = null,
     val usesApiKey: Boolean = false,
+    override val label: String = "",
 ) : RemoteServer {
     override val kind: RemoteKind = RemoteKind.KAVITA
 }

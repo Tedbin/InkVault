@@ -91,13 +91,14 @@ fun SwitchSettingRow(
         val title = stringResource(titleRes)
         Column(Modifier.weight(1f).padding(end = 16.dp)) {
             Text(text = title, style = MaterialTheme.typography.bodyLarge)
-            // The description strings open with the title (they were written to be spoken), so the
-            // visible line drops it rather than printing it twice.
-            Text(
-                text = description.removePrefix("$title. "),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            val subtitle = stripLeadingTitle(title, description)
+            if (subtitle.isNotEmpty()) {
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
         // onCheckedChange is null: the row owns the toggle so TalkBack lands on one node.
         Switch(
@@ -293,4 +294,17 @@ private fun RowIcon(icon: ImageVector) {
             .background(MaterialTheme.colorScheme.surfaceContainerHighest, CircleShape),
         contentAlignment = Alignment.Center,
     ) { Icon(icon, contentDescription = null) }
+}
+
+/**
+ * Strips any leading repetition of [title] from [description] across ASCII and CJK punctuation
+ * so switch subtitles never echo their headline on screen while accessibility keeps the full text.
+ */
+internal fun stripLeadingTitle(title: String, description: String): String {
+    val trimmedTitle = title.trim()
+    val trimmedDesc = description.trim()
+    if (trimmedTitle.isEmpty() || !trimmedDesc.startsWith(trimmedTitle)) return trimmedDesc
+    val rest = trimmedDesc.removePrefix(trimmedTitle)
+    val stripped = rest.trimStart('.', '。', ':', '：', '-', '—', ' ')
+    return stripped.ifEmpty { trimmedDesc }
 }

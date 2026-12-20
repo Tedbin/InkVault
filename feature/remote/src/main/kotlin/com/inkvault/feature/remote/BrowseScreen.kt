@@ -474,8 +474,12 @@ private fun titleFor(state: BrowseState): String {
     val fallback = stringResource(R.string.remote_browse_title)
     return when (state) {
         BrowseState.Loading -> fallback
-        is BrowseState.Content -> state.path.substringAfterLast('/').ifEmpty { fallback }
-        is BrowseState.Failed -> state.path.substringAfterLast('/').ifEmpty { fallback }
+        is BrowseState.Content -> state.path.substringAfterLast('/').ifEmpty {
+            state.serverTitle.ifEmpty { fallback }
+        }
+        is BrowseState.Failed -> state.path.substringAfterLast('/').ifEmpty {
+            state.serverTitle.ifEmpty { fallback }
+        }
     }
 }
 

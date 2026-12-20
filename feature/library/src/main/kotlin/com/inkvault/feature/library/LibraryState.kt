@@ -68,8 +68,10 @@ internal data class LibraryUiState(
     val scanFailed: Boolean = false,
     /** Active source filter chip (`All`, `Local`, mounted `Nas`, or `OfflineReady`). */
     val sourceFilter: LibrarySourceFilter = LibrarySourceFilter.All,
-    /** Mounted SMB server filters discovered from [allBooks], rebuilt only by [recomputed]. */
+    /** Mounted SMB server filters discovered from the active section's books, rebuilt by [recomputed]. */
     val nasFilters: List<LibrarySourceFilter.Nas> = emptyList(),
+    /** Books belonging to the active section before applying [sourceFilter], used for accurate chip counts. */
+    val sectionBooks: List<LibraryBookUi> = emptyList(),
     /** True when at least one remote SMB/NAS server is configured (#19). */
     val hasRemoteServers: Boolean = false,
 ) {
@@ -77,6 +79,26 @@ internal data class LibraryUiState(
     val selectionActive: Boolean get() = selected.isNotEmpty()
 
     val selectedCount: Int get() = selected.size
+
+    /**
+     * Whether the source filter chip bar should be displayed.
+     *
+     * Always hidden while loading, errored, or selecting. Always shown when a non-All filter is
+     * active so the user can return to All. Otherwise shown only when the active tab actually has
+     * books from at least two distinct sources — avoiding contradictory counts on empty tabs or
+     * wasted header space on single-source shelves.
+     */
+    val showSourceFilterRow: Boolean
+        get() {
+            if (loading || error != null || selectionActive) return false
+            if (sourceFilter != LibrarySourceFilter.All) return true
+            if (sectionBooks.isEmpty()) return false
+            var distinctSources = 0
+            if (sectionBooks.any { it.matchesSource(LibrarySourceFilter.Local) }) distinctSources++
+            distinctSources += nasFilters.size
+            if (sectionBooks.any { it.matchesSource(LibrarySourceFilter.OfflineReady) }) distinctSources++
+            return distinctSources > 1
+        }
 
     val emptyReason: LibraryEmptyReason
         get() = when {
@@ -122,17 +144,18 @@ internal data class LibraryUiState(
  * toggle, a layout change or a grid-column change must not pay for a re-sort of the library.
  */
 internal fun LibraryUiState.recomputed(): LibraryUiState {
-    val nasFilters = allBooks.availableNasFilters()
-    val scoped = allBooks.filterBySource(sourceFilter)
-    // A search looks through the whole source-filtered library: a match hiding in another tab read as "no matches".
-    val inSection = if (query.isNotBlank()) scoped else scoped.inSection(section)
+    // A search looks through the whole library; otherwise scope to the active section first so
+    // source filter chip counts always match the active tab.
+    val inSectionAllSources = if (query.isNotBlank()) allBooks else allBooks.inSection(section)
+    val nasFilters = inSectionAllSources.availableNasFilters()
+    val inSection = inSectionAllSources.filterBySource(sourceFilter)
     // Recent is a history, so it runs newest first whatever the sort chips say.
     val visible = if (section == HomeSection.RECENT) {
         inSection.sortedByDescending { it.lastReadAt ?: 0L }
     } else {
         inSection.sortedBy(sort)
     }
-    return copy(visibleBooks = visible, nasFilters = nasFilters)
+    return copy(visibleBooks = visible, nasFilters = nasFilters, sectionBooks = inSectionAllSources)
 }
 
 /**

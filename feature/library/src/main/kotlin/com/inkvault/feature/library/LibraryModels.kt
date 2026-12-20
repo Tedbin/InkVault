@@ -86,6 +86,8 @@ internal data class LibraryBookUi(
     val sourceType: String = SOURCE_TYPE_LOCAL,
     /** Mounted remote server id when [sourceType] is `SMB`; null for local books. */
     val serverId: String? = null,
+    /** Human-readable remote server label (custom display name, or host/share) for UI chips. */
+    val serverLabel: String? = null,
     /** Offline copy state from Room v10 (`NONE`, `DOWNLOADING`, or `READY`). */
     val offlineStatus: String = OFFLINE_STATUS_NONE,
 ) {
@@ -100,7 +102,6 @@ internal data class LibraryBookUi(
     /** A PDF is a book; everything else this app opens — archives, EPUB comics, folders — a comic. */
     val isBook: Boolean
         get() = format == "pdf" || format == TEXT_EPUB_FORMAT
-
 
     val readState: ReadState
         get() = when {
@@ -128,4 +129,3 @@ internal data class LibraryBookUi(
 
 /** What the batch action bar can ask for over a selection (§5.1). */
 internal enum class BatchAction { MARK_READ, MARK_UNREAD, FAVORITE, UNFAVORITE, DELETE }
-

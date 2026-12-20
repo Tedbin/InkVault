@@ -14,6 +14,27 @@ internal const val OFFLINE_STATUS_NONE = "NONE"
 internal const val OFFLINE_STATUS_DOWNLOADING = "DOWNLOADING"
 internal const val OFFLINE_STATUS_READY = "READY"
 
+private val RAW_UUID_REGEX = Regex(
+    "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+)
+
+/**
+ * Resolves a human-readable display name for a remote server: custom [label] first,
+ * falling back to `host/share` or `host`, and never exposing an internal UUID.
+ */
+internal fun resolveServerDisplayName(label: String, host: String, share: String): String {
+    val cleanLabel = label.trim()
+    if (cleanLabel.isNotEmpty()) return cleanLabel
+    val cleanHost = host.trim()
+    val cleanShare = share.trim()
+    return when {
+        cleanHost.isNotEmpty() && cleanShare.isNotEmpty() -> "$cleanHost/$cleanShare"
+        cleanHost.isNotEmpty() -> cleanHost
+        cleanShare.isNotEmpty() -> cleanShare
+        else -> ""
+    }
+}
+
 /**
  * Source filter for the unified hybrid library shelf (`Local + Mounted SMB + Offline`).
  */
@@ -38,18 +59,26 @@ internal fun List<LibraryBookUi>.filterBySource(filter: LibrarySourceFilter): Li
     if (filter == LibrarySourceFilter.All) this else filter { it.matchesSource(filter) }
 
 /**
- * Discovers distinct mounted SMB servers present in this book list.
- *
- * // ponytail: labels derive from serverId until a RemoteServerDao label map is wired into LibraryFeed.
+ * Discovers distinct mounted SMB servers present in this book list, using the resolved human-readable
+ * [LibraryBookUi.serverLabel] and never surfacing raw server UUID strings in the chip label.
  */
-internal fun List<LibraryBookUi>.availableNasFilters(): List<LibrarySourceFilter.Nas> =
+internal fun List<LibraryBookUi>.availableNasFilters(): List<LibrarySourceFilter.Nas> {
+    val labelsById = LinkedHashMap<String, String>()
     asSequence()
         .filter { it.sourceType.equals(SOURCE_TYPE_SMB, ignoreCase = true) }
-        .mapNotNull { it.serverId?.takeIf(String::isNotBlank) }
-        .distinct()
-        .sortedWith(NaturalOrder)
-        .map { id -> LibrarySourceFilter.Nas(serverId = id, label = id) }
-        .toList()
+        .forEach { book ->
+            val id = book.serverId?.takeIf(String::isNotBlank)
+            if (id != null && labelsById[id].isNullOrEmpty()) {
+                val candidate = book.serverLabel?.trim().orEmpty()
+                labelsById[id] = candidate.ifEmpty {
+                    if (RAW_UUID_REGEX.matches(id)) "" else id
+                }
+            }
+        }
+    return labelsById.entries
+        .sortedWith(compareBy(NaturalOrder) { it.value.ifEmpty { it.key } })
+        .map { (id, label) -> LibrarySourceFilter.Nas(serverId = id, label = label) }
+}
 
 /** Semantic micro-signal dot for Ink Editorial OLED v2 cards and hero items. */
 internal fun LibraryBookUi.sourceSignal(): AbsxSignalKind? = when {

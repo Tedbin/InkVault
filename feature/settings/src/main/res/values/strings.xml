@@ -19,16 +19,16 @@
     <string name="settings_night_system">System</string>
 
     <string name="settings_dynamic_colour">Dynamic colour</string>
-    <string name="settings_dynamic_colour_desc">Dynamic colour. Follows your wallpaper colours.</string>
+    <string name="settings_dynamic_colour_desc">Follows your wallpaper colours.</string>
     <string name="settings_true_black">True black</string>
-    <string name="settings_true_black_desc">True black. Pure black background in dark mode.</string>
+    <string name="settings_true_black_desc">Pure black background in dark mode.</string>
     <string name="settings_show_hidden">Show hidden folders</string>
-    <string name="settings_show_hidden_desc">Show hidden folders. Include dot-folders when browsing.</string>
+    <string name="settings_show_hidden_desc">Include dot-folders when browsing.</string>
 
     <string name="settings_generic_archives">Open generic archives</string>
-    <string name="settings_generic_archives_desc">Open generic archives. Offer zip, rar and 7z alongside comics.</string>
+    <string name="settings_generic_archives_desc">Offer zip, rar and 7z alongside comics.</string>
     <string name="settings_image_folders">Open image folders</string>
-    <string name="settings_image_folders_desc">Open image folders. Treat a folder of loose images as a book.</string>
+    <string name="settings_image_folders_desc">Treat a folder of loose images as a book.</string>
 
     <string name="settings_reading_flow_desc">Reading flow</string>
     <string name="settings_flow_ltr">Left to right</string>
@@ -55,15 +55,15 @@
     <string name="settings_rotation_portrait">Portrait</string>
     <string name="settings_rotation_landscape">Landscape</string>
     <string name="settings_thumbnail_strip">Thumbnail strip</string>
-    <string name="settings_thumbnail_strip_desc">Thumbnail strip. Show page thumbnails in the reader chrome.</string>
+    <string name="settings_thumbnail_strip_desc">Show page thumbnails in the reader chrome.</string>
     <string name="settings_keep_screen_on">Keep screen on</string>
-    <string name="settings_keep_screen_on_desc">Keep screen on. The screen stays awake while a page is open.</string>
+    <string name="settings_keep_screen_on_desc">The screen stays awake while a page is open.</string>
     <string name="settings_use_cutout">Use the cutout area</string>
-    <string name="settings_use_cutout_desc">Use the cutout area. Pages draw around the camera cutout instead of below it.</string>
+    <string name="settings_use_cutout_desc">Pages draw around the camera cutout instead of below it.</string>
     <string name="settings_volume_keys">Volume keys turn pages</string>
-    <string name="settings_volume_keys_desc">Volume keys turn pages. Volume down goes forward, volume up goes back.</string>
+    <string name="settings_volume_keys_desc">Volume down goes forward, volume up goes back.</string>
     <string name="settings_auto_advance">Auto-advance</string>
-    <string name="settings_auto_advance_desc">Auto-advance. Turning past the last page opens the next book.</string>
+    <string name="settings_auto_advance_desc">Turning past the last page opens the next book.</string>
     <string name="settings_next_book_scope_desc">Where to look for the next book</string>
     <string name="settings_next_book_scope_library">Whole library</string>
     <string name="settings_next_book_scope_folder">Current folder</string>
@@ -101,7 +101,7 @@
     <string name="settings_location_remove_confirm">Remove</string>
     <string name="settings_location_remove_cancel">Cancel</string>
     <string name="settings_document_covers">Show document covers</string>
-    <string name="settings_document_covers_desc">Show document covers. Use each PDF\'s first page as its cover. Off keeps private documents out of sight in the library.</string>
+    <string name="settings_document_covers_desc">Use each PDF\'s first page as its cover. Off keeps private documents out of sight.</string>
     <string name="backup_title">Backup</string>
     <string name="backup_description">Save reading data and settings. The backup file contains the names of your books. Server details and folder access are excluded; add your folders again after restoring.</string>
     <string name="backup_export">Export</string>
@@ -128,4 +128,12 @@
     <string name="backup_exported_with_omissions">Backup exported: %1$s, %2$s, %3$s. %4$d older history entries were left out. %5$d other items could not be included.</string>
     <string name="backup_future_version">This backup was created with a newer backup format. Update InkVault before importing.</string>
     <string name="backup_failed">Backup could not be completed. Check that the file is a valid InkVault backup, is within the supported limits, and its location is available. A failed export may leave an incomplete file; export again before using it.</string>
+    <string name="settings_fit_mode_title">Default fit mode</string>
+    <string name="settings_page_layout_title">Default page layout</string>
+    <string name="settings_page_transition_title">Page transition</string>
+    <string name="settings_picker_close">Close</string>
+    <string name="settings_storage_cache_title">Cover &amp; thumbnail cache</string>
+    <string name="settings_storage_cache_summary">Disk cache used: %1$s</string>
+    <string name="settings_storage_cache_clear">Clear cache</string>
+    <string name="settings_storage_cache_cleared">Cache cleared</string>
 </resources>

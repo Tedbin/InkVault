@@ -1,17 +1,22 @@
 package com.inkvault.feature.reader
 
-import com.inkvault.core.data.TEXT_EPUB_FORMAT
-import com.inkvault.core.data.BookFactsDao
 import android.content.Context
 import android.graphics.Bitmap
 import android.net.Uri
+import com.inkvault.core.data.BookFactsDao
+import com.inkvault.core.data.TEXT_EPUB_FORMAT
 import com.inkvault.core.data.runCatchingCancellable
 import com.inkvault.core.decode.DecodeDispatchers
 import com.inkvault.core.thumbnails.ThumbRequest
 import com.inkvault.model.Page
+import com.inkvault.remote.core.REMOTE_URI_SCHEME
+import com.inkvault.remote.core.RemoteBookOpener
+import com.inkvault.remote.core.RemoteOpenResult
 import com.inkvault.source.ComicSource
+import com.inkvault.source.pdf.PdfBlockReader
 import com.inkvault.source.pdf.PdfDocument
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
@@ -19,6 +24,7 @@ import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.Closeable
 import java.io.File
+import java.io.IOException
 import java.io.InputStream
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -30,14 +36,15 @@ import javax.inject.Singleton
  * and two pipelines on one directory would race on its disk journal; a cover is also a different
  * product — one image per book at grid size — from the strip's page thumbnails.
  *
- * A PDF has no encoded page bytes to cache, so its first page is rendered once, encoded, and then
- * cached like any other cover. Most libraries are mostly PDFs; re-rendering each one every time it
- * scrolls into view is the cost this avoids.
+ * Supports both local files/SAF documents and remote SMB/FTP archives (`inkvault-remote://`):
+ * remote ZIP/CBZ archives read only the ZIP Central Directory and the first cover entry over
+ * range reads, then persist the decoded thumbnail into the local disk cache.
  */
 @Singleton
 class BookCovers @Inject constructor(
     @ApplicationContext private val context: Context,
     private val facts: BookFactsDao,
+    private val remoteBookOpener: RemoteBookOpener,
 ) {
     private val thumbs = ThumbPipelineHolder(File(context.cacheDir, COVER_DIR))
 
@@ -54,29 +61,84 @@ class BookCovers @Inject constructor(
         pipeline.cached(request)?.let { return it }
         return opens.withPermit {
             runCatchingCancellable {
-                val bytes = withContext(DecodeDispatchers.extract) {
-                    try {
-                        context.openBook(bookUri(path)).use { book ->
-                            val cover = coverBytes(book, widthPx)
-                            // Persist the page count while the book is open: a scan cannot learn
-                            // one without opening, and a later rescan must not overwrite it.
-                            val count = when (book) {
-                                is PdfDocument -> book.pageCount
-                                is ComicSource -> book.pages.size
-                                else -> null
-                            }
-                            if (count != null) facts.updatePageCount(path, count)
-                            cover
-                        }
-                    } catch (e: ReflowableEpubException) {
-                        // A text book: it belongs with the documents, and its package names a
-                        // cover image rather than having a first page to show.
-                        facts.updateFormat(path, TEXT_EPUB_FORMAT)
-                        textCover(bookUri(path)) ?: throw e
-                    }
+                val bytes = if (isRemoteBookPath(path)) {
+                    extractRemoteCover(path, widthPx)
+                } else {
+                    extractLocalCover(path, widthPx)
                 }
                 pipeline.load(OneImage(bytes), request)
             }.getOrNull()
+        }
+    }
+
+    private suspend fun extractLocalCover(path: String, widthPx: Int): ByteArray =
+        withContext(DecodeDispatchers.extract) {
+            try {
+                context.openBook(bookUri(path)).use { book ->
+                    val cover = coverBytes(book, widthPx)
+                    // Persist the page count while the book is open: a scan cannot learn
+                    // one without opening, and a later rescan must not overwrite it.
+                    val count = when (book) {
+                        is PdfDocument -> book.pageCount
+                        is ComicSource -> book.pages.size
+                        else -> null
+                    }
+                    if (count != null) facts.updatePageCount(path, count)
+                    cover
+                }
+            } catch (e: ReflowableEpubException) {
+                // A text book: it belongs with the documents, and its package names a
+                // cover image rather than having a first page to show.
+                facts.updateFormat(path, TEXT_EPUB_FORMAT)
+                textCover(bookUri(path)) ?: throw e
+            }
+        }
+
+    private suspend fun extractRemoteCover(path: String, widthPx: Int): ByteArray {
+        val opened = remoteBookOpener.open(path)
+        return withContext(DecodeDispatchers.extract) {
+            when (opened) {
+                is RemoteOpenResult.Ready -> opened.source.use { source ->
+                    val cover = coverBytes(source, widthPx)
+                    facts.updatePageCount(path, source.pages.size)
+                    cover
+                }
+                is RemoteOpenResult.ReadyPdf -> extractRemotePdfCover(path, opened, widthPx)
+                is RemoteOpenResult.ReadyTextEpub -> {
+                    withContext(NonCancellable + DecodeDispatchers.extract) {
+                        runCatching { opened.close() }
+                    }
+                    throw IOException("remote reflowable EPUB cover requires offline cache")
+                }
+                is RemoteOpenResult.DownloadRequired -> throw IOException(opened.reason)
+            }
+        }
+    }
+
+    private suspend fun extractRemotePdfCover(
+        path: String,
+        opened: RemoteOpenResult.ReadyPdf,
+        widthPx: Int,
+    ): ByteArray {
+        var transferred = false
+        return try {
+            val doc = PdfDocument.open(
+                reader = PdfBlockReader { offset, length -> opened.reader.readAt(offset, length) },
+                sizeBytes = opened.sizeBytes,
+                backing = opened,
+            )
+            transferred = true
+            doc.use { pdf ->
+                val cover = coverBytes(pdf, widthPx)
+                facts.updatePageCount(path, pdf.pageCount)
+                cover
+            }
+        } finally {
+            if (!transferred) {
+                withContext(NonCancellable + DecodeDispatchers.extract) {
+                    runCatching { opened.close() }
+                }
+            }
         }
     }
 
@@ -90,7 +152,7 @@ class BookCovers @Inject constructor(
             }
         }
         is ComicSource -> book.openCover().use(InputStream::readBytes)
-        else -> throw java.io.IOException("not a book")
+        else -> throw IOException("not a book")
     }
 
     private fun textCover(uri: Uri): ByteArray? =
@@ -111,5 +173,8 @@ class BookCovers @Inject constructor(
     }
 }
 
+internal fun isRemoteBookPath(path: String): Boolean =
+    path.startsWith("$REMOTE_URI_SCHEME://")
+
 private fun bookUri(path: String): Uri =
-    if (path.startsWith("content://")) Uri.parse(path) else Uri.fromFile(File(path))
+    if (path.startsWith("content://") || isRemoteBookPath(path)) Uri.parse(path) else Uri.fromFile(File(path))

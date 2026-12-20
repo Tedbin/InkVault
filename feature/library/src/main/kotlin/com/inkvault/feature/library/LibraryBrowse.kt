@@ -1,11 +1,7 @@
 package com.inkvault.feature.library
 
-import androidx.compose.ui.layout.layout
-import androidx.compose.material3.TextButton
-import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
@@ -21,13 +17,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridScope
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material3.Icon
@@ -39,8 +35,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.style.TextOverflow
@@ -54,10 +49,10 @@ import com.inkvault.core.ui.tabular
 private val ThumbWidth = 64.dp
 private val SmallThumbWidth = 36.dp
 
-/** The hero card is wider than a cover is tall-proportioned, so the art is cropped a little. */
-private const val HERO_ASPECT = 0.8f
+/** Minimum visible library size before showing the Continue Reading strip above the grid. */
+internal const val CONTINUE_STRIP_MIN_LIBRARY_SIZE = 5
+
 private const val SCRIM_ALPHA = 0.55f
-private const val HERO_SCRIM_ALPHA = 0.85f
 
 /** What a row needs to render and report itself, bundled so parameter lists stay short. */
 internal data class RowContext(
@@ -68,11 +63,24 @@ internal data class RowContext(
     val columns: Int = 2,
 )
 
+/** Whether the Continue Reading carousel should appear above the Comics grid. */
+internal fun shouldShowContinueStrip(
+    section: HomeSection,
+    query: String,
+    selectionActive: Boolean,
+    visibleCount: Int,
+    seriesOpened: Boolean,
+): Boolean = section == HomeSection.COMICS &&
+    query.isBlank() &&
+    !selectionActive &&
+    !seriesOpened &&
+    visibleCount >= CONTINUE_STRIP_MIN_LIBRARY_SIZE
+
 /**
  * The whole browse surface: one lazy container, whatever the layout.
  *
- * Recent leads with its newest book as a large hero card — the "continue reading" slot — and the
- * rest follow in the chosen layout.
+ * Recent uses compact horizontal list cards (2:3 cover thumbnail + metadata + progress + Continue
+ * button) so 5-6 recently read titles fit comfortably on screen without oversized single-card bloat.
  */
 @Composable
 internal fun LibraryPane(
@@ -84,24 +92,32 @@ internal fun LibraryPane(
     onOpenSeries: ((String) -> Unit)? = null,
 ) {
     val books = state.visibleBooks
-    val hero = books.firstOrNull()?.takeIf { state.section == HomeSection.RECENT }
-    val rest = if (hero == null) books else books.drop(1)
-    // Continue reading: in-progress comics on the Comics tab, newest first.
-    // Not while searching: the strip is a shortcut home, not a search result.
     val browsingComics = state.section == HomeSection.COMICS && state.query.isBlank() && onOpenSeries != null
-    val continueReading = if (browsingComics) {
-        state.allBooks.continueReadingBooks()
-    } else {
-        emptyList()
-    }
+    val showContinue = shouldShowContinueStrip(
+        section = state.section,
+        query = state.query,
+        selectionActive = state.selectionActive,
+        visibleCount = books.size,
+        seriesOpened = onOpenSeries == null,
+    )
+    val continueReading = if (showContinue) state.allBooks.continueReadingBooks() else emptyList()
     val padding = PaddingValues(
         start = Space.Edge,
         end = Space.Edge,
         top = Space.Gap,
-        // Clear of the floating section bar, where there is one, so the last row scrolls into view.
         bottom = Space.Gap + LocalFloatingBarClearance.current,
     )
-    if (state.layout == BrowseLayout.GRID) {
+    if (state.section == HomeSection.RECENT && state.query.isBlank()) {
+        LazyColumn(
+            modifier = modifier.fillMaxSize(),
+            contentPadding = padding,
+            verticalArrangement = Arrangement.spacedBy(Space.Gap),
+        ) {
+            items(books, key = { it.path }) { book ->
+                RecentBookRow(book, book.path in state.selected, context)
+            }
+        }
+    } else if (state.layout == BrowseLayout.GRID) {
         LazyVerticalGrid(
             columns = GridCells.Fixed(state.grid.columnsFor(landscape)),
             modifier = modifier.fillMaxSize(),
@@ -111,11 +127,11 @@ internal fun LibraryPane(
         ) {
             // Series stack on the Comics tab while browsing; a search or an open series lists issues.
             val entries = if (browsingComics) {
-                rest.stacked()
+                books.stacked()
             } else {
-                rest.map { ShelfEntry.One(it) }
+                books.map { ShelfEntry.One(it) }
             }
-            gridContent(state, hero, entries, context, continueReading, onSeeAll, onOpenSeries ?: {})
+            gridContent(state, entries, context, continueReading, onSeeAll, onOpenSeries ?: {})
         }
     } else {
         LazyColumn(
@@ -123,15 +139,14 @@ internal fun LibraryPane(
             contentPadding = padding,
             verticalArrangement = Arrangement.spacedBy(Space.Gap),
         ) {
-            listContent(state, hero, rest, context, continueReading, onSeeAll)
+            listContent(state, books, context, continueReading, onSeeAll)
         }
     }
 }
 
 private fun LazyGridScope.gridContent(
     state: LibraryUiState,
-    hero: LibraryBookUi?,
-    rest: List<ShelfEntry>,
+    entries: List<ShelfEntry>,
     context: RowContext,
     continueReading: List<LibraryBookUi>,
     onSeeAll: () -> Unit,
@@ -142,12 +157,7 @@ private fun LazyGridScope.gridContent(
             ContinueReadingStrip(continueReading, context, onSeeAll, Modifier)
         }
     }
-    hero?.let { book ->
-        item(key = "hero:${book.path}", span = { GridItemSpan(maxLineSpan) }) {
-            HeroCard(book, book.path in state.selected, context, Modifier)
-        }
-    }
-    items(rest, key = { it.key }) { entry ->
+    items(entries, key = { it.key }) { entry ->
         when (entry) {
             is ShelfEntry.One -> CoverCard(entry.book, entry.book.path in state.selected, context, Modifier)
             is ShelfEntry.Stack -> SeriesCard(entry, onOpenSeries, Modifier)
@@ -157,8 +167,7 @@ private fun LazyGridScope.gridContent(
 
 private fun LazyListScope.listContent(
     state: LibraryUiState,
-    hero: LibraryBookUi?,
-    rest: List<LibraryBookUi>,
+    books: List<LibraryBookUi>,
     context: RowContext,
     continueReading: List<LibraryBookUi>,
     onSeeAll: () -> Unit,
@@ -168,12 +177,7 @@ private fun LazyListScope.listContent(
             ContinueReadingStrip(continueReading, context, onSeeAll, Modifier.fillMaxWidth())
         }
     }
-    hero?.let { book ->
-        item(key = "hero:${book.path}") {
-            HeroCard(book, book.path in state.selected, context, Modifier)
-        }
-    }
-    items(rest, key = { it.path }) { book -> BookRow(state, book, context, Modifier) }
+    items(books, key = { it.path }) { book -> BookRow(state, book, context, Modifier) }
 }
 
 /**
@@ -205,36 +209,6 @@ internal fun CoverCard(book: LibraryBookUi, isSelected: Boolean, context: RowCon
             // A wall of covers past a few columns: a card that narrow wrapped its title a letter
             // to a line and stood its format pill on end. The cover (and its progress) is the card.
             if (context.columns < COVERS_ONLY_FROM) CardFooter(book, compact = context.columns >= COMPACT_FROM)
-        }
-    }
-}
-
-/** Continue reading: the newest book full width, its facts over a scrim at the foot of the art. */
-@Composable
-private fun HeroCard(book: LibraryBookUi, isSelected: Boolean, context: RowContext, modifier: Modifier) {
-    SelectableSurface(book, isSelected, context, modifier.padding(bottom = Space.Gap)) {
-        Box {
-            BookCover(book, Modifier.fillMaxWidth(), aspect = HERO_ASPECT, shape = MaterialTheme.shapes.large)
-            Column(
-                Modifier
-                    .align(Alignment.BottomCenter)
-                    .fillMaxWidth()
-                    .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(HERO_SCRIM_ALPHA))))
-                    .padding(Space.Edge),
-                verticalArrangement = Arrangement.spacedBy(Space.Tight),
-            ) {
-                Text(
-                    book.displayName,
-                    style = MaterialTheme.typography.titleLarge,
-                    color = Color.White,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(book.positionLabel(), style = MaterialTheme.typography.labelLarge, color = Color.White)
-                book.progressFraction?.let { ReadingProgress(it) }
-                FormatAndDate(book, Modifier.padding(top = Space.Tight))
-            }
-            SelectedMark(isSelected)
         }
     }
 }
@@ -307,7 +281,7 @@ private fun DetailedBookContent(book: LibraryBookUi, modifier: Modifier) {
 }
 
 @Composable
-private fun ReadingProgress(fraction: Float, modifier: Modifier = Modifier) {
+internal fun ReadingProgress(fraction: Float, modifier: Modifier = Modifier) {
     LinearProgressIndicator(
         progress = { fraction },
         trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
@@ -321,7 +295,7 @@ private fun ReadingProgress(fraction: Float, modifier: Modifier = Modifier) {
  * every screen, which is most of what made the grid slow to come back after closing a book.
  */
 @Composable
-private fun BoxScope.SelectedMark(selected: Boolean) {
+internal fun BoxScope.SelectedMark(selected: Boolean) {
     if (!selected) return
     Box(
         Modifier
@@ -343,7 +317,7 @@ private fun BoxScope.SelectedMark(selected: Boolean) {
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun SelectableSurface(
+internal fun SelectableSurface(
     book: LibraryBookUi,
     isSelected: Boolean,
     context: RowContext,
