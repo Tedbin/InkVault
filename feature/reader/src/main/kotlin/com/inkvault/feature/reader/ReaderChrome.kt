@@ -44,12 +44,10 @@ import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.ViewCarousel
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -814,7 +812,6 @@ private fun PagesQuickPanel(
     BookmarkBar(bookId, page, pageCount, onJump = onSeek)
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun PageSlider(
     page: Int,
@@ -840,7 +837,6 @@ private fun PageSlider(
             onDrag(null)
         },
         valueRange = 0f..(pageCount - 1).toFloat().coerceAtLeast(0f),
-        track = { SliderDefaults.Track(it, drawStopIndicator = null) },
         modifier = Modifier
             .fillMaxWidth()
             .semantics {
