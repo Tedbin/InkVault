@@ -64,7 +64,9 @@ internal class PdfPageImage private constructor(
         // which a HARDWARE bitmap cannot serve without a GPU stall (or at all). Display pixels
         // upload once; thumbnails are read back every time.
         val (w, h) = PageImage.fitInside(width, height, targetEdge, targetEdge)
-        return runCatching { document.renderTile(pageIndex, Rect(0, 0, w, h), SCALE * w / width) }.getOrNull()
+        return runCatching {
+            document.renderTile(pageIndex, Rect(0, 0, w, h), SCALE * w / width, flags = 0, preemptible = true)
+        }.getOrNull()
     }
 
     /** The document owns every native resource; a page holds none. */

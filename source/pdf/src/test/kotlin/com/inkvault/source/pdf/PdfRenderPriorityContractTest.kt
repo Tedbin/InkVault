@@ -106,4 +106,30 @@ class PdfRenderPriorityContractTest {
         )
         assertTrue(method.returnType == Void.TYPE)
     }
+
+    @Test fun `pdfium_jni serializes FPDFAvail staging, preempts background prefetch, and pins active epoch`() {
+        val candidates = listOf(
+            java.io.File("src/main/cpp/pdfium_jni.c"),
+            java.io.File("source/pdf/src/main/cpp/pdfium_jni.c"),
+        )
+        val jniFile = candidates.firstOrNull { it.isFile }
+        assertNotNull("pdfium_jni.c must exist", jniFile)
+        val src = jniFile!!.readText()
+        assertTrue(
+            "avail_lock must serialize CPDF_DataAvail staging",
+            src.contains("pthread_mutex_t avail_lock"),
+        )
+        assertTrue(
+            "preemptible staging must non-blocking trylock avail_lock",
+            src.contains("pthread_mutex_trylock(&d->avail_lock)"),
+        )
+        assertTrue(
+            "background staging must check should_preempt_stage",
+            src.contains("should_preempt_stage(d)"),
+        )
+        assertTrue(
+            "LRU eviction must protect active_stage_epoch blocks",
+            src.contains("d->block_epoch[b] == d->active_stage_epoch"),
+        )
+    }
 }

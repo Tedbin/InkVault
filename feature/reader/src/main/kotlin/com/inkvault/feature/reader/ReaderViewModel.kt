@@ -1037,10 +1037,11 @@ private suspend fun batchPageBytes(
     consulted += source
     return when (source) {
         is com.inkvault.source.pdf.RenderedPageSource -> {
-            // Issue #49: warm the next 1-2 remote PDF pages' SMB blocks in the bounded native LRU
-            // cache outside g_pdfium so page turns hit memory instead of blocking on SMB RTTs.
+            // Issue #49: warm only the immediate next remote PDF page's SMB blocks in the bounded
+            // native LRU cache outside g_pdfium; yields immediately when a visible render waits.
             runInterruptible(DecodeDispatchers.extract) {
                 pages.take(PDF_PREFETCH_PAGES).forEach { page ->
+                    if (Thread.currentThread().isInterrupted) return@runInterruptible
                     runCatching { source.prefetchPage(page) }
                 }
             }
@@ -1074,4 +1075,4 @@ private fun contentsOf(source: Closeable): List<TocEntry> = runCatching {
 
 
 private const val COVER_JPEG_QUALITY = 90
-private const val PDF_PREFETCH_PAGES = 2
+private const val PDF_PREFETCH_PAGES = 1

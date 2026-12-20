@@ -103,14 +103,24 @@ typedef struct {
     jobject         callback;    /* global ref to PdfBlockReader */
     jmethodID       read_at_mid; /* readAt(JI)[B */
     size_t          file_len;    /* remote file length in bytes */
-    /* Leaf lock protecting blocks[] only. Lock order: g_pdfium -> cache_lock.
+    /* Serializes FPDFAvail_IsDocAvail / FPDFAvail_IsPageAvail on the stateful CPDF_DataAvail
+     * instance so concurrent render and prefetch threads never corrupt its parser state.
+     * Lock order: avail_lock -> g_pdfium -> cache_lock. */
+    pthread_mutex_t avail_lock;
+    int             avail_lock_init;
+    _Atomic int     high_prio_stage_waiters;
+    /* Leaf lock protecting blocks[] only. Lock order: avail_lock -> g_pdfium -> cache_lock.
      * NEVER perform JNI or network I/O while holding cache_lock. */
     pthread_mutex_t cache_lock;
     int             cache_lock_init;
     /* Bounded LRU per-doc 256 KiB block table for FPDFAvail out-of-lock staging (#49).
-     * Capped at REMOTE_CACHE_MAX_BYTES so Native Heap stays bounded on huge scanned PDFs. */
+     * Capped at REMOTE_CACHE_MAX_BYTES so Native Heap stays bounded on huge scanned PDFs.
+     * block_epoch pins blocks touched during the active staging pass so a page can never
+     * evict its own blocks into an infinite re-download thrash loop. */
     uint8_t       **blocks;
     uint64_t       *block_lru;
+    uint64_t       *block_epoch;
+    uint64_t        active_stage_epoch;
     uint64_t        lru_clock;
     size_t          cached_bytes;
     size_t          num_blocks;
@@ -230,6 +240,11 @@ static int jni_read_at(PdfDoc *d, size_t position, unsigned char *buf, size_t si
     return ok;
 }
 
+static inline int should_preempt_stage(PdfDoc *d) {
+    return atomic_load_explicit(&g_high_prio_waiters, memory_order_acquire) > 0 ||
+           atomic_load_explicit(&d->high_prio_stage_waiters, memory_order_acquire) > 0;
+}
+
 static size_t block_valid_len(const PdfDoc *d, size_t blk) {
     size_t start = blk * REMOTE_BLOCK_SIZE;
     if (start >= d->file_len) return 0;
@@ -259,6 +274,9 @@ static FPDF_BOOL is_data_avail_remote(FX_FILEAVAIL *pThis, size_t offset, size_t
         if (d->block_lru != NULL) {
             d->block_lru[b] = ++d->lru_clock;
         }
+        if (d->block_epoch != NULL && d->active_stage_epoch != 0) {
+            d->block_epoch[b] = d->active_stage_epoch;
+        }
     }
     pthread_mutex_unlock(&d->cache_lock);
     return avail;
@@ -280,6 +298,12 @@ static void evict_lru_blocks_locked(PdfDoc *d, size_t incoming_bytes,
         for (size_t b = 0; b < d->num_blocks; b++) {
             if (d->blocks[b] == NULL) continue;
             if (b >= protect_first && b <= protect_last) continue;
+            /* Never evict blocks touched during the active staging pass; otherwise
+             * stage_page_avail re-hints its own evicted blocks in an endless SMB loop. */
+            if (d->block_epoch != NULL && d->active_stage_epoch != 0 &&
+                d->block_epoch[b] == d->active_stage_epoch) {
+                continue;
+            }
             uint64_t tick = d->block_lru[b];
             if (b == 0 || b == tail_blk) {
                 if (tick < fallback_tick) {
@@ -314,6 +338,9 @@ static int store_blocks_cached(PdfDoc *d, size_t first_blk, size_t blk_count,
         if (blk >= d->num_blocks) break;
         if (d->blocks[blk] != NULL) {
             if (d->block_lru != NULL) d->block_lru[blk] = ++d->lru_clock;
+            if (d->block_epoch != NULL && d->active_stage_epoch != 0) {
+                d->block_epoch[blk] = d->active_stage_epoch;
+            }
             continue;
         }
         size_t off_in_data = i * REMOTE_BLOCK_SIZE;
@@ -325,6 +352,9 @@ static int store_blocks_cached(PdfDoc *d, size_t first_blk, size_t blk_count,
         memcpy(slot, data + off_in_data, need);
         d->blocks[blk] = slot;
         if (d->block_lru != NULL) d->block_lru[blk] = ++d->lru_clock;
+        if (d->block_epoch != NULL && d->active_stage_epoch != 0) {
+            d->block_epoch[blk] = d->active_stage_epoch;
+        }
         d->cached_bytes += need;
         added++;
     }
@@ -333,15 +363,21 @@ static int store_blocks_cached(PdfDoc *d, size_t first_blk, size_t blk_count,
 }
 
 /* Fetches all uncached blocks referenced by hints WITHOUT holding g_pdfium.
- * Batches contiguous uncached blocks up to MAX_FETCH_CHUNK to cut JNI round-trips.
- * Returns >0 if new blocks were staged, 0 if everything was already cached, -1 on error. */
-static int fetch_hints_unlocked(PdfDoc *d, const HintList *hints) {
+ * Batches contiguous uncached blocks up to MAX_FETCH_CHUNK (or 1 block when preemptible so
+ * background prefetch yields promptly to visible page renders).
+ * Returns >0 if new blocks were staged, 0 if everything was already cached,
+ * -2 if preempted by a high-priority render, -1 on I/O or allocation error. */
+static int fetch_hints_unlocked(PdfDoc *d, const HintList *hints, int preemptible) {
     int total_added = 0;
-    size_t max_blocks_per_chunk = MAX_FETCH_CHUNK / REMOTE_BLOCK_SIZE;
+    size_t max_blocks_per_chunk = preemptible ? 1u : (MAX_FETCH_CHUNK / REMOTE_BLOCK_SIZE);
     unsigned char *chunk = NULL;
     size_t chunk_cap = 0;
 
     for (size_t i = 0; i < hints->count; i++) {
+        if (preemptible && should_preempt_stage(d)) {
+            free(chunk);
+            return -2;
+        }
         size_t off = hints->items[i].offset;
         size_t sz  = hints->items[i].size;
         if (off >= d->file_len || sz == 0) continue;
@@ -353,6 +389,10 @@ static int fetch_hints_unlocked(PdfDoc *d, const HintList *hints) {
 
         size_t b = first;
         while (b <= last) {
+            if (preemptible && should_preempt_stage(d)) {
+                free(chunk);
+                return -2;
+            }
             /* Skip already-cached blocks. */
             int cached = 1;
             pthread_mutex_lock(&d->cache_lock);
@@ -364,6 +404,11 @@ static int fetch_hints_unlocked(PdfDoc *d, const HintList *hints) {
             }
             pthread_mutex_unlock(&d->cache_lock);
             if (cached) break;
+
+            if (preemptible && should_preempt_stage(d)) {
+                free(chunk);
+                return -2;
+            }
 
             size_t run_count = b - run_start;
             size_t req_off = run_start * REMOTE_BLOCK_SIZE;
@@ -396,6 +441,11 @@ static int fetch_hints_unlocked(PdfDoc *d, const HintList *hints) {
 
 /* Stages document-level bytes required by FPDFAvail_IsDocAvail outside g_pdfium. */
 static int stage_doc_avail(PdfDoc *d) {
+    pthread_mutex_lock(&d->avail_lock);
+    pthread_mutex_lock(&d->cache_lock);
+    d->active_stage_epoch++;
+    pthread_mutex_unlock(&d->cache_lock);
+
     int status = PDF_DATA_NOTAVAIL;
     for (int round = 0; round < AVAIL_MAX_ROUNDS; round++) {
         HintList hints;
@@ -411,17 +461,38 @@ static int stage_doc_avail(PdfDoc *d) {
             free(hints.items);
             break;
         }
-        int added = fetch_hints_unlocked(d, &hints);
+        int added = fetch_hints_unlocked(d, &hints, 0);
         free(hints.items);
         if (added <= 0) break;
     }
+
+    pthread_mutex_unlock(&d->avail_lock);
     return status;
 }
 
-/* Stages page-level bytes required by FPDFAvail_IsPageAvail outside g_pdfium. */
+/* Stages page-level bytes required by FPDFAvail_IsPageAvail outside g_pdfium.
+ * Serialized on d->avail_lock so concurrent threads never interleave stateful CPDF_DataAvail
+ * queries; preemptible callers yield immediately whenever a visible render is waiting. */
 static int stage_page_avail(PdfDoc *d, int page_index, int preemptible) {
+    if (preemptible) {
+        if (should_preempt_stage(d)) return PDF_DATA_NOTAVAIL;
+        if (pthread_mutex_trylock(&d->avail_lock) != 0) return PDF_DATA_NOTAVAIL;
+    } else {
+        atomic_fetch_add_explicit(&d->high_prio_stage_waiters, 1, memory_order_release);
+        pthread_mutex_lock(&d->avail_lock);
+        atomic_fetch_sub_explicit(&d->high_prio_stage_waiters, 1, memory_order_acq_rel);
+    }
+
+    pthread_mutex_lock(&d->cache_lock);
+    d->active_stage_epoch++;
+    pthread_mutex_unlock(&d->cache_lock);
+
     int status = PDF_DATA_NOTAVAIL;
     for (int round = 0; round < AVAIL_MAX_ROUNDS; round++) {
+        if (preemptible && should_preempt_stage(d)) {
+            status = PDF_DATA_NOTAVAIL;
+            break;
+        }
         HintList hints;
         memset(&hints, 0, sizeof(hints));
         hints.base.version = 1;
@@ -439,10 +510,12 @@ static int stage_page_avail(PdfDoc *d, int page_index, int preemptible) {
             free(hints.items);
             break;
         }
-        int added = fetch_hints_unlocked(d, &hints);
+        int added = fetch_hints_unlocked(d, &hints, preemptible);
         free(hints.items);
         if (added <= 0) break;
     }
+
+    pthread_mutex_unlock(&d->avail_lock);
     return status;
 }
 
@@ -489,7 +562,7 @@ static int get_block_remote(void *param, unsigned long position, unsigned char *
     hl.items = &seg;
     hl.count = 1;
     hl.cap = 1;
-    if (fetch_hints_unlocked(d, &hl) < 0) return 0;
+    if (fetch_hints_unlocked(d, &hl, 0) < 0) return 0;
 
     pos = (size_t) position;
     rem = (size_t) size;
@@ -625,11 +698,20 @@ static void free_remote_resources(JNIEnv *env, PdfDoc *d) {
         free(d->block_lru);
         d->block_lru = NULL;
     }
+    if (d->block_epoch != NULL) {
+        free(d->block_epoch);
+        d->block_epoch = NULL;
+    }
+    d->active_stage_epoch = 0;
     d->cached_bytes = 0;
     d->lru_clock = 0;
     if (d->cache_lock_init) {
         pthread_mutex_destroy(&d->cache_lock);
         d->cache_lock_init = 0;
+    }
+    if (d->avail_lock_init) {
+        pthread_mutex_destroy(&d->avail_lock);
+        d->avail_lock_init = 0;
     }
     if (d->callback != NULL) {
         (*env)->DeleteGlobalRef(env, d->callback);
@@ -658,7 +740,16 @@ Java_com_inkvault_source_pdf_Pdfium_nativeOpenCallback(JNIEnv *env, jclass clazz
     d->page_index = -1;
     d->file_len = (size_t) file_len;
 
+    if (pthread_mutex_init(&d->avail_lock, NULL) != 0) {
+        free(d);
+        set_open_error(env, jerr, FPDF_ERR_UNKNOWN);
+        return 0;
+    }
+    d->avail_lock_init = 1;
+    atomic_init(&d->high_prio_stage_waiters, 0);
+
     if (pthread_mutex_init(&d->cache_lock, NULL) != 0) {
+        free_remote_resources(env, d);
         free(d);
         set_open_error(env, jerr, FPDF_ERR_UNKNOWN);
         return 0;
@@ -668,7 +759,8 @@ Java_com_inkvault_source_pdf_Pdfium_nativeOpenCallback(JNIEnv *env, jclass clazz
     d->num_blocks = (d->file_len + REMOTE_BLOCK_SIZE - 1) / REMOTE_BLOCK_SIZE;
     d->blocks = calloc(d->num_blocks, sizeof(uint8_t *));
     d->block_lru = calloc(d->num_blocks, sizeof(uint64_t));
-    if (d->blocks == NULL || d->block_lru == NULL) {
+    d->block_epoch = calloc(d->num_blocks, sizeof(uint64_t));
+    if (d->blocks == NULL || d->block_lru == NULL || d->block_epoch == NULL) {
         free_remote_resources(env, d);
         free(d);
         set_open_error(env, jerr, FPDF_ERR_UNKNOWN);
@@ -873,9 +965,14 @@ Java_com_inkvault_source_pdf_Pdfium_nativeRenderTile(JNIEnv *env, jclass clazz, 
     }
     if (info.width == 0 || info.height == 0) return JNI_FALSE;
 
-    /* For remote PDFs, stage all page bytes outside g_pdfium before acquiring the render lock. */
+    /* For remote PDFs, stage all page bytes outside g_pdfium before acquiring the render lock.
+     * If a preemptible background render (e.g. crop thumbnail) yielded to a visible page, abort
+     * immediately instead of falling through to synchronous get_block_remote I/O under g_pdfium. */
     if (d->is_remote && d->avail != NULL) {
-        stage_page_avail(d, pageIndex, preemptible == JNI_TRUE);
+        int stage_status = stage_page_avail(d, pageIndex, preemptible == JNI_TRUE);
+        if (preemptible == JNI_TRUE && stage_status == PDF_DATA_NOTAVAIL && should_preempt_stage(d)) {
+            return JNI_FALSE;
+        }
     }
 
     void *pixels = NULL;

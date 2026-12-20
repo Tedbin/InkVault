@@ -23,7 +23,12 @@ class PdfPageImageTest {
     private class RecordingPdfSource(
         private val size: PdfPageSize = PdfPageSize(595f, 842f), // A4 in points
     ) : RenderedPageSource {
-        data class RenderCall(val pageIndex: Int, val tile: Rect, val scale: Float)
+        data class RenderCall(
+            val pageIndex: Int,
+            val tile: Rect,
+            val scale: Float,
+            val preemptible: Boolean = false,
+        )
 
         val calls = mutableListOf<RenderCall>()
 
@@ -31,8 +36,17 @@ class PdfPageImageTest {
 
         override fun pageSize(pageIndex: Int): PdfPageSize = size
 
-        override fun renderTile(pageIndex: Int, tile: Rect, scale: Float, flags: Int): Bitmap {
-            calls += RenderCall(pageIndex, Rect(tile), scale)
+        override fun renderTile(pageIndex: Int, tile: Rect, scale: Float, flags: Int): Bitmap =
+            renderTile(pageIndex, tile, scale, flags, preemptible = false)
+
+        override fun renderTile(
+            pageIndex: Int,
+            tile: Rect,
+            scale: Float,
+            flags: Int,
+            preemptible: Boolean,
+        ): Bitmap {
+            calls += RenderCall(pageIndex, Rect(tile), scale, preemptible)
             return Bitmap.createBitmap(tile.width(), tile.height(), Bitmap.Config.ARGB_8888)
         }
 
@@ -107,5 +121,16 @@ class PdfPageImageTest {
             "prefetch should fit multiple PDF pages under FLOOR_BYTES",
             MemoryBudget.FLOOR_BYTES / page.estimatedResidentBytes >= 10,
         )
+    }
+
+    @Test fun `decodeThumbnail renders as preemptible while decodeBase stays high priority`() {
+        val source = RecordingPdfSource()
+        val page = PdfPageImage.open(source, 0)
+
+        assertNotNull(page.decodeThumbnail(256))
+        assertTrue("crop thumbnail render must be preemptible", source.calls.last().preemptible)
+
+        assertNotNull(page.decodeBase(1080, 1920))
+        assertTrue("visible base render must remain high priority", !source.calls.last().preemptible)
     }
 }
