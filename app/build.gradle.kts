@@ -32,17 +32,26 @@ android {
     }
     buildFeatures { compose = true }
     // Release signing config (§5.1): keystore from env/properties, never committed.
+    // Falls back to the debug keystore when release credentials are absent so local/CI
+    // release APKs remain signed and installable; release.yml still rejects debug certs.
     signingConfigs {
         create("release") {
-            val storeFilePath = System.getenv("KEYSTORE_FILE") ?: findProperty("RELEASE_STORE_FILE")?.let { (it as String?)?.let { p -> file(p) } }?.absolutePath
-            val storePass = System.getenv("KEYSTORE_PASSWORD") ?: (findProperty("RELEASE_STORE_PASSWORD") as String?)
-            val alias = System.getenv("KEY_ALIAS") ?: (findProperty("RELEASE_KEY_ALIAS") as String?)
-            val keyPass = System.getenv("KEY_PASSWORD") ?: (findProperty("RELEASE_KEY_PASSWORD") as String?)
+            val storeFilePath = System.getenv("KEYSTORE_FILE")?.takeIf { it.isNotBlank() }
+                ?: (findProperty("RELEASE_STORE_FILE") as String?)?.takeIf { it.isNotBlank() }?.let { file(it).absolutePath }
+            val storePass = System.getenv("KEYSTORE_PASSWORD")?.takeIf { it.isNotBlank() }
+                ?: (findProperty("RELEASE_STORE_PASSWORD") as String?)?.takeIf { it.isNotBlank() }
+            val alias = System.getenv("KEY_ALIAS")?.takeIf { it.isNotBlank() }
+                ?: (findProperty("RELEASE_KEY_ALIAS") as String?)?.takeIf { it.isNotBlank() }
+            val keyPass = System.getenv("KEY_PASSWORD")?.takeIf { it.isNotBlank() }
+                ?: (findProperty("RELEASE_KEY_PASSWORD") as String?)?.takeIf { it.isNotBlank() }
             if (storeFilePath != null && storePass != null && alias != null && keyPass != null) {
-                storeFile = file(storeFilePath)
-                storePassword = storePass
-                keyAlias = alias
-                keyPassword = keyPass
+                val candidate = file(storeFilePath)
+                if (candidate.isFile) {
+                    storeFile = candidate
+                    storePassword = storePass
+                    keyAlias = alias
+                    keyPassword = keyPass
+                }
             }
         }
     }
@@ -52,7 +61,11 @@ android {
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             val release = signingConfigs.getByName("release")
-            if (release.storeFile != null) signingConfig = release
+            signingConfig = if (release.storeFile != null) {
+                release
+            } else {
+                signingConfigs.getByName("debug")
+            }
         }
         create("benchmark") {
             initWith(getByName("release"))
