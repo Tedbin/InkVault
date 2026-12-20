@@ -133,4 +133,56 @@ class RemoteBookOpenerTest {
             assertTrue(expected.message?.contains("server down") == true)
         }
     }
+
+    @Test fun `offline file hit opens locally with zero network calls and identical identity`() = runTest {
+        val uri = "absolutex-remote://nas/comics/book.cbz"
+        val bytes = ZipBytes.cbz("page01.jpg" to ZipBytes.pageBytes(1))
+        val offlineFile = java.io.File.createTempFile("absx-offline-", ".cbz").apply {
+            writeBytes(bytes)
+            deleteOnExit()
+        }
+        try {
+            val onlineOpener = TransportBookOpener { _, _ -> FakeRangeTransport(bytes) }
+            val online = onlineOpener.open(uri) as RemoteOpenResult.Ready
+
+            var networkCalls = 0
+            val offlineOpener = TransportBookOpener(
+                transports = { _, _ ->
+                    networkCalls++
+                    throw AssertionError("network transport must not be called when offline file exists")
+                },
+                offlineFileFor = { requestedUri ->
+                    assertEquals(uri, requestedUri)
+                    offlineFile
+                },
+            )
+            val offline = offlineOpener.open(uri) as RemoteOpenResult.Ready
+
+            assertEquals(0, networkCalls)
+            assertEquals(online.identity, offline.identity)
+            assertEquals(online.displayName, offline.displayName)
+            assertEquals(online.sizeBytes, offline.sizeBytes)
+            assertEquals(online.source.pages.size, offline.source.pages.size)
+
+            online.source.close()
+            offline.source.close()
+        } finally {
+            offlineFile.delete()
+        }
+    }
+
+    @Test fun `missing offline file falls back to remote transport`() = runTest {
+        val bytes = ZipBytes.cbz("page01.jpg" to ZipBytes.pageBytes(1))
+        var networkCalls = 0
+        val opener = TransportBookOpener(
+            transports = { _, _ ->
+                networkCalls++
+                FakeRangeTransport(bytes)
+            },
+            offlineFileFor = { java.io.File("/nonexistent/absx-missing-offline.cbz") },
+        )
+        val result = opener.open("absolutex-remote://nas/comics/book.cbz") as RemoteOpenResult.Ready
+        assertEquals(1, networkCalls)
+        result.source.close()
+    }
 }

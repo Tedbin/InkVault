@@ -2,6 +2,11 @@ package com.absolutex.remote.core
 
 import com.absolutex.source.ComicSource
 import java.io.Closeable
+import java.io.EOFException
+import java.io.File
+import java.nio.ByteBuffer
+import java.nio.channels.FileChannel
+import java.nio.file.StandardOpenOption
 
 /**
  * Opens a remote book behind an `absolutex-remote://<serverId>/<path>` Uri.
@@ -77,18 +82,56 @@ sealed interface RemoteOpenResult {
 const val REMOTE_URI_SCHEME = "absolutex-remote"
 
 /**
- * Backend-agnostic opener: parses the Uri, asks the backend for the file's transport, and
- * opens it as a streaming source. One transport per open call — transports are cheap
- * (SMB/FTP connect lazily) and never shared across books.
+ * Backend-agnostic opener: parses the Uri, prefers an existing readable local offline copy when
+ * [offlineFileFor] supplies one (keeping the logical `absolutex-remote://` identity unchanged),
+ * and otherwise asks the backend for the file's transport. One transport per open call —
+ * transports are cheap (SMB/FTP connect lazily) and never shared across books.
  */
 class TransportBookOpener(
     private val transports: suspend (serverId: String, path: String) -> RangeTransport,
+    private val offlineFileFor: suspend (uri: String) -> File? = { null },
 ) : RemoteBookOpener {
+
+    /** Preserves trailing-lambda compatibility for `TransportBookOpener { serverId, path -> ... }`. */
+    constructor(
+        transports: suspend (serverId: String, path: String) -> RangeTransport,
+    ) : this(transports, { null })
 
     override suspend fun open(uri: String): RemoteOpenResult {
         val location = parseRemoteUri(uri)
+        val offlineFile = offlineFileFor(uri)
+        if (offlineFile != null && offlineFile.isFile && offlineFile.canRead()) {
+            return CoreComicSource.open(LocalFileRangeTransport(offlineFile), location.displayName)
+        }
         val transport = transports(location.serverId, location.path)
         return CoreComicSource.open(transport, location.displayName)
+    }
+}
+
+/** Positional read-only [RangeTransport] over a local offline file so zero network I/O runs. */
+private class LocalFileRangeTransport(file: File) : RangeTransport {
+    private val channel: FileChannel = FileChannel.open(file.toPath(), StandardOpenOption.READ)
+
+    override fun sizeBytes(): Long = channel.size()
+
+    override fun readAt(offset: Long, length: Int): ByteArray {
+        require(offset >= 0) { "negative offset: $offset" }
+        require(length >= 0) { "negative length: $length" }
+        if (length == 0) return ByteArray(0)
+        val buffer = ByteBuffer.allocate(length)
+        var at = offset
+        while (buffer.hasRemaining()) {
+            val read = channel.read(buffer, at)
+            if (read < 0) {
+                throw EOFException("short read: ${buffer.position()} of $length bytes at $offset")
+            }
+            at += read.toLong()
+        }
+        return buffer.array()
+    }
+
+    override fun close() {
+        channel.close()
     }
 }
 
