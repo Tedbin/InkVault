@@ -6,6 +6,13 @@ updates:
       interval: "weekly"
     open-pull-requests-limit: 5
     labels: ["dependencies"]
+    ignore:
+      # Hilt 2.61 still bundles kotlin-metadata-jvm 2.3.21 (max Kotlin Metadata 2.4.0);
+      # hold Kotlin 2.5+ until Hilt supports Metadata 2.5.0 so gradle-minor-and-patch stays unblocked.
+      - dependency-name: "org.jetbrains.kotlin.*"
+        versions: [">= 2.5.0"]
+      - dependency-name: "org.jetbrains.kotlin:*"
+        versions: [">= 2.5.0"]
     groups:
       gradle-minor-and-patch:
         update-types:
