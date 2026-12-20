@@ -218,6 +218,23 @@ class RemoteBackendTest {
         assertEquals("/books/b.cbz", absolutePath("books/b.cbz"))
     }
 
+    @Test fun `guest smb record maps isGuest and builds transport without stored password`() = runTest {
+        val guestBlank = SmbServer("guest", "nas", "public", "/books", 445, "", allowUnsigned = true, isGuest = true)
+        val location = guestBlank.toLocation("/books/a.cbz")
+        assertTrue(location.isGuest)
+        assertEquals("", location.username)
+        assertTrue(location.allowUnsigned)
+
+        // remote/sync/RemoteServerValidation.kt:47 currently requires non-blank username on save.
+        val guestSaved = guestBlank.copy(username = "guest")
+        val servers = RemoteServers(dataStore("guest.preferences_pb"))
+        val secrets = SyncSecrets(InMemoryCredentialStore())
+        servers.save(guestSaved)
+        val monitor = RemoteNetworkMonitor(androidx.test.core.app.ApplicationProvider.getApplicationContext())
+        val resolver = RemoteBackendResolver(servers, SmbBookBackend(secrets), FtpBookBackend(secrets), monitor)
+        resolver.transportFor("guest", "/books/a.cbz").close()
+    }
+
     @Test fun `resolver builds both transports without dialling`() = runTest {
         val resolver = seeded().resolver
         val smb = resolver.transportFor("smb", "/books/b.cbz")

@@ -290,6 +290,47 @@ class ServerViewModelTest {
         assertTrue(store.loadSmbPassword(saved.id)?.contentEquals("pw".toCharArray()) == true)
     }
 
+    @Test fun `guest smb form allows blank username and password without storing a secret`() = runTest {
+        val servers = stores()
+        val store = secrets()
+        val viewModel = ServerFormViewModel(
+            SavedStateHandle(emptyMap()),
+            servers,
+            store,
+            KomgaConnectionProbe(FakeHttp()),
+            KavitaConnectionProbe(FakeHttp()),
+            FtpConnectionProbe(),
+            SmbConnectionTester(),
+        )
+        viewModel.update(
+            ServerForm(
+                kind = RemoteKind.SMB,
+                host = "nas.lan",
+                share = "public",
+                isGuest = true,
+                allowUnsigned = true,
+            ),
+        )
+        viewModel.save()
+        viewModel.status.first { it.saved }
+        val saved = servers.current().single() as SmbServer
+        assertEquals("nas.lan", saved.host)
+        assertEquals("guest", saved.username)
+        assertTrue(saved.isGuest)
+        assertTrue(saved.allowUnsigned)
+        assertNull(store.loadSmbPassword(saved.id))
+    }
+
+    @Test fun `edit prefills guest smb flag`() = runTest {
+        val servers = stores()
+        servers.save(SmbServer("g", "nas", "public", "/", username = "guest", isGuest = true, allowUnsigned = true))
+        val viewModel = formViewModel(servers, serverId = "g")
+        val form = viewModel.form.first { it.serverId == "g" }
+        assertTrue(form.isGuest)
+        assertTrue(form.allowUnsigned)
+        assertEquals("guest", form.username)
+    }
+
     @Test fun `komga live test reports ok on the current values`() = runTest {
         val viewModel = formViewModel()
         viewModel.update(

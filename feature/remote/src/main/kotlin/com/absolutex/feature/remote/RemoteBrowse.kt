@@ -1,6 +1,7 @@
 package com.absolutex.feature.remote
 
 import com.absolutex.core.scan.LibraryScanner
+import com.absolutex.source.EntryFilter
 import com.absolutex.source.NaturalOrder
 import com.absolutex.remote.sync.FtpServer
 import com.absolutex.remote.sync.RemoteServers
@@ -11,13 +12,17 @@ import java.io.IOException
 import java.util.Locale
 import javax.inject.Inject
 
-/** One row in the folder browser: a subfolder, or a book file with its size in bytes. */
+/** One row in the folder browser: a subfolder, or a book file with its size and mtime. */
 data class RemoteEntry(
     val name: String,
     val path: String,
     val isDirectory: Boolean,
     val sizeBytes: Long,
+    val lastModifiedMs: Long = 0L,
 )
+
+/** Logical sort keys supported by [BrowseViewModel] and folder listing helpers. */
+enum class BrowseSortOrder { NAME, LAST_MODIFIED, SIZE }
 
 /**
  * Folder listing over the file backends (SMB/FTP). One method, one concern: the browse
@@ -94,7 +99,7 @@ class RemoteListingResolver @Inject constructor(
     }
 
     private fun com.absolutex.remote.smb.SmbEntry.toEntry(parent: String): RemoteEntry =
-        RemoteEntry(name, join(parent, name), isDirectory, sizeBytes)
+        RemoteEntry(name, join(parent, name), isDirectory, sizeBytes, lastModifiedMs)
 
     private fun com.absolutex.remote.ftp.FtpEntry.toEntry(parent: String): RemoteEntry =
         RemoteEntry(name, join(parent, name), isDirectory, sizeBytes)
@@ -142,4 +147,44 @@ internal const val MAX_DISPLAY_NAME_LENGTH = 255
 internal fun isBookFile(name: String): Boolean {
     val extension = name.substringAfterLast('.', "").lowercase(Locale.ROOT)
     return extension in LibraryScanner.CONTAINER_EXTENSIONS
+}
+
+/** True when [name] is a supported scatter-image page file (excluding archiver litter). */
+internal fun isImageFile(name: String): Boolean = EntryFilter.isPage(name)
+
+/** Counts non-directory image entries suitable for opening as a remote folder book. */
+internal fun countScatterImages(entries: List<RemoteEntry>): Int =
+    entries.count { !it.isDirectory && isImageFile(it.name) }
+
+/** Sorts [RemoteEntry] rows with directories first by [order] and direction. */
+internal fun List<RemoteEntry>.sortedByOrder(
+    order: BrowseSortOrder,
+    ascending: Boolean = true,
+): List<RemoteEntry> {
+    val comparator = when (order) {
+        BrowseSortOrder.NAME -> if (ascending) {
+            compareBy<RemoteEntry> { !it.isDirectory }.thenBy(NaturalOrder) { it.name }
+        } else {
+            compareBy<RemoteEntry> { !it.isDirectory }.thenByDescending(NaturalOrder) { it.name }
+        }
+        BrowseSortOrder.LAST_MODIFIED -> if (ascending) {
+            compareBy<RemoteEntry> { !it.isDirectory }
+                .thenBy { it.lastModifiedMs }
+                .thenBy(NaturalOrder) { it.name }
+        } else {
+            compareBy<RemoteEntry> { !it.isDirectory }
+                .thenByDescending { it.lastModifiedMs }
+                .thenBy(NaturalOrder) { it.name }
+        }
+        BrowseSortOrder.SIZE -> if (ascending) {
+            compareBy<RemoteEntry> { !it.isDirectory }
+                .thenBy { it.sizeBytes }
+                .thenBy(NaturalOrder) { it.name }
+        } else {
+            compareBy<RemoteEntry> { !it.isDirectory }
+                .thenByDescending { it.sizeBytes }
+                .thenBy(NaturalOrder) { it.name }
+        }
+    }
+    return sortedWith(comparator)
 }

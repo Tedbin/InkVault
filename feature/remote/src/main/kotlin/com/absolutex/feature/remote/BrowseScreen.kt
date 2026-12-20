@@ -69,7 +69,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -78,11 +77,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.absolutex.core.thumbnails.ThumbDecoder
-import com.absolutex.core.thumbnails.ThumbRequest
 import com.absolutex.source.NaturalOrder
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import java.util.Locale
 
 private enum class BrowseSort { NAME_ASC, NAME_DESC, SIZE_DESC, SIZE_ASC }
@@ -652,7 +647,7 @@ private fun BookGridCard(entry: RemoteEntry, cover: CoverState?, onOpen: () -> U
         ) {
             Box(Modifier.fillMaxSize()) {
                 when (cover) {
-                    is CoverState.Ready -> CoverImage(bytes = cover.bytes, name = entry.name)
+                    is CoverState.Ready -> CoverImage(bitmap = cover.bitmap, name = entry.name)
                     else -> FallbackTile(name = entry.name)
                 }
                 Box(
@@ -766,7 +761,7 @@ private fun BookListRow(entry: RemoteEntry, cover: CoverState?, onOpen: () -> Un
                 .clip(RoundedCornerShape(8.dp)),
         ) {
             when (cover) {
-                is CoverState.Ready -> CoverImage(bytes = cover.bytes, name = entry.name)
+                is CoverState.Ready -> CoverImage(bitmap = cover.bitmap, name = entry.name)
                 else -> FallbackTile(name = entry.name, compact = true)
             }
         }
@@ -808,27 +803,13 @@ private fun FormatBadge(text: String, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun CoverImage(bytes: ByteArray, name: String) {
-    var bitmap by remember(bytes) { mutableStateOf<Bitmap?>(null) }
-    val cellPx = with(LocalDensity.current) { GRID_CELL_WIDTH_DP.dp.toPx() }.toInt()
-    LaunchedEffect(bytes) {
-        bitmap = withContext(Dispatchers.Default) {
-            runCatching {
-                ThumbDecoder.decode(bytes, ThumbRequest.snapWidth(cellPx))
-            }.getOrNull()
-        }
-    }
-    val loaded = bitmap
-    if (loaded != null) {
-        Image(
-            bitmap = loaded.asImageBitmap(),
-            contentDescription = name,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier.fillMaxSize(),
-        )
-    } else {
-        FallbackTile(name = name)
-    }
+private fun CoverImage(bitmap: Bitmap, name: String) {
+    Image(
+        bitmap = bitmap.asImageBitmap(),
+        contentDescription = name,
+        contentScale = ContentScale.Crop,
+        modifier = Modifier.fillMaxSize(),
+    )
 }
 
 @Composable

@@ -32,11 +32,13 @@ class SmbBookBackend @Inject constructor(
         // Presence check only: the transport retrieves (and zeroes) its own copy later
         // through smbStore, so this copy must not outlive the check. A live plaintext
         // password with no bounded lifetime is exactly what a heap dump carries away.
-        val password = secrets.loadSmbPassword(server.id)
-            ?: throw IOException("no SMB password for ${server.id}")
-        password.fill(Char.MIN_VALUE)
+        if (!server.isGuest) {
+            val password = secrets.loadSmbPassword(server.id)
+                ?: throw IOException("no SMB password for ${server.id}")
+            password.fill(Char.MIN_VALUE)
+        }
         val location = server.toLocation(path)
-        return SmbjTransport(location, smbStore(server.id), server.id).bind(location.path)
+        return SmbjTransport(location, smbStore(server.id, server.isGuest), server.id).bind(location.path)
     }
 
     /**
@@ -46,18 +48,20 @@ class SmbBookBackend @Inject constructor(
     fun listingTransport(server: SmbServer, shareOverride: String? = null): SmbjTransport {
         // Presence check only, same discipline as transportFor above: the transport pulls
         // (and zeroes) its own copy later, so this copy dies with the check.
-        val password = secrets.loadSmbPassword(server.id)
-            ?: throw IOException("no SMB password for ${server.id}")
-        password.fill(Char.MIN_VALUE)
+        if (!server.isGuest) {
+            val password = secrets.loadSmbPassword(server.id)
+                ?: throw IOException("no SMB password for ${server.id}")
+            password.fill(Char.MIN_VALUE)
+        }
         val effective = if (shareOverride != null) server.copy(share = shareOverride) else server
         val location = effective.toLocation(effective.path.ifBlank { ROOT_PATH })
-        return SmbjTransport(location, smbStore(server.id), server.id)
+        return SmbjTransport(location, smbStore(server.id, server.isGuest), server.id)
     }
 
     /** Enumerates visible disk shares on [server] when no fixed share was configured. */
     fun listShares(server: SmbServer): List<SmbEntry> {
         val password = secrets.loadSmbPassword(server.id)
-            ?: throw IOException("no SMB password for ${server.id}")
+            ?: if (server.isGuest) CharArray(0) else throw IOException("no SMB password for ${server.id}")
         try {
             return SmbShareEnumerator.listShares(
                 host = server.host,
@@ -71,14 +75,14 @@ class SmbBookBackend @Inject constructor(
         }
     }
 
-    private fun smbStore(serverId: String): SmbCredentialStore =
+    private fun smbStore(serverId: String, isGuest: Boolean): SmbCredentialStore =
         object : SmbCredentialStore {
             override fun store(alias: String, password: CharArray) {
                 secrets.saveSmbPassword(serverId, password)
             }
 
             override fun retrieve(alias: String): CharArray? =
-                secrets.loadSmbPassword(serverId)
+                secrets.loadSmbPassword(serverId) ?: if (isGuest) CharArray(0) else null
 
             override fun clear(alias: String) {
                 secrets.clearSmbPassword(serverId)
@@ -176,6 +180,7 @@ internal fun SmbServer.toLocation(path: String): SmbLocation {
             port = port,
             username = username,
             allowUnsigned = allowUnsigned,
+            isGuest = isGuest,
         )
     } catch (e: IllegalArgumentException) {
         // A stale Uri or a hostile listing can carry .. segments the record validators

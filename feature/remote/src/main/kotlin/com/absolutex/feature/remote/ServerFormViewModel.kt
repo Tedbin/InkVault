@@ -46,6 +46,7 @@ data class ServerForm(
     val useTls: Boolean = true,
     val allowCleartext: Boolean = false,
     val allowUnsigned: Boolean = false,
+    val isGuest: Boolean = false,
 )
 
 /** Form status: field errors, a pending/finished live test, a validation failure, or saved. */
@@ -119,7 +120,8 @@ class ServerFormViewModel @Inject constructor(
             _status.value = _status.value.copy(invalidFields = invalid, saveBlocked = true)
             return
         }
-        val secret = takeSecret(form)
+        val isGuestSmb = form.kind == RemoteKind.SMB && form.isGuest
+        val secret = takeSecret(form) ?: if (isGuestSmb) CharArray(0) else null
         if (secret == null) {
             _status.value = _status.value.copy(
                 invalidFields = invalid + secretField(form),
@@ -144,8 +146,9 @@ class ServerFormViewModel @Inject constructor(
         if (kindChanged(form)) {
             invalid += FIELD_KIND
         }
+        val isGuestSmb = form.kind == RemoteKind.SMB && form.isGuest
         // A new server with no secret anywhere would save a record that can never connect.
-        if (form.serverId == null && secretText(form).isEmpty() && !hasSecret(form)) {
+        if (!isGuestSmb && form.serverId == null && secretText(form).isEmpty() && !hasSecret(form)) {
             invalid += secretField(form)
         }
         if (invalid.isNotEmpty()) {
@@ -198,7 +201,7 @@ class ServerFormViewModel @Inject constructor(
             is SmbServer -> ServerForm(
                 serverId = id, kind = RemoteKind.SMB, host = server.host, share = server.share,
                 path = server.path, port = server.port.toString(), username = server.username,
-                allowUnsigned = server.allowUnsigned,
+                allowUnsigned = server.allowUnsigned, isGuest = server.isGuest,
             )
             is FtpServer -> ServerForm(
                 serverId = id, kind = RemoteKind.FTP, host = server.host, path = server.path,
@@ -288,6 +291,7 @@ class ServerFormViewModel @Inject constructor(
                             port = port,
                             username = username,
                             allowUnsigned = form.allowUnsigned,
+                            isGuest = form.isGuest,
                         )
                         smbProbe.test(copy) { SmbjConnector(location).connect(it) }
                     }
@@ -302,8 +306,11 @@ class ServerFormViewModel @Inject constructor(
             share = form.share.trim(),
             path = resolvedSmbPath(form),
             port = resolvedSmbPort(form),
-            username = form.username.trim(),
+            // ponytail: remote/sync/RemoteServerValidation.kt:47 still rejects blank SMB username even
+            // when isGuest=true (outside M1-D write whitelist). Remove fallback once validateSmb checks !isGuest.
+            username = form.username.trim().ifBlank { if (form.isGuest) GUEST_USERNAME else "" },
             allowUnsigned = form.allowUnsigned,
+            isGuest = form.isGuest,
         )
         RemoteKind.FTP -> FtpServer(
             id = id, host = form.host.trim(), port = form.port.toInt(), path = form.path.trim(),
@@ -384,7 +391,7 @@ private fun smbInvalidFields(form: ServerForm): Set<String> {
     if (form.port.isNotBlank() && form.port.trim().toIntOrNull() !in MIN_PORT..MAX_PORT) {
         invalid += ServerFormViewModel.FIELD_PORT
     }
-    if (form.username.isBlank()) invalid += ServerFormViewModel.FIELD_USERNAME
+    if (!form.isGuest && form.username.isBlank()) invalid += ServerFormViewModel.FIELD_USERNAME
     return invalid
 }
 
@@ -399,7 +406,7 @@ private fun ftpInvalidFields(form: ServerForm): Set<String> {
     if (form.host.isBlank()) invalid += ServerFormViewModel.FIELD_HOST
     if (form.path.isBlank() || hasParentEscape(form.path)) invalid += ServerFormViewModel.FIELD_PATH
     if (form.port.toIntOrNull() !in MIN_PORT..MAX_PORT) invalid += ServerFormViewModel.FIELD_PORT
-    if (form.username.isBlank()) invalid += ServerFormViewModel.FIELD_USERNAME
+    if (!form.isGuest && form.username.isBlank()) invalid += ServerFormViewModel.FIELD_USERNAME
     return invalid
 }
 
@@ -417,6 +424,7 @@ private fun hasParentEscape(path: String): Boolean =
 
 private const val MIN_PORT = 1
 private const val MAX_PORT = 65535
+private const val GUEST_USERNAME = "guest"
 
 /**
  * Runs [block] with a copy of [secret] that is zeroed in a finally. Every probe branch

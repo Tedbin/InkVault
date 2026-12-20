@@ -12,6 +12,7 @@ import androidx.lifecycle.SavedStateHandle
 import com.absolutex.core.data.PageView
 import com.absolutex.core.data.ProgressDao
 import com.absolutex.core.data.ReadingProgress
+import com.absolutex.core.thumbnails.ThumbnailPipeline
 import com.absolutex.core.ui.AbsolutexTheme
 import com.absolutex.remote.core.HttpBytesResponse
 import com.absolutex.remote.core.HttpCall
@@ -144,11 +145,13 @@ class RemoteSnapshotTest {
     ): BrowseViewModel {
         val history = BrowseHistoryStore(dataStore("browse_${System.nanoTime()}.preferences_pb"))
         val fetcher = TransportCoverFetcher { _, _ -> throw IOException("no cover in snapshot") }
+        val thumbnails = ThumbnailPipeline(File(tmp.root, "thumbs_${System.nanoTime()}"))
         return BrowseViewModel(
             SavedStateHandle(mapOf("serverId" to "srv-1")),
             browser,
             fetcher,
             history,
+            thumbnails,
         )
     }
 

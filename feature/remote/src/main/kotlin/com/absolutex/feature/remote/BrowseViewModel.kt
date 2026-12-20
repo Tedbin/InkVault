@@ -1,10 +1,14 @@
 package com.absolutex.feature.remote
 
+import android.graphics.Bitmap
 import android.net.Uri
 import android.util.Log
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.absolutex.core.data.runCatchingCancellable
+import com.absolutex.core.thumbnails.ThumbRequest
+import com.absolutex.core.thumbnails.ThumbnailPipeline
 import com.absolutex.remote.core.TransportCoverFetcher
 import com.absolutex.remote.core.RemoteReadingQueue
 import com.absolutex.remote.core.encodeRemoteUri
@@ -32,13 +36,17 @@ sealed interface BrowseState {
         val path: String,
         val rootPath: String,
         val entries: List<RemoteEntry>,
+        val sortOrder: BrowseSortOrder = BrowseSortOrder.NAME,
+        val sortAscending: Boolean = true,
+        val imageEntryCount: Int = countScatterImages(entries),
+        val hasScatterImages: Boolean = imageEntryCount > 0,
     ) : BrowseState
     data class Failed(val path: String) : BrowseState
 }
 
 /** Cover per book path: absent means still loading, so the grid never waits for covers. */
 sealed interface CoverState {
-    data class Ready(val bytes: ByteArray) : CoverState
+    data class Ready(val bitmap: Bitmap) : CoverState
     data object Failed : CoverState
 }
 
@@ -59,6 +67,7 @@ class BrowseViewModel @Inject constructor(
     private val browser: RemoteBrowser,
     private val covers: TransportCoverFetcher,
     private val history: BrowseHistoryStore,
+    private val thumbnails: ThumbnailPipeline,
 ) : ViewModel() {
 
     val serverId: String = requireNotNull(savedStateHandle[KEY_SERVER_ID]) {
@@ -74,6 +83,8 @@ class BrowseViewModel @Inject constructor(
     private var listJob: Job? = null
     private var coverJob: Job? = null
     private var rootCache: String? = null
+    private var currentSortOrder: BrowseSortOrder = BrowseSortOrder.NAME
+    private var currentSortAscending: Boolean = true
 
     init {
         viewModelScope.launch {
@@ -104,6 +115,20 @@ class BrowseViewModel @Inject constructor(
                 RemoteReadingQueue.set(siblings.map(::readerUriFor))
             }
             onOpenBook(readerUriFor(entry))
+        }
+    }
+
+    /** Re-sorts the current folder entries in place by [order] and direction. */
+    fun setSortOrder(order: BrowseSortOrder, ascending: Boolean = true) {
+        currentSortOrder = order
+        currentSortAscending = ascending
+        val current = _state.value
+        if (current is BrowseState.Content) {
+            _state.value = current.copy(
+                entries = current.entries.sortedByOrder(order, ascending),
+                sortOrder = order,
+                sortAscending = ascending,
+            )
         }
     }
 
@@ -165,8 +190,19 @@ class BrowseViewModel @Inject constructor(
                 val entries = withContext(Dispatchers.IO) {
                     browser.listDir(serverId, path)
                 }
-                _state.value = BrowseState.Content(path, root, entries)
-                startCovers(entries)
+                val ordered = if (currentSortOrder == BrowseSortOrder.NAME && currentSortAscending) {
+                    entries
+                } else {
+                    entries.sortedByOrder(currentSortOrder, currentSortAscending)
+                }
+                _state.value = BrowseState.Content(
+                    path = path,
+                    rootPath = root,
+                    entries = ordered,
+                    sortOrder = currentSortOrder,
+                    sortAscending = currentSortAscending,
+                )
+                startCovers(ordered)
             } catch (e: CancellationException) {
                 throw e
             } catch (_: IOException) {
@@ -191,8 +227,15 @@ class BrowseViewModel @Inject constructor(
             books.map { entry ->
                 async(Dispatchers.IO) {
                     semaphore.withPermit {
-                        val fetched = runCatching {
-                            covers.coverBytes(serverId, entry.path)
+                        val request = ThumbRequest.of(
+                            sourceId = readerUriFor(entry),
+                            pageIndex = 0,
+                            width = ThumbRequest.BUCKET_SMALL,
+                        )
+                        val fetched = runCatchingCancellable {
+                            thumbnails.load(request, Bitmap.Config.ARGB_8888) {
+                                covers.coverBytes(serverId, entry.path)
+                            }
                         }.getOrNull()
                         ensureActive()
                         val cover = if (fetched != null) {

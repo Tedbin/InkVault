@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import com.absolutex.core.decode.DecodeDispatchers
+import com.absolutex.core.thumbnails.ThumbnailPipeline
 import com.absolutex.remote.core.RemoteBookOpener
 import com.absolutex.remote.core.RemoteOpenResult
 import com.absolutex.remote.core.TransportBookOpener
@@ -13,6 +14,7 @@ import dagger.Provides
 import dagger.hilt.InstallIn
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
+import java.io.File
 import javax.inject.Singleton
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
@@ -50,6 +52,15 @@ object RemoteModule {
     @Singleton
     fun browseHistoryFile(@ApplicationContext context: Context): DataStore<Preferences> =
         context.browseHistoryFile
+
+    /**
+     * Dedicated L1/L2 WebP thumbnail pipeline for remote browsing. Uses its own cache directory
+     * so its disk journal never contends with the reader's `ThumbPipelineHolder` ("thumbs").
+     */
+    @Provides
+    @Singleton
+    fun remoteThumbnailPipeline(@ApplicationContext context: Context): ThumbnailPipeline =
+        ThumbnailPipeline(File(context.cacheDir, "remote_thumbs"))
 
     /**
      * Network-change monitor: one callback for the app, watched per book (see

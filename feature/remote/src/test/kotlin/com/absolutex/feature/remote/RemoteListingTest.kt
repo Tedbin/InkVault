@@ -134,6 +134,38 @@ class RemoteListingTest {
         assertEquals("/a.cbz", join("/", "a.cbz"))
     }
 
+    @Test fun `sortedByOrder keeps directories first for name, size, and lastModifiedMs`() {
+        val entries = listOf(
+            RemoteEntry("10.cbz", "/10.cbz", false, sizeBytes = 500L, lastModifiedMs = 100L),
+            RemoteEntry("dirB", "/dirB", true, sizeBytes = 0L, lastModifiedMs = 50L),
+            RemoteEntry("2.cbz", "/2.cbz", false, sizeBytes = 100L, lastModifiedMs = 300L),
+            RemoteEntry("dirA", "/dirA", true, sizeBytes = 0L, lastModifiedMs = 200L),
+        )
+        assertEquals(
+            listOf("dirA", "dirB", "2.cbz", "10.cbz"),
+            entries.sortedByOrder(BrowseSortOrder.NAME, ascending = true).map { it.name },
+        )
+        assertEquals(
+            listOf("dirA", "dirB", "2.cbz", "10.cbz"),
+            entries.sortedByOrder(BrowseSortOrder.LAST_MODIFIED, ascending = false).map { it.name },
+        )
+        assertEquals(
+            listOf("dirA", "dirB", "10.cbz", "2.cbz"),
+            entries.sortedByOrder(BrowseSortOrder.SIZE, ascending = false).map { it.name },
+        )
+    }
+
+    @Test fun `countScatterImages counts only non-directory image entries`() {
+        val entries = listOf(
+            RemoteEntry("001.jpg", "/001.jpg", false, 10L),
+            RemoteEntry("002.png", "/002.png", false, 20L),
+            RemoteEntry("Thumbs.db", "/Thumbs.db", false, 5L),
+            RemoteEntry("book.cbz", "/book.cbz", false, 999L),
+            RemoteEntry("images", "/images", true, 0L),
+        )
+        assertEquals(2, countScatterImages(entries))
+    }
+
     @Test fun `ftp lists a real server with real filtering`() = runTest {
         val root = Files.createTempDirectory("ftp-browse-test")
         Files.createDirectory(root.resolve("sub"))

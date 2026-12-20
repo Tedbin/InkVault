@@ -1,8 +1,10 @@
 package com.absolutex.feature.remote
 
+import android.graphics.Bitmap
 import android.net.Uri
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.lifecycle.SavedStateHandle
+import com.absolutex.core.thumbnails.ThumbnailPipeline
 import com.absolutex.remote.core.TransportCoverFetcher
 import com.absolutex.remote.core.parseRemoteUri
 import kotlinx.coroutines.CoroutineScope
@@ -117,16 +119,32 @@ class BrowseViewModelTest {
             ),
         )
 
+    private fun pngBytes(width: Int = 8, height: Int = 8): ByteArray {
+        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        bitmap.eraseColor(android.graphics.Color.BLUE)
+        return ByteArrayOutputStream().use { out ->
+            bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+            bitmap.recycle()
+            out.toByteArray()
+        }
+    }
+
+    private fun thumbs(name: String = "thumbs_${System.nanoTime()}"): ThumbnailPipeline =
+        ThumbnailPipeline(File(tmp.root, name), dispatcher = Dispatchers.Unconfined)
+
     private fun viewModel(
         handle: SavedStateHandle,
         browser: FakeBrowser = FakeBrowser(),
         archives: Map<String, ByteArray> = emptyMap(),
         store: BrowseHistoryStore = history(),
+        pipeline: ThumbnailPipeline = thumbs(),
+        onCoverFetch: ((String) -> Unit)? = null,
     ): BrowseViewModel {
         val fetcher = TransportCoverFetcher { _, path ->
+            onCoverFetch?.invoke(path)
             FakeCoverTransport(archives[path] ?: throw IOException("no such book: $path"))
         }
-        return BrowseViewModel(handle, browser, fetcher, store)
+        return BrowseViewModel(handle, browser, fetcher, store, pipeline)
     }
 
     private fun handle(serverId: String = "srv-1", path: String? = null): SavedStateHandle =
@@ -209,7 +227,7 @@ class BrowseViewModelTest {
         val holder = handle()
         val store = history()
         val fetcher = TransportCoverFetcher { _, _ -> throw IOException("no covers here") }
-        val vm = BrowseViewModel(holder, browser, fetcher, store)
+        val vm = BrowseViewModel(holder, browser, fetcher, store, thumbs())
         contentAt(vm, "/books")
         vm.openDir("/books/sub")
         contentAt(vm, "/books/sub")
@@ -298,10 +316,10 @@ class BrowseViewModelTest {
         assertEquals("/books/sub", store.lastDir("a"))
     }
 
-    @Test fun `covers resolve to real first-page bytes and failures never block the list`() = runTest {
-        val page = ByteArray(1024) { it.toByte() }
+    @Test fun `covers resolve to real decoded bitmaps via thumbnail pipeline and failures never block the list`() = runTest {
+        val page = pngBytes(16, 24)
         val archives = mapOf(
-            "/books/good.cbz" to zipBytes(mapOf("cover.jpg" to page, "p02.jpg" to ByteArray(512))),
+            "/books/good.cbz" to zipBytes(mapOf("cover.png" to page, "p02.png" to pngBytes())),
             "/books/broken.cbz" to "not a zip at all".toByteArray(),
         )
         val browser = FakeBrowser(
@@ -316,8 +334,86 @@ class BrowseViewModelTest {
         // degrades per tile instead of failing the folder.
         val resolved = vm.coversByPath.first { it.size == 2 }
         val good = resolved["/books/good.cbz"] as CoverState.Ready
-        assertTrue(good.bytes.contentEquals(page))
+        assertTrue(good.bitmap.width > 0 && good.bitmap.height > 0)
         assertEquals(CoverState.Failed, resolved["/books/broken.cbz"])
+    }
+
+    @Test fun `switching directories reuses thumbnail pipeline cache without re-fetching`() = runTest {
+        val fetches = java.util.concurrent.atomic.AtomicInteger(0)
+        val archives = mapOf(
+            "/books/a.cbz" to zipBytes(mapOf("cover.png" to pngBytes(16, 24))),
+        )
+        val browser = FakeBrowser(
+            tree = mapOf(
+                "/books" to dir("/books", "sub", "a.cbz"),
+                "/books/sub" to dir("/books/sub"),
+            ),
+        )
+        val pipeline = thumbs("reuse_thumbs")
+        val vm = viewModel(
+            handle(),
+            browser,
+            archives,
+            pipeline = pipeline,
+            onCoverFetch = { fetches.incrementAndGet() },
+        )
+        contentAt(vm, "/books")
+        val firstPass = vm.coversByPath.first { it.containsKey("/books/a.cbz") }
+        assertTrue(firstPass["/books/a.cbz"] is CoverState.Ready)
+        assertEquals(1, fetches.get())
+
+        // Descend and come back: disk/memory cache stays warm, zero extra network fetches.
+        vm.openDir("/books/sub")
+        contentAt(vm, "/books/sub")
+        vm.openDir("/books")
+        contentAt(vm, "/books")
+        val secondPass = vm.coversByPath.first { it.containsKey("/books/a.cbz") }
+        assertTrue(secondPass["/books/a.cbz"] is CoverState.Ready)
+        assertEquals(1, fetches.get())
+    }
+
+    @Test fun `setSortOrder re-sorts entries by name, size, and lastModifiedMs with folders first`() = runTest {
+        val entries = listOf(
+            RemoteEntry("b.cbz", "/books/b.cbz", false, sizeBytes = 500L, lastModifiedMs = 100L),
+            RemoteEntry("sub", "/books/sub", true, sizeBytes = 0L, lastModifiedMs = 50L),
+            RemoteEntry("a.cbz", "/books/a.cbz", false, sizeBytes = 100L, lastModifiedMs = 300L),
+            RemoteEntry("c.cbz", "/books/c.cbz", false, sizeBytes = 300L, lastModifiedMs = 200L),
+        )
+        val browser = FakeBrowser(tree = mapOf("/books" to entries))
+        val vm = viewModel(handle(), browser)
+        contentAt(vm, "/books")
+
+        vm.setSortOrder(BrowseSortOrder.LAST_MODIFIED, ascending = false)
+        assertEquals(
+            listOf("sub", "a.cbz", "c.cbz", "b.cbz"),
+            (vm.state.value as BrowseState.Content).entries.map { it.name },
+        )
+
+        vm.setSortOrder(BrowseSortOrder.SIZE, ascending = true)
+        assertEquals(
+            listOf("sub", "a.cbz", "c.cbz", "b.cbz"),
+            (vm.state.value as BrowseState.Content).entries.map { it.name },
+        )
+
+        vm.setSortOrder(BrowseSortOrder.NAME, ascending = true)
+        assertEquals(
+            listOf("sub", "a.cbz", "b.cbz", "c.cbz"),
+            (vm.state.value as BrowseState.Content).entries.map { it.name },
+        )
+    }
+
+    @Test fun `content exposes scatter image detection counts`() = runTest {
+        val entries = listOf(
+            RemoteEntry("001.jpg", "/books/001.jpg", false, 100L),
+            RemoteEntry("002.webp", "/books/002.webp", false, 200L),
+            RemoteEntry("vol1.cbz", "/books/vol1.cbz", false, 300L),
+            RemoteEntry("sub", "/books/sub", true, 0L),
+        )
+        val browser = FakeBrowser(tree = mapOf("/books" to entries))
+        val vm = viewModel(handle(), browser)
+        val content = contentAt(vm, "/books")
+        assertTrue(content.hasScatterImages)
+        assertEquals(2, content.imageEntryCount)
     }
 
     @Test fun `reader uris round-trip hostile names exactly`() = runTest {

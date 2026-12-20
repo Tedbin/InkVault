@@ -42,6 +42,7 @@ dependencies {
     // lands after the transport is already open. :remote:core depends on this too, but only as
     // `implementation`, so it isn't visible here without its own line.
     implementation(project(":source:api"))
+    implementation(project(":source:folder"))
     implementation(project(":remote:core"))
     implementation(project(":remote:sync"))
     implementation(project(":remote:ftp"))
