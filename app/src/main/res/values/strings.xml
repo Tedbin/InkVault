@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Absolutex</string>
+    <string name="app_name">InkVault</string>
     <string name="open_book">Open a comic</string>
     <string name="end_finished">Finished</string>
     <string name="end_next_is">Next: %1$s</string>
@@ -12,7 +12,7 @@
     <string name="onboarding_tagline">Every panel,\npin-sharp.</string>
     <string name="onboarding_welcome_body">A fast, minimal reader for comics, manga, PDFs and EPUBs. True black, and pages drawn on the GPU.</string>
     <string name="onboarding_folders_title">Where are your comics?</string>
-    <string name="onboarding_folders_body">Pick a folder. Absolutex reads everything inside it and keeps up as you add more. Add as many as you like.</string>
+    <string name="onboarding_folders_body">Pick a folder. InkVault reads everything inside it and keeps up as you add more. Add as many as you like.</string>
     <string name="onboarding_add_folder">Add a folder</string>
     <plurals name="onboarding_folders_added">
         <item quantity="one">%1$d folder added</item>

@@ -2,7 +2,7 @@ plugins {
     alias(libs.plugins.android.test)
 }
 android {
-    namespace = "com.absolutex.benchmark"
+    namespace = "com.inkvault.benchmark"
     compileSdk = libs.versions.compileSdk.get().toInt()
     defaultConfig {
         minSdk = libs.versions.minSdk.get().toInt()

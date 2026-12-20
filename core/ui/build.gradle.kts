@@ -4,7 +4,7 @@ plugins {
     alias(libs.plugins.roborazzi)
 }
 android {
-    namespace = "com.absolutex.core.ui"
+    namespace = "com.inkvault.core.ui"
     compileSdk = libs.versions.compileSdk.get().toInt()
     defaultConfig { minSdk = libs.versions.minSdk.get().toInt() }
     compileOptions {

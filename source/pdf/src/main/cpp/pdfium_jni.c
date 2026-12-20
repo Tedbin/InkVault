@@ -498,7 +498,7 @@ static void set_open_error(JNIEnv *env, jintArray out, jint code) {
 }
 
 JNIEXPORT jlong JNICALL
-Java_com_absolutex_source_pdf_Pdfium_nativeOpen(JNIEnv *env, jclass clazz,
+Java_com_inkvault_source_pdf_Pdfium_nativeOpen(JNIEnv *env, jclass clazz,
                                                 jint fd, jbyteArray jpassword, jintArray jerr) {
     (void) clazz;
     pthread_once(&g_init_once, init_pdfium);
@@ -577,7 +577,7 @@ static void free_remote_resources(JNIEnv *env, PdfDoc *d) {
 }
 
 JNIEXPORT jlong JNICALL
-Java_com_absolutex_source_pdf_Pdfium_nativeOpenCallback(JNIEnv *env, jclass clazz,
+Java_com_inkvault_source_pdf_Pdfium_nativeOpenCallback(JNIEnv *env, jclass clazz,
                                                         jobject reader, jlong file_len,
                                                         jbyteArray jpassword, jintArray jerr) {
     (void) clazz;
@@ -710,7 +710,7 @@ Java_com_absolutex_source_pdf_Pdfium_nativeOpenCallback(JNIEnv *env, jclass claz
 }
 
 JNIEXPORT void JNICALL
-Java_com_absolutex_source_pdf_Pdfium_nativeClose(JNIEnv *env, jclass clazz, jlong handle) {
+Java_com_inkvault_source_pdf_Pdfium_nativeClose(JNIEnv *env, jclass clazz, jlong handle) {
     (void) clazz;
     PdfDoc *d = (PdfDoc *) (intptr_t) handle;
     if (d == NULL) return;
@@ -730,7 +730,7 @@ Java_com_absolutex_source_pdf_Pdfium_nativeClose(JNIEnv *env, jclass clazz, jlon
 }
 
 JNIEXPORT jint JNICALL
-Java_com_absolutex_source_pdf_Pdfium_nativePageCount(JNIEnv *env, jclass clazz, jlong handle) {
+Java_com_inkvault_source_pdf_Pdfium_nativePageCount(JNIEnv *env, jclass clazz, jlong handle) {
     (void) env; (void) clazz;
     PdfDoc *d = (PdfDoc *) (intptr_t) handle;
     if (d == NULL) return 0;
@@ -749,7 +749,7 @@ Java_com_absolutex_source_pdf_Pdfium_nativePageCount(JNIEnv *env, jclass clazz, 
  * page renders) cheap rather than a full parse of every page.
  */
 JNIEXPORT jboolean JNICALL
-Java_com_absolutex_source_pdf_Pdfium_nativePageSize(JNIEnv *env, jclass clazz,
+Java_com_inkvault_source_pdf_Pdfium_nativePageSize(JNIEnv *env, jclass clazz,
                                                     jlong handle, jint index, jfloatArray out) {
     (void) clazz;
     PdfDoc *d = (PdfDoc *) (intptr_t) handle;
@@ -789,7 +789,7 @@ Java_com_absolutex_source_pdf_Pdfium_nativePageSize(JNIEnv *env, jclass clazz,
  * of it — at 120 Hz that copy is the difference between a smooth pan and a visible hitch.
  */
 JNIEXPORT jboolean JNICALL
-Java_com_absolutex_source_pdf_Pdfium_nativeRenderTile(JNIEnv *env, jclass clazz, jlong handle,
+Java_com_inkvault_source_pdf_Pdfium_nativeRenderTile(JNIEnv *env, jclass clazz, jlong handle,
                                                       jint pageIndex, jint tileLeft, jint tileTop,
                                                       jint scaledWidth, jint scaledHeight,
                                                       jint flags, jboolean preemptible,
@@ -950,7 +950,7 @@ static void walk_outline(OutlineWalk *w, FPDF_BOOKMARK parent, int depth) {
  * empty arrays, never null.
  */
 JNIEXPORT jobjectArray JNICALL
-Java_com_absolutex_source_pdf_Pdfium_nativeOutline(JNIEnv *env, jclass clazz, jlong handle) {
+Java_com_inkvault_source_pdf_Pdfium_nativeOutline(JNIEnv *env, jclass clazz, jlong handle) {
     (void) clazz;
     PdfDoc *d = (PdfDoc *) (intptr_t) handle;
     if (d == NULL) return NULL;

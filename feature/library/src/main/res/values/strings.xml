@@ -39,7 +39,7 @@
     <string name="library_empty_scanning_title">Scanning your folders</string>
     <string name="library_empty_scanning_body">Books appear here as they are found.</string>
     <string name="library_empty_scan_failed_title">Couldn\'t read this folder</string>
-    <string name="library_empty_scan_failed_body">It may have moved, or Absolutex may have lost access. Rescan, or add it again.</string>
+    <string name="library_empty_scan_failed_body">It may have moved, or InkVault may have lost access. Rescan, or add it again.</string>
     <string name="library_empty_search_title">No matches</string>
     <string name="library_empty_search_body">Nothing in your library matches “%1$s”.</string>
     <string name="library_empty_section_title">Nothing here yet</string>

@@ -182,12 +182,12 @@
     <ID>TooGenericExceptionCaught:SparseCachedVfsStream.kt:SparseBitsFormat$t: Throwable</ID>
     <ID>TooGenericExceptionCaught:SparseCachedVfsStream.kt:SparseCachedVfsStream$t: Throwable</ID>
     <ID>TooGenericExceptionCaught:SparseOfflinePromoter.kt:SparseOfflinePromoter$t: Throwable</ID>
-    <ID>TooManyFunctions:BrowseScreen.kt:com.absolutex.feature.remote.BrowseScreen.kt</ID>
+    <ID>TooManyFunctions:BrowseScreen.kt:com.inkvault.feature.remote.BrowseScreen.kt</ID>
     <ID>TooManyFunctions:BrowseViewModel.kt:BrowseViewModel : ViewModel</ID>
     <ID>TooManyFunctions:DataModule.kt:DataModule</ID>
     <ID>TooManyFunctions:LibraryViewModel.kt:LibraryViewModel : ViewModel</ID>
-    <ID>TooManyFunctions:Progress.kt:AbsolutexDatabase : RoomDatabase</ID>
-    <ID>TooManyFunctions:ReaderChrome.kt:com.absolutex.feature.reader.ReaderChrome.kt</ID>
+    <ID>TooManyFunctions:Progress.kt:InkVaultDatabase : RoomDatabase</ID>
+    <ID>TooManyFunctions:ReaderChrome.kt:com.inkvault.feature.reader.ReaderChrome.kt</ID>
     <ID>TooManyFunctions:SmbSessionPool.kt:PoolEntry</ID>
     <ID>TooManyFunctions:SparseCachedVfsStream.kt:SparseBitsFormat</ID>
     <ID>TooManyFunctions:SparseCachedVfsStream.kt:SparseCachedVfsStream : VfsStream</ID>

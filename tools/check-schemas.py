@@ -54,7 +54,7 @@ from pathlib import Path
 # the gate says so rather than guessing.
 VERSION_RE = re.compile(r"\bversion\s*=\s*(\d+)")
 PACKAGE_RE = re.compile(r"^\s*package\s+([\w.]+)", re.MULTILINE)
-# The class the annotation is attached to: `abstract class AbsolutexDatabase : RoomDatabase()`
+# The class the annotation is attached to: `abstract class InkVaultDatabase : RoomDatabase()`
 DB_CLASS_RE = re.compile(r"\babstract\s+class\s+(\w+)\s*:\s*RoomDatabase")
 SCHEMA_FILE_RE = re.compile(r"^(\d+)\.json$")
 
@@ -64,7 +64,7 @@ class Database:
     """One `@Database` declaration and the schema directory it exports to."""
 
     source: Path          # the .kt file, repo-relative
-    fqn: str              # com.absolutex.core.data.AbsolutexDatabase
+    fqn: str              # com.inkvault.core.data.InkVaultDatabase
     version: int
     schema_dir: Path      # <module>/schemas/<fqn>, repo-relative
 
@@ -238,7 +238,7 @@ def run(root: Path) -> Report:
 # tree on disk. A test that stubbed `git ls-files` would pass with the bug.
 # ---------------------------------------------------------------------------
 
-DB_SOURCE = """package com.absolutex.core.data
+DB_SOURCE = """package com.inkvault.core.data
 
 import androidx.room.Database
 
@@ -252,12 +252,12 @@ import androidx.room.Database
         AutoMigration(from = 1, to = 2),
     ],
 )
-abstract class AbsolutexDatabase : RoomDatabase() {{
+abstract class InkVaultDatabase : RoomDatabase() {{
     abstract fun progressDao(): ProgressDao
 }}
 """
 
-FQN = "com.absolutex.core.data.AbsolutexDatabase"
+FQN = "com.inkvault.core.data.InkVaultDatabase"
 SCHEMA_REL = Path("core/data/schemas") / FQN
 
 
@@ -275,7 +275,7 @@ def build_fixture(root: Path, version: int, on_disk: list[int],
     which is exactly what a build that nobody committed leaves behind. `declared`
     overrides the version recorded *inside* a file.
     """
-    src = root / "core/data/src/main/kotlin/com/absolutex/core/data"
+    src = root / "core/data/src/main/kotlin/com/inkvault/core/data"
     src.mkdir(parents=True)
     (src / "Progress.kt").write_text(DB_SOURCE.format(version=version), encoding="utf-8")
 
@@ -343,7 +343,7 @@ def self_test() -> int:
     # No schema directory at all is a problem, not a silent pass.
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
-        src = root / "core/data/src/main/kotlin/com/absolutex/core/data"
+        src = root / "core/data/src/main/kotlin/com/inkvault/core/data"
         src.mkdir(parents=True)
         (src / "Progress.kt").write_text(DB_SOURCE.format(version=2), encoding="utf-8")
         _git(root, "init", "-q")

@@ -1,4 +1,4 @@
-package com.absolutex.source.libarchive;
+package com.inkvault.source.libarchive;
 
 import java.io.ByteArrayOutputStream;
 import java.io.Closeable;
@@ -40,10 +40,10 @@ import java.util.zip.ZipOutputStream;
  */
 public final class LibArchive {
 
-    static { System.loadLibrary("absolutex_archive"); }
+    static { System.loadLibrary("inkvault_archive"); }
 
     // The JNI symbols are hard-bound to this class's name (the C declares
-    // Java_com_absolutex_source_libarchive_LibArchive_native*), so the test class must be
+    // Java_com_inkvault_source_libarchive_LibArchive_native*), so the test class must be
     // named LibArchive and the run script must copy it in under that name. These signatures
     // mirror the production LibArchive.kt exactly -- same order, same types -- so what is
     // under test is the shipped JNI surface rather than a parallel copy that could drift.
@@ -137,13 +137,13 @@ public final class LibArchive {
                 .decode(Files.readAllBytes(asset)));
         try (FileInputStream in = new FileInputStream(encrypted.toFile())) {
             int fd = fdOf(in);
-            expect("com.absolutex.source.libarchive.PasswordRequiredException",
+            expect("com.inkvault.source.libarchive.PasswordRequiredException",
                     "no password", () -> nativeExtract(fd, 0, null));
-            expect("com.absolutex.source.libarchive.PasswordRequiredException",
+            expect("com.inkvault.source.libarchive.PasswordRequiredException",
                     "no password, window", () -> nativeExtractWindow(fd, 0, 2, null));
-            expect("com.absolutex.source.libarchive.WrongPasswordException",
+            expect("com.inkvault.source.libarchive.WrongPasswordException",
                     "wrong password", () -> nativeExtract(fd, 0, wrong));
-            expect("com.absolutex.source.libarchive.WrongPasswordException",
+            expect("com.inkvault.source.libarchive.WrongPasswordException",
                     "wrong password, window", () -> nativeExtractWindow(fd, 0, 2, wrong));
             // The correct passphrase: window and single must agree here too.
             agrees(fd, 0, 2, password, "encrypted with password");

@@ -2,7 +2,7 @@ plugins {
     alias(libs.plugins.android.library)
 }
 android {
-    namespace = "com.absolutex.source.libarchive"
+    namespace = "com.inkvault.source.libarchive"
     compileSdk = libs.versions.compileSdk.get().toInt()
     defaultConfig {
         minSdk = libs.versions.minSdk.get().toInt()

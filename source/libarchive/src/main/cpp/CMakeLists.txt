@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(absolutex_archive C)
+project(inkvault_archive C)
 
 include(FetchContent)
 
@@ -81,9 +81,9 @@ FetchContent_Declare(
 )
 FetchContent_MakeAvailable(libarchive)
 
-add_library(absolutex_archive SHARED archive_jni.c)
-target_link_libraries(absolutex_archive PRIVATE archive_static z log)
-target_include_directories(absolutex_archive PRIVATE
+add_library(inkvault_archive SHARED archive_jni.c)
+target_link_libraries(inkvault_archive PRIVATE archive_static z log)
+target_include_directories(inkvault_archive PRIVATE
     ${libarchive_SOURCE_DIR}/libarchive
     ${CMAKE_CURRENT_SOURCE_DIR}/../../../../../native/absx-vfs/include
 )
@@ -92,13 +92,13 @@ target_include_directories(absolutex_archive PRIVATE
 # format-string errors. C11 for static_assert/max-align guarantees; hidden visibility
 # so only JNIEXPORT entry points leave the .so (mirrors the Gradle cFlags below —
 # duplication across both is benign, flags are idempotent).
-set_target_properties(absolutex_archive PROPERTIES
+set_target_properties(inkvault_archive PROPERTIES
     C_STANDARD 11
     C_STANDARD_REQUIRED ON
     C_VISIBILITY_PRESET hidden
     VISIBILITY_INLINES_HIDDEN ON
 )
-target_compile_options(absolutex_archive PRIVATE
+target_compile_options(inkvault_archive PRIVATE
     -Os
     -fvisibility=hidden
     -fstack-protector-strong

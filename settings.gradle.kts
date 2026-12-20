@@ -13,7 +13,7 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "Absolutex"
+rootProject.name = "InkVault"
 
 include(":app")
 include(":core:model")

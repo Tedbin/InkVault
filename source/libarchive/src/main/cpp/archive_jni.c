@@ -102,9 +102,9 @@ static void throw_named(JNIEnv *env, const char *type, const char *message) {
     (*env)->DeleteLocalRef(env, cls);
 }
 
-#define PASSWORD_REQUIRED "com/absolutex/source/libarchive/PasswordRequiredException"
-#define WRONG_PASSWORD "com/absolutex/source/libarchive/WrongPasswordException"
-#define UNSUPPORTED_ENCRYPTION "com/absolutex/source/libarchive/UnsupportedEncryptionException"
+#define PASSWORD_REQUIRED "com/inkvault/source/libarchive/PasswordRequiredException"
+#define WRONG_PASSWORD "com/inkvault/source/libarchive/WrongPasswordException"
+#define UNSUPPORTED_ENCRYPTION "com/inkvault/source/libarchive/UnsupportedEncryptionException"
 
 /* libarchive has no typed password error code. Match its known fixed diagnostics narrowly;
    a CRC/data failure is NOT evidence of a wrong password and stays an IO/recovery failure. */
@@ -543,7 +543,7 @@ static char *copy_passphrase(JNIEnv *env, jbyteArray bytes) {
 }
 
 JNIEXPORT jobjectArray JNICALL
-Java_com_absolutex_source_libarchive_LibArchive_nativeList(JNIEnv *env, jclass clazz, jint fd,
+Java_com_inkvault_source_libarchive_LibArchive_nativeList(JNIEnv *env, jclass clazz, jint fd,
         jbooleanArray complete, jbooleanArray encrypted, jbyteArray password) {
     char *passphrase = copy_passphrase(env, password);
     if ((*env)->ExceptionCheck(env)) return NULL;
@@ -659,7 +659,7 @@ extract_window_impl(JNIEnv *env, jclass clazz,
 }
 
 JNIEXPORT jobjectArray JNICALL
-Java_com_absolutex_source_libarchive_LibArchive_nativeExtractWindow(JNIEnv *env, jclass clazz,
+Java_com_inkvault_source_libarchive_LibArchive_nativeExtractWindow(JNIEnv *env, jclass clazz,
         jint fd, jint fromOrdinal, jint count, jbyteArray password) {
     char *passphrase = copy_passphrase(env, password);
     if ((*env)->ExceptionCheck(env)) return NULL;
@@ -671,7 +671,7 @@ Java_com_absolutex_source_libarchive_LibArchive_nativeExtractWindow(JNIEnv *env,
 }
 
 JNIEXPORT jbyteArray JNICALL
-Java_com_absolutex_source_libarchive_LibArchive_nativeExtract(JNIEnv *env, jclass clazz,
+Java_com_inkvault_source_libarchive_LibArchive_nativeExtract(JNIEnv *env, jclass clazz,
         jint fd, jint ordinal, jbyteArray password) {
     char *passphrase = copy_passphrase(env, password);
     if ((*env)->ExceptionCheck(env)) return NULL;
@@ -1085,7 +1085,7 @@ static jint index_entries_impl(JNIEnv *env, jint fd, jbooleanArray complete,
 }
 
 JNIEXPORT jbyteArray JNICALL
-Java_com_absolutex_source_libarchive_LibArchive_nativeExtractFirstImage(JNIEnv *env, jclass clazz,
+Java_com_inkvault_source_libarchive_LibArchive_nativeExtractFirstImage(JNIEnv *env, jclass clazz,
         jint fd, jintArray outOrdinal, jbyteArray password) {
     (void) clazz;
     char *passphrase = copy_passphrase(env, password);
@@ -1098,7 +1098,7 @@ Java_com_absolutex_source_libarchive_LibArchive_nativeExtractFirstImage(JNIEnv *
 }
 
 JNIEXPORT jint JNICALL
-Java_com_absolutex_source_libarchive_LibArchive_nativeIndexEntries(JNIEnv *env, jclass clazz,
+Java_com_inkvault_source_libarchive_LibArchive_nativeIndexEntries(JNIEnv *env, jclass clazz,
         jint fd, jbooleanArray complete, jbooleanArray encrypted, jbyteArray password,
         jobject sink) {
     (void) clazz;
@@ -1272,7 +1272,7 @@ static jboolean probe_solid_impl(JNIEnv *env, int fd, jlongArray total_out) {
 }
 
 JNIEXPORT jboolean JNICALL
-Java_com_absolutex_source_libarchive_LibArchive_nativeProbeSolid(JNIEnv *env, jclass clazz, jint fd,
+Java_com_inkvault_source_libarchive_LibArchive_nativeProbeSolid(JNIEnv *env, jclass clazz, jint fd,
         jlongArray totalOut) {
     (void) clazz;
     if (fd < 0 || totalOut == NULL || (*env)->GetArrayLength(env, totalOut) != 1) return JNI_FALSE;
@@ -1361,7 +1361,7 @@ static jint stream_entries_impl(JNIEnv *env, int fd, jbooleanArray wanted, jlong
 }
 
 JNIEXPORT jint JNICALL
-Java_com_absolutex_source_libarchive_LibArchive_nativeStreamEntries(JNIEnv *env, jclass clazz, jint fd,
+Java_com_inkvault_source_libarchive_LibArchive_nativeStreamEntries(JNIEnv *env, jclass clazz, jint fd,
         jbooleanArray wanted, jlong maxBytes, jbyteArray password, jobject sink) {
     (void) clazz;
     if (fd < 0 || wanted == NULL || sink == NULL) return PASS_FAILED;

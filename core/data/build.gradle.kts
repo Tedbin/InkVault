@@ -4,7 +4,7 @@ plugins {
     alias(libs.plugins.hilt)
 }
 android {
-    namespace = "com.absolutex.core.data"
+    namespace = "com.inkvault.core.data"
     compileSdk = libs.versions.compileSdk.get().toInt()
     defaultConfig { minSdk = libs.versions.minSdk.get().toInt() }
     ksp { arg("room.schemaLocation", "$projectDir/schemas") }

@@ -10,11 +10,11 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-PKG=com.absolutex
-TEST_PKG=com.absolutex.benchmark
+PKG=com.inkvault
+TEST_PKG=com.inkvault.benchmark
 CORPUS_SRC="${CORPUS_SRC:-$HOME/Downloads}"
 BOOK="Absolute Batman 001 (2024) (Webrip) (The Last Kryptonian-DCP).cbr"
-FILTER="${1:-com.absolutex.benchmark.ReaderBenchmark}"
+FILTER="${1:-com.inkvault.benchmark.ReaderBenchmark}"
 LOG=/tmp/absolutex-bench.log
 
 ./gradlew :app:assembleBenchmark :benchmark:assembleBenchmark

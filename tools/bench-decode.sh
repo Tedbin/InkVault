@@ -55,7 +55,7 @@ for f in "$CBZ" "$PDF"; do
   fi
 done
 
-mkdir -p "$OUT/android" "$OUT/com/absolutex/source/libarchive"
+mkdir -p "$OUT/android" "$OUT/com/inkvault/source/libarchive"
 
 # Same two shims tools/test-archive-recovery.sh uses: a no-op android/log.h, because the
 # bridge logs through __android_log_print and there is no Android here, and a Java class in
@@ -67,18 +67,18 @@ static inline int __android_log_print(int priority, const char *tag, const char 
 }
 HEADER
 
-cp "$ROOT/tools/ArchiveWalkBench.java" "$OUT/com/absolutex/source/libarchive/LibArchive.java"
+cp "$ROOT/tools/ArchiveWalkBench.java" "$OUT/com/inkvault/source/libarchive/LibArchive.java"
 
 echo "bench-decode: building the JNI bridge from source/libarchive/src/main/cpp/archive_jni.c"
 clang -shared -fPIC -O2 -Wall -Wextra -Werror -fstack-protector-strong -D_FORTIFY_SOURCE=2 \
     -I"$JAVA_HOME/include" -I"$JAVA_HOME/include/darwin" -I"$OUT" -I"$ARCHIVE_PREFIX/include" \
     "$ROOT/source/libarchive/src/main/cpp/archive_jni.c" \
-    -L"$ARCHIVE_PREFIX/lib" -larchive -o "$OUT/libabsolutex_archive.dylib"
+    -L"$ARCHIVE_PREFIX/lib" -larchive -o "$OUT/libinkvault_archive.dylib"
 
-"$JAVA_HOME/bin/javac" -d "$OUT" "$OUT/com/absolutex/source/libarchive/LibArchive.java"
+"$JAVA_HOME/bin/javac" -d "$OUT" "$OUT/com/inkvault/source/libarchive/LibArchive.java"
 
 # One JVM for both books: a second JVM start would pay JIT warmup again, and the whole point
 # is a comparison between stages inside one process.
 "$JAVA_HOME/bin/java" --add-opens java.base/java.io=ALL-UNNAMED \
     -Djava.library.path="$OUT" -cp "$OUT" \
-    com.absolutex.source.libarchive.LibArchive "$CBZ" "$PDF" "$ROUNDS"
+    com.inkvault.source.libarchive.LibArchive "$CBZ" "$PDF" "$ROUNDS"

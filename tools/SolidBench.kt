@@ -7,9 +7,9 @@
 // "before" opens with no cache (today's behaviour); "after" opens with the cache. Every line is
 // `label<TAB>milliseconds`, so two runs diff cleanly.
 import android.os.ParcelFileDescriptor
-import com.absolutex.source.libarchive.LibArchiveSource
-import com.absolutex.source.libarchive.SolidCacheConfig
-import com.absolutex.source.libarchive.SolidCacheKey
+import com.inkvault.source.libarchive.LibArchiveSource
+import com.inkvault.source.libarchive.SolidCacheConfig
+import com.inkvault.source.libarchive.SolidCacheKey
 import java.io.File
 import java.util.Random
 

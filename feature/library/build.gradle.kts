@@ -5,7 +5,7 @@ plugins {
     alias(libs.plugins.hilt)
 }
 android {
-    namespace = "com.absolutex.feature.library"
+    namespace = "com.inkvault.feature.library"
     compileSdk = libs.versions.compileSdk.get().toInt()
     defaultConfig { minSdk = libs.versions.minSdk.get().toInt() }
     compileOptions {

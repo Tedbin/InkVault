@@ -6,7 +6,7 @@ plugins {
     alias(libs.plugins.roborazzi)
 }
 android {
-    namespace = "com.absolutex.feature.remote"
+    namespace = "com.inkvault.feature.remote"
     compileSdk = libs.versions.compileSdk.get().toInt()
     defaultConfig { minSdk = libs.versions.minSdk.get().toInt() }
     compileOptions {

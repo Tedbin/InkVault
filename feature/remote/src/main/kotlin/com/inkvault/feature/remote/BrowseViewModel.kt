@@ -1,0 +1,313 @@
+package com.inkvault.feature.remote
+
+import android.graphics.Bitmap
+import android.net.Uri
+import android.util.Log
+import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.inkvault.core.data.runCatchingCancellable
+import com.inkvault.core.thumbnails.ThumbRequest
+import com.inkvault.core.thumbnails.ThumbnailPipeline
+import com.inkvault.remote.core.TransportCoverFetcher
+import com.inkvault.remote.core.RemoteReadingQueue
+import com.inkvault.remote.core.encodeRemoteUri
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.joinAll
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withContext
+import java.io.IOException
+import javax.inject.Inject
+
+/** Folder browser states: loading, content, or a listing failure with its path for retry. */
+sealed interface BrowseState {
+    data object Loading : BrowseState
+    data class Content(
+        val path: String,
+        val rootPath: String,
+        val entries: List<RemoteEntry>,
+        val sortOrder: BrowseSortOrder = BrowseSortOrder.NAME,
+        val sortAscending: Boolean = true,
+        val imageEntryCount: Int = countScatterImages(entries),
+        val hasScatterImages: Boolean = imageEntryCount > 0,
+    ) : BrowseState
+    data class Failed(val path: String) : BrowseState
+}
+
+/** Cover per book path: absent means still loading, so the grid never waits for covers. */
+sealed interface CoverState {
+    data class Ready(val bitmap: Bitmap) : CoverState
+    data object Failed : CoverState
+}
+
+/**
+ * Folder browser for one file server (SMB/FTP). The path lives in the [SavedStateHandle]
+ * under the nav-arg key, always in [Uri.encode]d form so a restore decodes exactly once —
+ * the same value the browse route carries, so process death and fresh navigation agree.
+ * The last opened folder is also remembered per server in [BrowseHistoryStore] for the
+ * next launch; the handle wins when both exist.
+ *
+ * Listing runs on IO and is cancellable: a new navigation cancels the in-flight list and
+ * its cover pass. A vanishing server is the normal case (NAS asleep, Wi-Fi roam) and
+ * reads as [BrowseState.Failed] with a retry, never a crash.
+ */
+@HiltViewModel
+class BrowseViewModel @Inject constructor(
+    private val savedStateHandle: SavedStateHandle,
+    private val browser: RemoteBrowser,
+    private val covers: TransportCoverFetcher,
+    private val history: BrowseHistoryStore,
+    private val thumbnails: ThumbnailPipeline,
+) : ViewModel() {
+
+    val serverId: String = requireNotNull(savedStateHandle[KEY_SERVER_ID]) {
+        "browse needs a server id"
+    }
+
+    private val _state = MutableStateFlow<BrowseState>(BrowseState.Loading)
+    val state: StateFlow<BrowseState> = _state
+
+    private val _covers = MutableStateFlow<Map<String, CoverState>>(emptyMap())
+    val coversByPath: StateFlow<Map<String, CoverState>> = _covers
+
+    private var listJob: Job? = null
+    private var coverJob: Job? = null
+    private var rootCache: String? = null
+    private var currentSortOrder: BrowseSortOrder = BrowseSortOrder.NAME
+    private var currentSortAscending: Boolean = true
+
+    init {
+        viewModelScope.launch {
+            start(restored = savedStateHandle.get<String>(KEY_PATH)?.let(Uri::decode))
+        }
+    }
+
+    /** Opens a subfolder: remembers it for restore and history, then lists it. */
+    fun openDir(path: String) {
+        savedStateHandle[KEY_PATH] = Uri.encode(path)
+        load(path, persist = true)
+    }
+
+    /** Row tap: folders descend, books open in the reader through [readerUriFor]. */
+    fun onEntryTap(
+        entry: RemoteEntry,
+        onOpenBook: (String) -> Unit,
+        orderedBooks: List<RemoteEntry>? = null,
+    ) {
+        if (entry.isDirectory) {
+            openDir(entry.path)
+        } else {
+            val siblings = orderedBooks ?: (state.value as? BrowseState.Content)
+                ?.entries
+                ?.filter { !it.isDirectory }
+                .orEmpty()
+            if (siblings.isNotEmpty()) {
+                RemoteReadingQueue.set(siblings.map(::readerUriFor))
+            }
+            onOpenBook(readerUriFor(entry))
+        }
+    }
+
+    /** Re-sorts the current folder entries in place by [order] and direction. */
+    fun setSortOrder(order: BrowseSortOrder, ascending: Boolean = true) {
+        currentSortOrder = order
+        currentSortAscending = ascending
+        val current = _state.value
+        if (current is BrowseState.Content) {
+            _state.value = current.copy(
+                entries = current.entries.sortedByOrder(order, ascending),
+                sortOrder = order,
+                sortAscending = ascending,
+            )
+        }
+    }
+
+    /** Re-lists the current folder in-place (for pull-to-refresh). */
+    fun refreshCurrent() {
+        val current = currentPath()
+        if (current != null) {
+            load(current, persist = false)
+        } else {
+            retry()
+        }
+    }
+
+    /**
+     * Steps one folder up. False at the record root (or while loading), where the host
+     * pops the screen instead — the browser never climbs above the server's root.
+     */
+    fun goUp(): Boolean {
+        val current = currentPath() ?: return false
+        val parent = parentOf(current) ?: return false
+        if (current == rootCache) return false
+        openDir(parent)
+        return true
+    }
+
+    /** Re-lists the current folder after a failure, re-resolving a root that may have healed. */
+    fun retry() {
+        viewModelScope.launch { start() }
+    }
+
+    /**
+     * Reader Uri for a book row: the only minting point, so hostile names (`+`, `%2F`,
+     * non-ASCII) round-trip through [com.inkvault.remote.core.parseRemoteUri] exactly.
+     */
+    fun readerUriFor(entry: RemoteEntry): String =
+        encodeRemoteUri(serverId, entry.path)
+
+    private fun load(path: String, persist: Boolean = false) {
+        listJob?.cancel()
+        coverJob?.cancel()
+        _covers.value = emptyMap()
+        listJob = viewModelScope.launch {
+            _state.value = BrowseState.Loading
+            if (persist) {
+                // Awaited, not fire-and-forget: the visible folder and the remembered folder
+                // stay identical, so process death between navigation and persist cannot lose
+                // it. Local milliseconds against a network listing; a corrupt store fails
+                // open into the listing instead of blocking it.
+                try {
+                    history.saveDir(serverId, path)
+                } catch (e: IOException) {
+                    Log.w(TAG, "history save failed for $serverId", e)
+                }
+            }
+            try {
+                val root = rootCache ?: withContext(Dispatchers.IO) {
+                    browser.rootPath(serverId)
+                }.also { rootCache = it }
+                val entries = withContext(Dispatchers.IO) {
+                    browser.listDir(serverId, path)
+                }
+                val ordered = if (currentSortOrder == BrowseSortOrder.NAME && currentSortAscending) {
+                    entries
+                } else {
+                    entries.sortedByOrder(currentSortOrder, currentSortAscending)
+                }
+                _state.value = BrowseState.Content(
+                    path = path,
+                    rootPath = root,
+                    entries = ordered,
+                    sortOrder = currentSortOrder,
+                    sortAscending = currentSortAscending,
+                )
+                startCovers(ordered)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: IOException) {
+                // Deliberately uninspected: every transport failure reads as the same
+                // generic message plus retry — the screen owns the wording, not the wire.
+                _state.value = BrowseState.Failed(path)
+            }
+        }
+    }
+
+    /**
+     * Cover pass over the listed books: bounded concurrency, one transport per book that
+     * [TransportCoverFetcher] owns and closes, failures recorded per path so the tile
+     * falls back without ever blocking the list. Cancelled by the next navigation.
+     */
+    private fun startCovers(entries: List<RemoteEntry>) {
+        coverJob?.cancel()
+        val books = entries.filter { !it.isDirectory }.take(MAX_COVERS_PER_FOLDER)
+        if (books.isEmpty()) return
+        coverJob = viewModelScope.launch {
+            val semaphore = Semaphore(COVER_CONCURRENCY)
+            books.map { entry ->
+                async(Dispatchers.IO) {
+                    semaphore.withPermit {
+                        val request = ThumbRequest.of(
+                            sourceId = readerUriFor(entry),
+                            pageIndex = 0,
+                            width = ThumbRequest.BUCKET_SMALL,
+                        )
+                        val fetched = runCatchingCancellable {
+                            thumbnails.load(request, Bitmap.Config.ARGB_8888) {
+                                covers.coverBytes(serverId, entry.path)
+                            }
+                        }.getOrNull()
+                        ensureActive()
+                        val cover = if (fetched != null) {
+                            CoverState.Ready(fetched)
+                        } else {
+                            CoverState.Failed
+                        }
+                        _covers.update { current -> current + (entry.path to cover) }
+                    }
+                }
+            }.joinAll()
+        }
+    }
+
+    /**
+     * Resolves where browsing starts, then loads it. Three honest states for the
+     * root: known (clamp the restored/remembered path into it), known-"/" (everything
+     * absolute is inside), and unknown — a failed probe loads NOTHING, because a path
+     * cannot be validated against a root nobody has. The failure surfaces with retry
+     * instead, which re-resolves from scratch.
+     */
+    private suspend fun start(restored: String? = null) {
+        val root = rootOrNull() ?: run {
+            _state.value = BrowseState.Failed(restored ?: ROOT_PATH)
+            return
+        }
+        rootCache = root
+        val remembered = if (restored == null) history.lastDir(serverId) else null
+        // Either start path can lie outside the record root: the handle survives
+        // a root narrowing (process death between edit and browse), and so can
+        // the remembered folder. Clamp both into the root; the root itself stays.
+        load(listOfNotNull(restored, remembered).firstOrNull { isWithinRoot(it, root) } ?: root)
+    }
+
+    private suspend fun rootOrNull(): String? =
+        com.inkvault.core.data.runCatchingCancellable {
+            withContext(Dispatchers.IO) { browser.rootPath(serverId) }
+        }.getOrNull()
+
+    /**
+     * True when [path] is the root or lives under it. The root itself is absolute;
+     * anything else must carry the root plus its separator, so a sibling prefix
+     * ("/books2" under root "/books") never passes.
+     */
+    private fun isWithinRoot(path: String, root: String): Boolean {
+        if (root == ROOT_PATH) return path.startsWith(ROOT_PATH)
+        val base = root.trimEnd('/')
+        return path == base || path.startsWith("$base/")
+    }
+
+    private fun currentPath(): String? = when (val current = _state.value) {
+        is BrowseState.Content -> current.path
+        is BrowseState.Failed -> current.path
+        BrowseState.Loading -> savedStateHandle.get<String>(KEY_PATH)?.let(Uri::decode)
+    }
+
+    private companion object {
+        const val KEY_SERVER_ID = "serverId"
+        const val KEY_PATH = "path"
+        const val TAG = "Browse"
+
+        /** Simultaneous cover fetches: one transport each, and servers cap connections. */
+        const val COVER_CONCURRENCY = 3
+
+        /** Cover pass ceiling per folder: a huge drop lists first, depicts later. */
+        const val MAX_COVERS_PER_FOLDER = 200
+
+        fun parentOf(path: String): String? {
+            if (path == ROOT_PATH) return null
+            val parent = path.trimEnd('/').substringBeforeLast('/', ROOT_PATH)
+            if (parent == path || parent.isEmpty()) return ROOT_PATH
+            return parent
+        }
+    }
+}

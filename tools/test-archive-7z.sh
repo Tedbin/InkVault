@@ -10,7 +10,7 @@
 # Two ways to get one:
 #   - default: compile archive_jni.c against a libarchive that has LZMA (brew install libarchive
 #     xz; override with ARCHIVE_PREFIX), the same way test-archive-password.sh does.
-#   - NATIVE_DIR=<dir>: use an already built libabsolutex_archive.{dylib,so} from that directory,
+#   - NATIVE_DIR=<dir>: use an already built libinkvault_archive.{dylib,so} from that directory,
 #     for example one produced by configuring source/libarchive/src/main/cpp/CMakeLists.txt on
 #     the host, which exercises the real FetchContent xz + libarchive wiring.
 set -eu
@@ -18,16 +18,16 @@ ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 OUT="$ROOT/build/archive-7z-host"
 JAVA_HOME=${JAVA_HOME:-$(/usr/libexec/java_home -v 21)}
 ASSETS="$ROOT/source/libarchive/src/androidTest/assets"
-mkdir -p "$OUT/android" "$OUT/com/absolutex/source/libarchive"
+mkdir -p "$OUT/android" "$OUT/com/inkvault/source/libarchive"
 for type in PasswordRequiredException WrongPasswordException UnsupportedEncryptionException; do
-    cat > "$OUT/com/absolutex/source/libarchive/$type.java" <<JAVA
-package com.absolutex.source.libarchive;
+    cat > "$OUT/com/inkvault/source/libarchive/$type.java" <<JAVA
+package com.inkvault.source.libarchive;
 public class $type extends java.io.IOException {
     public $type(String message) { super(message); }
 }
 JAVA
 done
-cp "$ROOT/tools/LibArchiveSevenZipTest.java" "$OUT/com/absolutex/source/libarchive/LibArchive.java"
+cp "$ROOT/tools/LibArchiveSevenZipTest.java" "$OUT/com/inkvault/source/libarchive/LibArchive.java"
 if [ -n "${NATIVE_DIR:-}" ]; then
     LIB_DIR="$NATIVE_DIR"
 else
@@ -41,10 +41,10 @@ HEADER
     clang -shared -fPIC -Os -Wall -Wextra -Werror -fstack-protector-strong -D_FORTIFY_SOURCE=2 \
         -I"$JAVA_HOME/include" -I"$JAVA_HOME/include/darwin" -I"$OUT" -I"$ARCHIVE_PREFIX/include" \
         "$ROOT/source/libarchive/src/main/cpp/archive_jni.c" \
-        -L"$ARCHIVE_PREFIX/lib" -larchive -o "$OUT/libabsolutex_archive.dylib"
+        -L"$ARCHIVE_PREFIX/lib" -larchive -o "$OUT/libinkvault_archive.dylib"
     LIB_DIR="$OUT"
 fi
-"$JAVA_HOME/bin/javac" -d "$OUT" "$OUT"/com/absolutex/source/libarchive/*.java
+"$JAVA_HOME/bin/javac" -d "$OUT" "$OUT"/com/inkvault/source/libarchive/*.java
 "$JAVA_HOME/bin/java" -Xcheck:jni --add-opens java.base/java.io=ALL-UNNAMED \
     -Djava.library.path="$LIB_DIR" -cp "$OUT" \
-    com.absolutex.source.libarchive.LibArchive "$OUT" "$ASSETS"
+    com.inkvault.source.libarchive.LibArchive "$OUT" "$ASSETS"

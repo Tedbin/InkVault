@@ -6,8 +6,8 @@ Macrobenchmark has no assertion API — ``measureRepeated`` records numbers and 
 So the budget lives here: run the benchmark, then run this, and a regression fails a
 command instead of sitting in a report nobody opens.
 
-    tools/run-benchmark.sh com.absolutex.benchmark.StartupBenchmark
-    adb pull /sdcard/Android/data/com.absolutex.benchmark/files/test_data ./bench-out
+    tools/run-benchmark.sh com.inkvault.benchmark.StartupBenchmark
+    adb pull /sdcard/Android/data/com.inkvault.benchmark/files/test_data ./bench-out
     python3 tools/check-startup-budget.py --budget-ms 300 --results ./bench-out
 
 `tools/run-benchmark.sh` drives `am instrument` directly rather than going through Gradle's
@@ -121,7 +121,7 @@ def main(argv: list[str] | None = None) -> int:
     paths = find_results(args.results, args.root)
     if not paths:
         print("No Macrobenchmark JSON found. Run the benchmark on a device first:\n"
-              "  tools/run-benchmark.sh com.absolutex.benchmark.StartupBenchmark\n"
+              "  tools/run-benchmark.sh com.inkvault.benchmark.StartupBenchmark\n"
               "then adb pull the results and pass --results, or use Gradle:\n"
               "  ./gradlew :benchmark:connectedBenchmarkAndroidTest", file=sys.stderr)
         return 2

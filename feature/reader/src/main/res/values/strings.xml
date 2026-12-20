@@ -6,7 +6,7 @@
     <string name="reader_page_unreadable">This page couldn’t be read</string>
     <string name="reader_no_pages">No readable pages</string>
     <string name="reader_retry">Retry</string>
-    <string name="reader_open_unsupported_encryption">This book uses encryption Absolutex can’t open</string>
+    <string name="reader_open_unsupported_encryption">This book uses encryption InkVault can’t open</string>
     <!-- Encrypted PDF / archive prompt. The password itself is never kept: it is submitted straight back
          into the open call, and dismissing leaves the generic failure above behind it. -->
     <string name="reader_password_title">Password required</string>
@@ -47,7 +47,7 @@
     <string name="reader_fit_height">Height</string>
     <string name="reader_fit_full">Full</string>
     <string name="reader_export">Export page</string>
-    <string name="reader_export_saved">Saved to Pictures/Absolutex</string>
+    <string name="reader_export_saved">Saved to Pictures/InkVault</string>
     <string name="reader_export_open">Open</string>
     <string name="reader_export_failed">Couldn’t save this page</string>
     <string name="reader_bookmark_add">Bookmark</string>

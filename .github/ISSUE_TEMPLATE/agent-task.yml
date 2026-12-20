@@ -1,0 +1,41 @@
+name: Agent Task (Multi-Agent Lane)
+description: Create a scoped, conflict-free task issue for an autonomous coding agent.
+title: "[agent] "
+labels: ["agent:ready"]
+body:
+  - type: dropdown
+    id: lane
+    attributes:
+      label: Target Lane / Module
+      options:
+        - "lane:smb (remote/smb/**)"
+        - "lane:vfs (core/vfs/**, native/absx-vfs/**)"
+        - "lane:pdf (source/pdf/**)"
+        - "lane:data (core/data/**, core/scan/**, remote/offline/**)"
+        - "lane:ui (core/ui/**, feature/**)"
+        - "lane:ci (.github/**, tools/**)"
+    validations:
+      required: true
+  - type: textarea
+    id: allowlist
+    attributes:
+      label: Write Allowlist (Glob Patterns)
+      description: Exact file/directory paths this agent may modify.
+      placeholder: |
+        - feature/remote/**
+    validations:
+      required: true
+  - type: textarea
+    id: goal
+    attributes:
+      label: Deliverable & Invariants
+      description: Clear acceptance criteria and invariants that must not regress.
+    validations:
+      required: true
+  - type: input
+    id: verify_cmd
+    attributes:
+      label: Verification Command
+      value: "python3 tools/verify-pr.py --milestone m3b"
+    validations:
+      required: true

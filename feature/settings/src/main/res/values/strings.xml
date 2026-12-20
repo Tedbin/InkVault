@@ -121,6 +121,6 @@
     <string name="backup_in_progress">Backup operation in progress</string>
     <string name="backup_pending_dropped">Left out %1$d oldest favourites for books not in your library because the pending set is full.</string>
     <string name="backup_exported_with_omissions">Backup exported: %1$s, %2$s, %3$s. %4$d older history entries were left out. %5$d other items could not be included.</string>
-    <string name="backup_future_version">This backup was created with a newer backup format. Update Absolutex before importing.</string>
-    <string name="backup_failed">Backup could not be completed. Check that the file is a valid Absolutex backup, is within the supported limits, and its location is available. A failed export may leave an incomplete file; export again before using it.</string>
+    <string name="backup_future_version">This backup was created with a newer backup format. Update InkVault before importing.</string>
+    <string name="backup_failed">Backup could not be completed. Check that the file is a valid InkVault backup, is within the supported limits, and its location is available. A failed export may leave an incomplete file; export again before using it.</string>
 </resources>

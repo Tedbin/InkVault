@@ -1,6 +1,6 @@
-// Host-side JNI test for 7z (.cb7). Compiled as com.absolutex.source.libarchive.LibArchive by
+// Host-side JNI test for 7z (.cb7). Compiled as com.inkvault.source.libarchive.LibArchive by
 // tools/test-archive-7z.sh, so it binds the real native methods of archive_jni.c.
-package com.absolutex.source.libarchive;
+package com.inkvault.source.libarchive;
 
 import java.io.FileInputStream;
 import java.io.FileDescriptor;
@@ -14,7 +14,7 @@ import java.util.Base64;
 import java.util.HexFormat;
 
 public class LibArchive {
-    static { System.loadLibrary("absolutex_archive"); }
+    static { System.loadLibrary("inkvault_archive"); }
     static native byte[][] nativeList(int fd, boolean[] complete, boolean[] encrypted, byte[] password)
         throws IOException;
     static native byte[] nativeExtract(int fd, int ordinal, byte[] password) throws IOException;

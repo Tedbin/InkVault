@@ -1,7 +1,7 @@
 // Host-side JNI test for solid 7z: nativeProbeSolid and nativeStreamEntries. Compiled as
-// com.absolutex.source.libarchive.LibArchive by tools/test-archive-solid.sh, so it binds the real
+// com.inkvault.source.libarchive.LibArchive by tools/test-archive-solid.sh, so it binds the real
 // native methods of archive_jni.c and runs under -Xcheck:jni.
-package com.absolutex.source.libarchive;
+package com.inkvault.source.libarchive;
 
 import java.io.File;
 import java.io.FileDescriptor;
@@ -16,7 +16,7 @@ import java.util.Arrays;
 import java.util.List;
 
 public class LibArchive {
-    static { System.loadLibrary("absolutex_archive"); }
+    static { System.loadLibrary("inkvault_archive"); }
 
     static native byte[][] nativeList(int fd, boolean[] complete, boolean[] encrypted, byte[] password)
         throws IOException;

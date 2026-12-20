@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(absolutex_pdf C)
+project(inkvault_pdf C)
 
 include(FetchContent)
 
@@ -36,20 +36,20 @@ set_target_properties(pdfium PROPERTIES
     INTERFACE_INCLUDE_DIRECTORIES "${pdfium_prebuilt_SOURCE_DIR}/include"
 )
 
-add_library(absolutex_pdf SHARED pdfium_jni.c)
+add_library(inkvault_pdf SHARED pdfium_jni.c)
 
 # libpdfium.so links its C++ runtime statically — `readelf -d` lists only libdl/libm/libc —
 # so this wrapper stays pure C with ANDROID_STL=none, exactly like :source:libarchive.
 # jnigraphics is what lets us render straight into the Bitmap's own pixels (see pdfium_jni.c).
-target_link_libraries(absolutex_pdf PRIVATE pdfium jnigraphics log)
+target_link_libraries(inkvault_pdf PRIVATE pdfium jnigraphics log)
 
 # AGP packages every .so it finds in the target output directory. The imported libpdfium.so
 # lives in the FetchContent tree, which AGP never looks at, so stage a copy next to our own
 # library or the APK ships a wrapper whose DT_NEEDED cannot be resolved at load time.
-add_custom_command(TARGET absolutex_pdf POST_BUILD
+add_custom_command(TARGET inkvault_pdf POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
             "${pdfium_prebuilt_SOURCE_DIR}/lib/libpdfium.so"
-            "$<TARGET_FILE_DIR:absolutex_pdf>/libpdfium.so"
+            "$<TARGET_FILE_DIR:inkvault_pdf>/libpdfium.so"
     COMMENT "Staging libpdfium.so for packaging"
     VERBATIM
 )

@@ -5,10 +5,10 @@ plugins {
     alias(libs.plugins.hilt)
 }
 android {
-    namespace = "com.absolutex"
+    namespace = "com.inkvault"
     compileSdk = libs.versions.compileSdk.get().toInt()
     defaultConfig {
-        applicationId = "com.absolutex"
+        applicationId = "com.inkvault"
         minSdk = libs.versions.minSdk.get().toInt()
         targetSdk = libs.versions.targetSdk.get().toInt()
         versionCode = 5

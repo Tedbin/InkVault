@@ -4,7 +4,7 @@ plugins {
     alias(libs.plugins.hilt)
 }
 android {
-    namespace = "com.absolutex.remote.sync"
+    namespace = "com.inkvault.remote.sync"
     compileSdk = libs.versions.compileSdk.get().toInt()
     defaultConfig { minSdk = libs.versions.minSdk.get().toInt() }
     compileOptions {

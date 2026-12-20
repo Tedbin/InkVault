@@ -32,7 +32,7 @@ HEADER
 clang -shared -fPIC -Os -Wall -Wextra -Werror -fstack-protector-strong -D_FORTIFY_SOURCE=2 \
     -I"$JAVA_HOME/include" -I"$JAVA_HOME/include/darwin" -I"$OUT" -I"$ARCHIVE_PREFIX/include" \
     "$ROOT/source/libarchive/src/main/cpp/archive_jni.c" \
-    -L"$ARCHIVE_PREFIX/lib" -larchive -o "$OUT/libabsolutex_archive.dylib"
+    -L"$ARCHIVE_PREFIX/lib" -larchive -o "$OUT/libinkvault_archive.dylib"
 
 cat > "$OUT/stubs/android/os/ParcelFileDescriptor.java" <<'JAVA'
 package android.os;

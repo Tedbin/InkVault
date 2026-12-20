@@ -2,7 +2,7 @@
   "_comment": "Known hardcoded user-visible strings, pinned so the gate fails only on NEW ones. Keyed by path+kind+text, never by line number. Shrinking this file is the point: every entry is either a milestone-2 externalisation or wants a '// i18n-ignore: <reason>' comment in the source. Regenerate with tools/check-strings.py --update-baseline.",
   "known": [
     {
-      "path": "feature/reader/src/main/kotlin/com/absolutex/feature/reader/ThumbnailStrip.kt",
+      "path": "feature/reader/src/main/kotlin/com/inkvault/feature/reader/ThumbnailStrip.kt",
       "kind": "text-interpolated",
       "text": "${index + 1}",
       "count": 1

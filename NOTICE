@@ -1,7 +1,9 @@
-Absolutex
-Copyright 2026 Rahul (therahul-yo)
+InkVault
+Copyright 2026 Tedbin (https://github.com/Tedbin/InkVault)
 
-This product includes software developed as part of the Absolutex project.
+This project is a derivative work based on Absolutex
+(https://github.com/therahul-yo/Absolutex), Copyright 2026 Rahul (therahul-yo),
+licensed under the Apache License, Version 2.0.
 
 Third-party components are listed with their licences in README.md
 ("Licensing") and, for the native PDF stack, in source/pdf/LICENSES.md.

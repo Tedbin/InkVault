@@ -3,7 +3,7 @@ plugins {
 }
 
 android {
-    namespace = "com.absolutex.core.vfs"
+    namespace = "com.inkvault.core.vfs"
     compileSdk = libs.versions.compileSdk.get().toInt()
     defaultConfig {
         minSdk = libs.versions.minSdk.get().toInt()

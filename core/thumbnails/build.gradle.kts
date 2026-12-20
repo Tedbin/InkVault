@@ -3,7 +3,7 @@ plugins {
 }
 
 android {
-    namespace = "com.absolutex.core.thumbnails"
+    namespace = "com.inkvault.core.thumbnails"
     compileSdk = libs.versions.compileSdk.get().toInt()
     defaultConfig { minSdk = libs.versions.minSdk.get().toInt() }
     compileOptions {

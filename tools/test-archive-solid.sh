@@ -12,7 +12,7 @@ OUT="$ROOT/build/archive-solid-host"
 JAVA_HOME=${JAVA_HOME:-$(/usr/libexec/java_home -v 21)}
 ASSETS="$ROOT/source/libarchive/src/androidTest/assets"
 rm -rf "$OUT"
-mkdir -p "$OUT/android" "$OUT/com/absolutex/source/libarchive" "$OUT/fixtures" "$OUT/corpus"
+mkdir -p "$OUT/android" "$OUT/com/inkvault/source/libarchive" "$OUT/fixtures" "$OUT/corpus"
 trap 'rm -rf "$OUT/corpus" "$OUT/fixtures"' EXIT
 python3 "$ROOT/tools/make-solid-corpus.py" "$OUT/corpus" --pages 40 --page-kib 200
 # A solid 7z whose FIRST entry declares 48 MB of zeros (a few KiB packed), then two small pages:
@@ -28,20 +28,20 @@ for name in lzma2-solid lzma2-nonsolid encrypted-content encrypted-header; do
         base64 -D < "$ASSETS/7z-$name.cb7.b64" > "$OUT/fixtures/$name.cb7"
 done
 for type in PasswordRequiredException WrongPasswordException UnsupportedEncryptionException; do
-    cat > "$OUT/com/absolutex/source/libarchive/$type.java" <<JAVA
-package com.absolutex.source.libarchive;
+    cat > "$OUT/com/inkvault/source/libarchive/$type.java" <<JAVA
+package com.inkvault.source.libarchive;
 public class $type extends java.io.IOException {
     public $type(String message) { super(message); }
 }
 JAVA
 done
-cat > "$OUT/com/absolutex/source/libarchive/EntrySink.java" <<'JAVA'
-package com.absolutex.source.libarchive;
+cat > "$OUT/com/inkvault/source/libarchive/EntrySink.java" <<'JAVA'
+package com.inkvault.source.libarchive;
 public interface EntrySink {
     boolean onEntry(int ordinal, byte[] data);
 }
 JAVA
-cp "$ROOT/tools/LibArchiveSolidTest.java" "$OUT/com/absolutex/source/libarchive/LibArchive.java"
+cp "$ROOT/tools/LibArchiveSolidTest.java" "$OUT/com/inkvault/source/libarchive/LibArchive.java"
 if [ -n "${NATIVE_DIR:-}" ]; then
     LIB_DIR="$NATIVE_DIR"
 else
@@ -55,10 +55,10 @@ HEADER
     clang -shared -fPIC -Os -Wall -Wextra -Werror -fstack-protector-strong -D_FORTIFY_SOURCE=2 \
         -I"$JAVA_HOME/include" -I"$JAVA_HOME/include/darwin" -I"$OUT" -I"$ARCHIVE_PREFIX/include" \
         "$ROOT/source/libarchive/src/main/cpp/archive_jni.c" \
-        -L"$ARCHIVE_PREFIX/lib" -larchive -o "$OUT/libabsolutex_archive.dylib"
+        -L"$ARCHIVE_PREFIX/lib" -larchive -o "$OUT/libinkvault_archive.dylib"
     LIB_DIR="$OUT"
 fi
-"$JAVA_HOME/bin/javac" -d "$OUT" "$OUT"/com/absolutex/source/libarchive/*.java
+"$JAVA_HOME/bin/javac" -d "$OUT" "$OUT"/com/inkvault/source/libarchive/*.java
 "$JAVA_HOME/bin/java" -Xcheck:jni --add-opens java.base/java.io=ALL-UNNAMED \
     -Djava.library.path="$LIB_DIR" -cp "$OUT" \
-    com.absolutex.source.libarchive.LibArchive "$OUT/corpus" "$OUT/fixtures"
+    com.inkvault.source.libarchive.LibArchive "$OUT/corpus" "$OUT/fixtures"

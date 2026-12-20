@@ -1,4 +1,4 @@
-package com.absolutex.source.libarchive;
+package com.inkvault.source.libarchive;
 
 import java.io.FileDescriptor;
 import java.io.FileInputStream;
@@ -18,7 +18,7 @@ import java.util.Locale;
  *
  * The cost under investigation is libarchive re-walking entry headers on every extract. That
  * cost lives in {@code archive_jni.c}, so measuring a Java reimplementation of it would measure
- * something the app never runs. This loads the real {@code libabsolutex_archive.dylib} built
+ * something the app never runs. This loads the real {@code libinkvault_archive.dylib} built
  * from that exact source file and calls the real {@code nativeList}/{@code nativeExtract}, so
  * every millisecond below is attributable to code that ships.
  *
@@ -51,7 +51,7 @@ import java.util.Locale;
  */
 public final class LibArchive {
 
-    static { System.loadLibrary("absolutex_archive"); }
+    static { System.loadLibrary("inkvault_archive"); }
 
     private static native byte[][] nativeList(int fd, boolean[] complete, boolean[] encrypted,
                                               byte[] password);
