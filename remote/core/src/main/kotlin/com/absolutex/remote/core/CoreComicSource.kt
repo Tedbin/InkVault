@@ -1,10 +1,13 @@
 package com.absolutex.remote.core
 
 import com.absolutex.model.BookIdentity
+import com.absolutex.model.ComicInfo
 import com.absolutex.model.Page
 import com.absolutex.source.ComicSource
 import com.absolutex.source.EntryFilter
 import com.absolutex.source.NaturalOrder
+import com.absolutex.source.epub.EpubBook
+import com.absolutex.source.epub.EpubPackage
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.IOException
@@ -22,6 +25,8 @@ class CoreComicSource private constructor(
     private val reader: SeekableReader,
     private val entries: List<ZipDirectory.Entry>,
     override val pages: List<Page>,
+    override val comicInfo: ComicInfo? = null,
+    private val coverEntry: ZipDirectory.Entry? = null,
 ) : ComicSource {
 
     private val cacheLock = Any()
@@ -44,8 +49,11 @@ class CoreComicSource private constructor(
     }
 
     override fun openCover(): InputStream {
-        if (pages.isEmpty()) throw IOException("archive has no pages")
-        return openPage(0)
+        val cover = coverEntry ?: run {
+            if (pages.isEmpty()) throw IOException("archive has no pages")
+            return openPage(0)
+        }
+        return ByteArrayInputStream(fetchPage(cover))
     }
 
     override fun close() {
@@ -141,7 +149,18 @@ class CoreComicSource private constructor(
                     }
                     SniffedFormat.ZIP -> {
                         val reader = SeekableReader(transport, size)
-                        val entries = ZipDirectory.open(reader::readAt, size)
+                        val allEntries = ZipDirectory.open(reader::readAt, size)
+                        val isEpubName = displayName.endsWith(".epub", ignoreCase = true)
+                        val hasContainerXml = allEntries.any { it.name.equals(EPUB_CONTAINER_XML, ignoreCase = true) }
+                        if (isEpubName || hasContainerXml) {
+                            val epubResult = openEpub(transport, reader, allEntries, displayName, size, isEpubName)
+                            if (epubResult != null) {
+                                ready = epubResult is RemoteOpenResult.Ready ||
+                                    epubResult is RemoteOpenResult.ReadyTextEpub
+                                return epubResult
+                            }
+                        }
+                        val entries = allEntries
                             .filter { EntryFilter.isPage(it.name) }
                             .sortedWith { a, b -> NaturalOrder.compare(a.name, b.name) }
                         val pages = entries.mapIndexed { index, entry ->
@@ -247,5 +266,66 @@ class CoreComicSource private constructor(
         private const val BYTE_INDEX_2 = 2
         private const val BYTE_INDEX_3 = 3
         private const val BYTE_INDEX_4 = 4
+        private const val EPUB_CONTAINER_XML = "META-INF/container.xml"
+
+        private fun openEpub(
+            transport: RangeTransport,
+            reader: SeekableReader,
+            allEntries: List<ZipDirectory.Entry>,
+            displayName: String,
+            size: Long,
+            isEpubName: Boolean,
+        ): RemoteOpenResult? {
+            val byLower = HashMap<String, ZipDirectory.Entry>(allEntries.size)
+            for (entry in allEntries) {
+                byLower.putIfAbsent(entry.name.lowercase(), entry)
+            }
+            val parsed = EpubPackage.parse(allEntries.map { it.name }) { name ->
+                val entry = byLower[name.lowercase()] ?: return@parse null
+                readSmallEntry(reader, entry)
+            }
+            val identity = BookIdentity.of(displayName, size)
+            return when (parsed) {
+                is EpubBook.Pages -> {
+                    val pageEntries = parsed.entryNames.mapNotNull { byLower[it.lowercase()] }
+                    val pages = pageEntries.mapIndexed { index, entry ->
+                        Page(index = index, entryName = entry.name, sizeBytes = entry.uncompressedSize)
+                    }
+                    val coverEntry = parsed.coverEntryName?.let { byLower[it.lowercase()] }
+                    val comicInfo = parsed.readingFlow?.let { ComicInfo(readingFlow = it) }
+                    RemoteOpenResult.Ready(
+                        source = CoreComicSource(transport, reader, pageEntries, pages, comicInfo, coverEntry),
+                        identity = identity,
+                        displayName = displayName,
+                        sizeBytes = size,
+                    )
+                }
+                is EpubBook.Reflowable -> RemoteOpenResult.ReadyTextEpub(
+                    transport = transport,
+                    identity = identity,
+                    displayName = displayName,
+                    sizeBytes = size,
+                )
+                EpubBook.Malformed -> if (isEpubName) {
+                    RemoteOpenResult.DownloadRequired(
+                        "malformed EPUB container — download for offline inspection",
+                    )
+                } else {
+                    null
+                }
+            }
+        }
+
+        private fun readSmallEntry(reader: SeekableReader, entry: ZipDirectory.Entry): ByteArray? {
+            if (entry.compressedSize > EpubPackage.MAX_XML_BYTES) return null
+            if (entry.uncompressedSize > EpubPackage.MAX_XML_BYTES) return null
+            val dataOffset = runCatching { ZipDirectory.localDataOffsetOf(reader::readAt, entry) }
+                .getOrNull() ?: return null
+            val raw = runCatching { reader.readAt(dataOffset, entry.compressedSize.toInt()) }
+                .getOrNull() ?: return null
+            return runCatching {
+                if (entry.method == ZipDirectory.METHOD_STORED) raw else inflateEntry(raw, entry)
+            }.getOrNull()
+        }
     }
 }

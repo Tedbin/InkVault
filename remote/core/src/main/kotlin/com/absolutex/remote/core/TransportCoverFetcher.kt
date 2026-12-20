@@ -27,6 +27,10 @@ class TransportCoverFetcher(
                 opened.close()
                 throw IOException("pdf covers are rendered by the pdf pipeline")
             }
+            is RemoteOpenResult.ReadyTextEpub -> {
+                opened.close()
+                throw IOException("text epub covers are extracted after local caching")
+            }
             is RemoteOpenResult.Ready -> opened.source as CoreComicSource
         }
         source.use { return cappedCover(it, maxBytes) }

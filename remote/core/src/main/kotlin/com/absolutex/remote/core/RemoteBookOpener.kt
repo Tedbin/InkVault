@@ -54,6 +54,21 @@ sealed interface RemoteOpenResult {
         }
     }
 
+    /**
+     * Reflowable text EPUB: small enough that the caller caches it locally (L2/temp file) and
+     * hands it straight to `TextEpubBook` without bridging WebView across C-ABI.
+     */
+    data class ReadyTextEpub(
+        val transport: RangeTransport,
+        val identity: String,
+        val displayName: String,
+        val sizeBytes: Long,
+    ) : RemoteOpenResult, Closeable {
+        override fun close() {
+            runCatching { transport.close() }
+        }
+    }
+
     /** CBR/CB7/CBT (and other non-seekable formats): random access needs a full-file index. */
     data class DownloadRequired(val reason: String) : RemoteOpenResult
 }

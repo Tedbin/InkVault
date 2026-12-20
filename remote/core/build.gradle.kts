@@ -3,6 +3,7 @@ kotlin { jvmToolchain(21) }
 dependencies {
     implementation(project(":core:model"))
     implementation(project(":source:api"))
+    implementation(project(":source:epub"))
     // Retry backoff waits on delay(): cancellable and virtual under runTest. The
     // transports themselves stay blocking (SMBJ/Commons Net are blocking APIs), so this
     // is the suspend policy entry point plus the pure classification they share.
