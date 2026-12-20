@@ -85,6 +85,7 @@ add_library(absolutex_archive SHARED archive_jni.c)
 target_link_libraries(absolutex_archive PRIVATE archive_static z log)
 target_include_directories(absolutex_archive PRIVATE
     ${libarchive_SOURCE_DIR}/libarchive
+    ${CMAKE_CURRENT_SOURCE_DIR}/../../../../../native/absx-vfs/include
 )
 
 # Hardening: stack protector + _FORTIFY_SOURCE (needs -O, we build Release/-Os) +

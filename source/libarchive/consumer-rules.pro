@@ -7,3 +7,5 @@
 # references it and R8 would otherwise remove or rename it in a minified consuming app.
 -keep interface com.absolutex.source.libarchive.EntrySink { boolean onEntry(int, byte[]); }
 -keepclassmembers class * implements com.absolutex.source.libarchive.EntrySink { boolean onEntry(int, byte[]); }
+-keep interface com.absolutex.source.libarchive.ArchiveIndexSink { boolean onHeader(int, byte[], long, long); }
+-keepclassmembers class * implements com.absolutex.source.libarchive.ArchiveIndexSink { boolean onHeader(int, byte[], long, long); }

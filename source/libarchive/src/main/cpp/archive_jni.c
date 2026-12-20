@@ -25,6 +25,7 @@
 #include <android/log.h>
 #include <archive.h>
 #include <archive_entry.h>
+#include "absx_vfs.h"
 
 #define LOG_TAG "absolutex.archive"
 #define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, LOG_TAG, __VA_ARGS__)
@@ -47,6 +48,10 @@ static const char *errno_str(int err, char *buf, size_t n) {
 }
 
 #define BLOCK_SIZE 65536
+
+/* Small-block header probe size (32 KiB) for inline-header containers (RAR/TAR) to avoid
+   512 KiB read amplification when walking entry headers. */
+#define HEADER_PROBE_BLOCK_SIZE (32 * 1024)
 
 /* A single entry larger than this is hostile input, not a comic page. Bounds the
    growable read below for entries with no declared size, and caps declared sizes too.
@@ -672,6 +677,435 @@ Java_com_absolutex_source_libarchive_LibArchive_nativeExtract(JNIEnv *env, jclas
     if ((*env)->ExceptionCheck(env)) return NULL;
     locale_t prev = enter_utf8();
     jbyteArray r = extract_impl(env, clazz, fd, ordinal, passphrase);
+    leave_utf8(prev);
+    wipe_free(passphrase);
+    return r;
+}
+
+/* ---------------------------------------------------------------------------------------------
+ * AbsxStream / callback-stream bridge (archive_read_open2).
+ *
+ * Bridges libarchive's read/skip/seek/close callbacks to either:
+ *   1. An explicit AbsxBackendReadFn (+ optional AbsxBackendCloseFn) — no link dependency on
+ *      libabsx_vfs, so :source:libarchive builds standalone on NDK and host alike; or
+ *   2. A live AbsxStream* paired with a caller-supplied pread function pointer matching
+ *      absx_stream_pread_exact in absx_vfs.h.
+ *
+ * During header traversal (data_phase == 0), reads are capped at HEADER_PROBE_BLOCK_SIZE
+ * (32 KiB) and tagged ABSX_PRIO_HEADER to prevent 512 KiB read amplification on RAR/TAR.
+ * Once the first header returns (data_phase == 1), reads use BLOCK_SIZE and data_prio.
+ * ------------------------------------------------------------------------------------------- */
+
+typedef int64_t (*absx_pread_exact_fn)(
+    AbsxStream *stream,
+    uint64_t offset,
+    uint8_t *dst,
+    size_t len,
+    AbsxPriority prio
+);
+
+struct absx_cb_io {
+    /* Option 1: raw backend callbacks */
+    AbsxBackendReadFn read_fn;
+    AbsxBackendCloseFn close_fn;
+    void *ctx;
+    /* Option 2: AbsxStream pointer + function pointer (optional) */
+    AbsxStream *stream;
+    absx_pread_exact_fn pread_fn;
+    /* Stream state */
+    uint64_t file_size;       /* UINT64_MAX when unknown */
+    uint64_t pos;
+    AbsxPriority data_prio;
+    int data_phase;
+    uint8_t buf[BLOCK_SIZE];
+};
+
+static la_ssize_t absx_cb_read(struct archive *a, void *data, const void **out) {
+    (void) a;
+    struct absx_cb_io *io = data;
+    size_t chunk = io->data_phase ? (size_t) BLOCK_SIZE : (size_t) HEADER_PROBE_BLOCK_SIZE;
+    if (io->file_size != UINT64_MAX) {
+        if (io->pos >= io->file_size) return 0;
+        uint64_t rem = io->file_size - io->pos;
+        if (rem < (uint64_t) chunk) chunk = (size_t) rem;
+    }
+    if (chunk == 0) return 0;
+
+    int64_t got;
+    if (io->stream != NULL && io->pread_fn != NULL) {
+        AbsxPriority prio = io->data_phase ? io->data_prio : ABSX_PRIO_HEADER;
+        got = io->pread_fn(io->stream, io->pos, io->buf, chunk, prio);
+    } else if (io->read_fn != NULL) {
+        got = io->read_fn(io->ctx, io->pos, io->buf, chunk);
+    } else {
+        return -1;
+    }
+    if (got < 0) return -1;
+    io->pos += (uint64_t) got;
+    *out = io->buf;
+    return (la_ssize_t) got;
+}
+
+static la_int64_t absx_cb_skip(struct archive *a, void *data, la_int64_t request) {
+    (void) a;
+    struct absx_cb_io *io = data;
+    if (request <= 0) return 0;
+    uint64_t req = (uint64_t) request;
+    if (io->file_size != UINT64_MAX) {
+        if (io->pos >= io->file_size) return 0;
+        uint64_t rem = io->file_size - io->pos;
+        if (req > rem) req = rem;
+    }
+    io->pos += req;
+    return (la_int64_t) req;
+}
+
+static la_int64_t absx_cb_seek(struct archive *a, void *data, la_int64_t offset, int whence) {
+    (void) a;
+    struct absx_cb_io *io = data;
+    int64_t target;
+    switch (whence) {
+        case SEEK_SET:
+            target = (int64_t) offset;
+            break;
+        case SEEK_CUR:
+            if (io->pos > (uint64_t) INT64_MAX) return ARCHIVE_FATAL;
+            if ((offset > 0 && (int64_t) io->pos > INT64_MAX - offset) ||
+                (offset < 0 && (int64_t) io->pos < -offset)) {
+                return ARCHIVE_FATAL;
+            }
+            target = (int64_t) io->pos + (int64_t) offset;
+            break;
+        case SEEK_END:
+            if (io->file_size == UINT64_MAX || io->file_size > (uint64_t) INT64_MAX) {
+                return ARCHIVE_FATAL;
+            }
+            if ((offset > 0 && (int64_t) io->file_size > INT64_MAX - offset) ||
+                (offset < 0 && (int64_t) io->file_size < -offset)) {
+                return ARCHIVE_FATAL;
+            }
+            target = (int64_t) io->file_size + (int64_t) offset;
+            break;
+        default:
+            return ARCHIVE_FATAL;
+    }
+    if (target < 0) return ARCHIVE_FATAL;
+    if (io->file_size != UINT64_MAX && (uint64_t) target > io->file_size) {
+        return ARCHIVE_FATAL;
+    }
+    io->pos = (uint64_t) target;
+    return (la_int64_t) io->pos;
+}
+
+static int absx_cb_close(struct archive *a, void *data) {
+    (void) a;
+    struct absx_cb_io *io = data;
+    if (io->close_fn != NULL) {
+        io->close_fn(io->ctx);
+        io->close_fn = NULL;
+    }
+    return ARCHIVE_OK;
+}
+
+static struct archive *open_absx_callback(JNIEnv *env, struct absx_cb_io *io,
+                                          const char *passphrase) {
+    struct archive *a = new_reader(env, passphrase);
+    if (a == NULL) return NULL;
+    if (archive_read_set_seek_callback(a, absx_cb_seek) != ARCHIVE_OK ||
+        archive_read_open2(a, io, NULL, absx_cb_read, absx_cb_skip, absx_cb_close) != ARCHIVE_OK) {
+        password_error(env, a);
+        archive_read_free(a);
+        return NULL;
+    }
+    return a;
+}
+
+/* fd-backed adapter over AbsxBackendReadFn so local/SAF descriptors reuse the exact same
+   small-block callback-stream bridge as remote AbsxStream sources. */
+struct fd_cb_ctx {
+    int fd;
+};
+
+static int64_t fd_backend_read(void *ctx, uint64_t offset, uint8_t *dst, size_t len) {
+    struct fd_cb_ctx *f = ctx;
+    if (offset > (uint64_t) INT64_MAX) return -1;
+    ssize_t n;
+    do {
+        n = pread(f->fd, dst, len, (off_t) offset);
+    } while (n < 0 && errno == EINTR);
+    return (int64_t) n;
+}
+
+static void fd_backend_close(void *ctx) {
+    struct fd_cb_ctx *f = ctx;
+    if (f->fd >= 0) {
+        close(f->fd);
+        f->fd = -1;
+    }
+}
+
+static int init_fd_cb_io(struct absx_cb_io *io, struct fd_cb_ctx *fctx, int fd,
+                         AbsxPriority data_prio) {
+    int dfd = private_fd(fd);
+    if (dfd < 0) return -1;
+    off_t end = lseek(dfd, 0, SEEK_END);
+    (void) lseek(dfd, 0, SEEK_SET);
+    fctx->fd = dfd;
+    memset(io, 0, sizeof(*io));
+    io->read_fn = fd_backend_read;
+    io->close_fn = fd_backend_close;
+    io->ctx = fctx;
+    io->file_size = end >= 0 ? (uint64_t) end : UINT64_MAX;
+    io->pos = 0;
+    io->data_prio = data_prio;
+    io->data_phase = 0;
+    return 0;
+}
+
+static char ascii_lower(char c) {
+    return (c >= 'A' && c <= 'Z') ? (char) (c + ('a' - 'A')) : c;
+}
+
+static int ascii_eq_ignore_case(const char *a, const char *b) {
+    while (*a && *b) {
+        if (ascii_lower(*a++) != ascii_lower(*b++)) return 0;
+    }
+    return *a == '\0' && *b == '\0';
+}
+
+/* Matches source/api EntryFilter.kt for cover first-image early-exit. */
+static int is_renderable_image_name(const char *name) {
+    if (name == NULL || name[0] == '\0') return 0;
+    size_t len = strlen(name);
+    if (name[len - 1] == '/' || name[len - 1] == '\\') return 0;
+
+    /* Reject paths containing a __macosx segment (case-insensitive). */
+    const char *p = name;
+    while (*p != '\0') {
+        const char *seg_start = p;
+        while (*p != '\0' && *p != '/' && *p != '\\') p++;
+        size_t seg_len = (size_t) (p - seg_start);
+        if (seg_len == 8) {
+            static const char kMac[] = "__macosx";
+            int match = 1;
+            for (size_t i = 0; i < 8; i++) {
+                if (ascii_lower(seg_start[i]) != kMac[i]) { match = 0; break; }
+            }
+            if (match) return 0;
+        }
+        if (*p != '\0') p++;
+    }
+
+    /* Find basename after last '/' or '\\'. */
+    const char *base = name;
+    for (const char *q = name; *q != '\0'; q++) {
+        if (*q == '/' || *q == '\\') base = q + 1;
+    }
+    if (base[0] == '\0') return 0;
+    if (base[0] == '.' && base[1] == '_') return 0;   /* AppleDouble sidecar */
+    if (ascii_eq_ignore_case(base, "thumbs.db") ||
+        ascii_eq_ignore_case(base, ".ds_store") ||
+        ascii_eq_ignore_case(base, "desktop.ini")) {
+        return 0;
+    }
+
+    const char *dot = strrchr(base, '.');
+    if (dot == NULL || dot[1] == '\0') return 0;
+    const char *ext = dot + 1;
+    static const char *const kExts[] = {
+        "jpg", "jpeg", "png", "webp", "avif", "heif", "heic",
+        "gif", "bmp", "tif", "tiff", "jxl", "jp2", "jpx", "j2k",
+    };
+    for (size_t i = 0; i < sizeof(kExts) / sizeof(kExts[0]); i++) {
+        if (ascii_eq_ignore_case(ext, kExts[i])) return 1;
+    }
+    return 0;
+}
+
+/*
+ * First-image early-exit over callback stream: reads headers with small-block probing
+ * (32 KiB, ABSX_PRIO_HEADER) and extracts the FIRST renderable image entry, then closes
+ * immediately without walking the remaining entries in RAR/TAR.
+ */
+static jbyteArray extract_first_image_cb_impl(JNIEnv *env, struct absx_cb_io *io,
+                                              jint *out_ordinal, const char *passphrase) {
+    if (out_ordinal != NULL) *out_ordinal = -1;
+    struct archive *a = open_absx_callback(env, io, passphrase);
+    if (a == NULL) return NULL;
+
+    jbyteArray result = NULL;
+    struct archive_entry *entry;
+    jint seen = -1;
+    int r;
+    int need_password = 0;
+    int encrypted_unsupported = 0;
+    while (header_ok(r = archive_read_next_header(a, &entry))) {
+        if (!is_ordinal_entry(entry)) continue;
+        seen++;
+        if (!is_renderable_image_name(entry_name(entry))) continue;
+        if (archive_entry_is_encrypted(entry) > 0 && (passphrase == NULL || is_7zip(a))) {
+            need_password = 1;
+            encrypted_unsupported = is_7zip(a);
+            break;
+        }
+        io->data_phase = 1;
+        result = read_entry(env, a, entry, MAX_ENTRY_BYTES, NULL);
+        if (result != NULL && out_ordinal != NULL) *out_ordinal = seen;
+        break;   /* Early exit: NEVER scan remaining headers. */
+    }
+    if (!(*env)->ExceptionCheck(env) && result == NULL && !need_password && r != ARCHIVE_EOF) {
+        password_error(env, a);
+    }
+    archive_read_free(a);
+    if (need_password && !(*env)->ExceptionCheck(env)) {
+        throw_encrypted(env, encrypted_unsupported);
+    }
+    return (*env)->ExceptionCheck(env) ? NULL : result;
+}
+
+static jbyteArray extract_first_image_impl(JNIEnv *env, jint fd, jintArray outOrdinal,
+                                           const char *passphrase) {
+    if (fd < 0) return NULL;
+    if (outOrdinal != NULL && (*env)->GetArrayLength(env, outOrdinal) < 1) return NULL;
+
+    struct fd_cb_ctx fctx;
+    struct absx_cb_io io;
+    if (init_fd_cb_io(&io, &fctx, fd, ABSX_PRIO_COVER) != 0) return NULL;
+
+    jint chosen = -1;
+    jbyteArray bytes = extract_first_image_cb_impl(env, &io, &chosen, passphrase);
+    if (io.close_fn != NULL) io.close_fn(io.ctx);
+    if (outOrdinal != NULL && !(*env)->ExceptionCheck(env)) {
+        (*env)->SetIntArrayRegion(env, outOrdinal, 0, 1, &chosen);
+    }
+    return (*env)->ExceptionCheck(env) ? NULL : bytes;
+}
+
+/*
+ * Indexes entries via small-block callback stream and emits (ordinal, nameBytes, headerOffset,
+ * entrySize) to ArchiveIndexSink.onHeader(I[BJJ)Z.
+ *
+ * Returning false from onHeader stops the scan cleanly (cancellation or early close).
+ * Records headerOffset via archive_read_header_position(a) so Kotlin can persist
+ * ArchiveOffsetIndex and skip linear rescans on reopen.
+ */
+static jint index_entries_impl(JNIEnv *env, jint fd, jbooleanArray complete,
+                               jbooleanArray encrypted, const char *passphrase, jobject sink) {
+    if (fd < 0 || complete == NULL || (*env)->GetArrayLength(env, complete) != 1) return 0;
+    if (encrypted == NULL || (*env)->GetArrayLength(env, encrypted) != 1) return 0;
+    if (sink == NULL) return 0;
+
+    jboolean found_encrypted = JNI_FALSE;
+    jboolean finished = JNI_FALSE;
+    (*env)->SetBooleanArrayRegion(env, encrypted, 0, 1, &found_encrypted);
+    if ((*env)->ExceptionCheck(env)) return 0;
+    (*env)->SetBooleanArrayRegion(env, complete, 0, 1, &finished);
+    if ((*env)->ExceptionCheck(env)) return 0;
+
+    jclass sink_class = (*env)->GetObjectClass(env, sink);
+    jmethodID on_header = sink_class == NULL ? NULL
+        : (*env)->GetMethodID(env, sink_class, "onHeader", "(I[BJJ)Z");
+    if (sink_class != NULL) (*env)->DeleteLocalRef(env, sink_class);
+    if (on_header == NULL || (*env)->ExceptionCheck(env)) return 0;
+
+    struct fd_cb_ctx fctx;
+    struct absx_cb_io io;
+    if (init_fd_cb_io(&io, &fctx, fd, ABSX_PRIO_HEADER) != 0) return 0;
+
+    struct archive *a = open_absx_callback(env, &io, passphrase);
+    if (a == NULL) {
+        if (io.close_fn != NULL) io.close_fn(io.ctx);
+        return 0;
+    }
+
+    struct archive_entry *entry;
+    jint count = 0;
+    int r = ARCHIVE_OK;
+    int stopped_by_sink = 0;
+    int need_password = 0;
+    int encrypted_unsupported = 0;
+    while (header_ok(r = archive_read_next_header(a, &entry))) {
+        la_int64_t header_pos = archive_read_header_position(a);
+        if (archive_entry_is_encrypted(entry) > 0) {
+            found_encrypted = JNI_TRUE;
+            if (passphrase == NULL || is_7zip(a)) {
+                need_password = 1;
+                encrypted_unsupported = is_7zip(a);
+                break;
+            }
+        }
+        if (!is_ordinal_entry(entry)) continue;
+        if (count >= MAX_ENTRIES) {
+            LOGE("nativeIndexEntries: too many entries (>= %d), truncating", MAX_ENTRIES);
+            break;
+        }
+        const char *name = entry_name(entry);
+        size_t namelen = strlen(name);
+        if (namelen > (size_t) INT_MAX) {
+            LOGE("nativeIndexEntries: entry %d name too long", (int) count);
+            break;
+        }
+        la_int64_t declared = archive_entry_size_is_set(entry) ? archive_entry_size(entry) : -1;
+        jbyteArray name_bytes = (*env)->NewByteArray(env, (jsize) namelen);
+        if (name_bytes == NULL || (*env)->ExceptionCheck(env)) break;
+        (*env)->SetByteArrayRegion(env, name_bytes, 0, (jsize) namelen, (const jbyte *) name);
+        if ((*env)->ExceptionCheck(env)) {
+            (*env)->DeleteLocalRef(env, name_bytes);
+            break;
+        }
+        jboolean go = (*env)->CallBooleanMethod(
+            env, sink, on_header, count, name_bytes,
+            (jlong) (header_pos >= 0 ? header_pos : 0), (jlong) declared
+        );
+        (*env)->DeleteLocalRef(env, name_bytes);
+        if ((*env)->ExceptionCheck(env)) break;
+        count++;
+        if (!go) {
+            stopped_by_sink = 1;
+            break;
+        }
+    }
+    if (archive_read_has_encrypted_entries(a) > 0) found_encrypted = JNI_TRUE;
+    if (!(*env)->ExceptionCheck(env) && !stopped_by_sink && !need_password &&
+        r != ARCHIVE_EOF && !header_ok(r)) {
+        password_error(env, a);
+    }
+    archive_read_free(a);
+    if (io.close_fn != NULL) io.close_fn(io.ctx);
+    if (need_password && !(*env)->ExceptionCheck(env)) {
+        throw_encrypted(env, encrypted_unsupported);
+    }
+    if ((*env)->ExceptionCheck(env)) return count;
+
+    (*env)->SetBooleanArrayRegion(env, encrypted, 0, 1, &found_encrypted);
+    if ((*env)->ExceptionCheck(env)) return count;
+    finished = (!stopped_by_sink && r == ARCHIVE_EOF) ? JNI_TRUE : JNI_FALSE;
+    (*env)->SetBooleanArrayRegion(env, complete, 0, 1, &finished);
+    return count;
+}
+
+JNIEXPORT jbyteArray JNICALL
+Java_com_absolutex_source_libarchive_LibArchive_nativeExtractFirstImage(JNIEnv *env, jclass clazz,
+        jint fd, jintArray outOrdinal, jbyteArray password) {
+    (void) clazz;
+    char *passphrase = copy_passphrase(env, password);
+    if ((*env)->ExceptionCheck(env)) return NULL;
+    locale_t prev = enter_utf8();
+    jbyteArray r = extract_first_image_impl(env, fd, outOrdinal, passphrase);
+    leave_utf8(prev);
+    wipe_free(passphrase);
+    return r;
+}
+
+JNIEXPORT jint JNICALL
+Java_com_absolutex_source_libarchive_LibArchive_nativeIndexEntries(JNIEnv *env, jclass clazz,
+        jint fd, jbooleanArray complete, jbooleanArray encrypted, jbyteArray password,
+        jobject sink) {
+    (void) clazz;
+    char *passphrase = copy_passphrase(env, password);
+    if ((*env)->ExceptionCheck(env)) return 0;
+    locale_t prev = enter_utf8();
+    jint r = index_entries_impl(env, fd, complete, encrypted, passphrase, sink);
     leave_utf8(prev);
     wipe_free(passphrase);
     return r;

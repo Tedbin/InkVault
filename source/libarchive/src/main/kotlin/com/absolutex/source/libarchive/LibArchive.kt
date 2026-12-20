@@ -57,4 +57,30 @@ internal object LibArchive {
         passphrase: ByteArray?,
         sink: EntrySink,
     ): Int
+
+    /**
+     * Extracts the FIRST renderable image entry using small-block header probing (32 KiB) and
+     * closes the archive immediately without scanning remaining headers.
+     *
+     * When [outOrdinal] is non-null (length >= 1), element 0 receives the extracted entry's
+     * ordinal on success, or -1 otherwise.
+     */
+    @JvmStatic external fun nativeExtractFirstImage(
+        fd: Int,
+        outOrdinal: IntArray?,
+        passphrase: ByteArray?,
+    ): ByteArray?
+
+    /**
+     * Indexes regular-file entries via small-block header probing (32 KiB) and emits each entry's
+     * `(ordinal, rawNameBytes, headerOffset, entrySize)` to [sink]. Returning false from
+     * [ArchiveIndexSink.onHeader] stops the scan cleanly.
+     */
+    @JvmStatic external fun nativeIndexEntries(
+        fd: Int,
+        complete: BooleanArray,
+        encrypted: BooleanArray,
+        passphrase: ByteArray?,
+        sink: ArchiveIndexSink,
+    ): Int
 }
