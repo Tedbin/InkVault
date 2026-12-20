@@ -1,0 +1,99 @@
+{
+  "milestone": "m3a",
+  "git_sha": "35628b7129aaaa51841d16a9e5fe2037ac274f42",
+  "base_ref": "ckpt/m2a",
+  "timestamp_utc": "2026-12-20T01:57:11Z",
+  "skip_gradle": false,
+  "overall_passed": true,
+  "anti_cheat": {
+    "passed": true,
+    "golden_tamper": false,
+    "test_or_threshold_tamper": false,
+    "conflict_markers": false,
+    "allow_golden_update": false,
+    "allow_test_removal": false,
+    "violations": []
+  },
+  "checks": [
+    {
+      "name": "anti-cheat:conflict-markers",
+      "command": "git grep -nE conflict-markers (ci.yml parity)",
+      "passed": true,
+      "exit_code": 0,
+      "duration_ms": 40,
+      "output_tail": "OK: zero conflict markers in tracked workspace files"
+    },
+    {
+      "name": "anti-cheat:golden-tamper",
+      "command": "git diff --no-renames --name-status ckpt/m2a (golden PNG guard)",
+      "passed": true,
+      "exit_code": 0,
+      "duration_ms": 6,
+      "output_tail": "OK: no tracked golden PNGs modified or deleted"
+    },
+    {
+      "name": "anti-cheat:test-or-threshold-tamper",
+      "command": "git diff ckpt/m2a (@Test count & tools/check-*.py AST threshold guard)",
+      "passed": true,
+      "exit_code": 0,
+      "duration_ms": 21,
+      "output_tail": "OK: @Test delta 10 -> 38; gate thresholds intact"
+    },
+    {
+      "name": "hygiene:no-module-dropped",
+      "command": "git diff ckpt/m2a -- settings.gradle.kts",
+      "passed": true,
+      "exit_code": 0,
+      "duration_ms": 1,
+      "output_tail": "OK: settings.gradle.kts module includes intact"
+    },
+    {
+      "name": "hygiene:check-strings",
+      "command": "/usr/sbin/python3 tools/check-strings.py",
+      "passed": true,
+      "exit_code": 0,
+      "duration_ms": 122,
+      "output_tail": "OK: 125 UI source file(s), no new hardcoded strings (1 baselined)"
+    },
+    {
+      "name": "hygiene:check-translations",
+      "command": "/usr/sbin/python3 tools/check-translations.py",
+      "passed": true,
+      "exit_code": 0,
+      "duration_ms": 55,
+      "output_tail": "OK: 8 English source(s), no translated locales yet — nothing to compare, and that is the expected state before milestone 5. 20 locale(s) tracked: 1 source, 0 reviewed, 0 draft, 19 planned."
+    },
+    {
+      "name": "hygiene:check-schemas",
+      "command": "/usr/sbin/python3 tools/check-schemas.py",
+      "passed": true,
+      "exit_code": 0,
+      "duration_ms": 79,
+      "output_tail": "OK: 1 database(s), 10 exported schema(s) present and tracked by git"
+    },
+    {
+      "name": "hygiene:check-licenses",
+      "command": "/usr/sbin/python3 tools/check-licenses.py",
+      "passed": true,
+      "exit_code": 0,
+      "duration_ms": 256,
+      "output_tail": "OK: licence compliance verified — 59 Gradle catalog entries (351 cached POMs + 16 allowlist-only), 3 CMake FetchContent targets, 17 LICENSES.md components, Cargo: 8 crates; 0 GPL/LGPL/AGPL/SSPL violations."
+    },
+    {
+      "name": "hygiene:setup-ci-samba",
+      "command": "/usr/sbin/python3 tools/setup-ci-samba.py --self-test",
+      "passed": true,
+      "exit_code": 0,
+      "duration_ms": 293,
+      "output_tail": "smbd binary not installed; config & corpus staging verified"
+    },
+    {
+      "name": "gradle:m3a-room-v10-and-offline",
+      "command": "./gradlew --continue :core:data:testDebugUnitTest :core:scan:test :remote:offline:test :remote:sync:testDebugUnitTest :remote:core:test :feature:settings:testDebugUnitTest",
+      "passed": true,
+      "exit_code": 0,
+      "duration_ms": 16475,
+      "output_tail": "> Task :feature:settings:transformDebugClassesWithAsm\n> Task :feature:settings:bundleLibCompileToJarDebug\n> Task :feature:settings:bundleLibRuntimeToJarDebug\n> Task :feature:settings:kspDebugUnitTestKotlin FROM-CACHE\n> Task :feature:settings:compileDebugUnitTestKotlin FROM-CACHE\n> Task :feature:settings:compileDebugUnitTestJavaWithJavac NO-SOURCE\n> Task :feature:settings:hiltCollectClassesDebugUnitTest\n> Task :feature:settings:processDebugUnitTestJavaRes\n> Task :feature:settings:hiltAggregateDepsDebugUnitTest FROM-CACHE\n> Task :feature:settings:hiltJavaCompileDebugUnitTest NO-SOURCE\n> Task :feature:settings:transformDebugUnitTestClassesWithAsm\n> Task :remote:sync:kspDebugKotlin\n> Task :core:data:compileDebugUnitTestKotlin\n> Task :core:data:processDebugUnitTestJavaRes UP-TO-DATE\n> Task :core:data:compileDebugUnitTestJavaWithJavac NO-SOURCE\n> Task :core:data:hiltCollectClassesDebugUnitTest\n> Task :core:data:hiltAggregateDepsDebugUnitTest UP-TO-DATE\n> Task :core:data:hiltJavaCompileDebugUnitTest NO-SOURCE\n> Task :core:data:transformDebugUnitTestClassesWithAsm\n> Task :remote:sync:compileDebugKotlin\n> Task :remote:sync:processDebugJavaRes\n> Task :remote:sync:compileDebugJavaWithJavac UP-TO-DATE\n> Task :remote:sync:transformDebugClassesWithAsm\n> Task :remote:sync:bundleLibRuntimeToJarDebug\n> Task :remote:sync:bundleLibCompileToJarDebug\n> Task :remote:sync:kspDebugUnitTestKotlin\n> Task :remote:sync:compileDebugUnitTestKotlin\n> Task :remote:sync:compileDebugUnitTestJavaWithJavac NO-SOURCE\n> Task :remote:sync:processDebugUnitTestJavaRes UP-TO-DATE\n> Task :remote:sync:hiltCollectClassesDebugUnitTest\n> Task :remote:sync:hiltAggregateDepsDebugUnitTest UP-TO-DATE\n> Task :remote:sync:hiltJavaCompileDebugUnitTest NO-SOURCE\n> Task :remote:sync:transformDebugUnitTestClassesWithAsm\n> Task :feature:settings:testDebugUnitTest\n> Task :core:data:testDebugUnitTest\n> Task :remote:sync:testDebugUnitTest\n\nBUILD SUCCESSFUL in 16s\n160 actionable tasks: 40 executed, 21 from cache, 99 up-to-date\nConfiguration cache entry stored."
+    }
+  ]
+}

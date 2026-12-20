@@ -1,0 +1,107 @@
+{
+  "milestone": "m2b",
+  "git_sha": "68800101896ba3f8a4276a41b9d1c67158a5be1c",
+  "base_ref": "ckpt/m2a",
+  "timestamp_utc": "2026-12-20T01:56:37Z",
+  "skip_gradle": false,
+  "overall_passed": true,
+  "anti_cheat": {
+    "passed": true,
+    "golden_tamper": false,
+    "test_or_threshold_tamper": false,
+    "conflict_markers": false,
+    "allow_golden_update": false,
+    "allow_test_removal": false,
+    "violations": []
+  },
+  "checks": [
+    {
+      "name": "anti-cheat:conflict-markers",
+      "command": "git grep -nE conflict-markers (ci.yml parity)",
+      "passed": true,
+      "exit_code": 0,
+      "duration_ms": 46,
+      "output_tail": "OK: zero conflict markers in tracked workspace files"
+    },
+    {
+      "name": "anti-cheat:golden-tamper",
+      "command": "git diff --no-renames --name-status ckpt/m2a (golden PNG guard)",
+      "passed": true,
+      "exit_code": 0,
+      "duration_ms": 6,
+      "output_tail": "OK: no tracked golden PNGs modified or deleted"
+    },
+    {
+      "name": "anti-cheat:test-or-threshold-tamper",
+      "command": "git diff ckpt/m2a (@Test count & tools/check-*.py AST threshold guard)",
+      "passed": true,
+      "exit_code": 0,
+      "duration_ms": 16,
+      "output_tail": "OK: @Test delta 10 -> 32; gate thresholds intact"
+    },
+    {
+      "name": "hygiene:no-module-dropped",
+      "command": "git diff ckpt/m2a -- settings.gradle.kts",
+      "passed": true,
+      "exit_code": 0,
+      "duration_ms": 1,
+      "output_tail": "OK: settings.gradle.kts module includes intact"
+    },
+    {
+      "name": "hygiene:check-strings",
+      "command": "/usr/sbin/python3 tools/check-strings.py",
+      "passed": true,
+      "exit_code": 0,
+      "duration_ms": 124,
+      "output_tail": "OK: 125 UI source file(s), no new hardcoded strings (1 baselined)"
+    },
+    {
+      "name": "hygiene:check-translations",
+      "command": "/usr/sbin/python3 tools/check-translations.py",
+      "passed": true,
+      "exit_code": 0,
+      "duration_ms": 82,
+      "output_tail": "OK: 8 English source(s), no translated locales yet — nothing to compare, and that is the expected state before milestone 5. 20 locale(s) tracked: 1 source, 0 reviewed, 0 draft, 19 planned."
+    },
+    {
+      "name": "hygiene:check-schemas",
+      "command": "/usr/sbin/python3 tools/check-schemas.py",
+      "passed": true,
+      "exit_code": 0,
+      "duration_ms": 91,
+      "output_tail": "OK: 1 database(s), 10 exported schema(s) present and tracked by git"
+    },
+    {
+      "name": "hygiene:check-licenses",
+      "command": "/usr/sbin/python3 tools/check-licenses.py",
+      "passed": true,
+      "exit_code": 0,
+      "duration_ms": 339,
+      "output_tail": "OK: licence compliance verified — 59 Gradle catalog entries (351 cached POMs + 16 allowlist-only), 3 CMake FetchContent targets, 17 LICENSES.md components, Cargo: 8 crates; 0 GPL/LGPL/AGPL/SSPL violations."
+    },
+    {
+      "name": "hygiene:setup-ci-samba",
+      "command": "/usr/sbin/python3 tools/setup-ci-samba.py --self-test",
+      "passed": true,
+      "exit_code": 0,
+      "duration_ms": 318,
+      "output_tail": "smbd binary not installed; config & corpus staging verified"
+    },
+    {
+      "name": "cargo:m2b-workspace-tests",
+      "command": "cargo test --manifest-path native/absx-vfs/Cargo.toml --workspace",
+      "passed": true,
+      "exit_code": 0,
+      "duration_ms": 289,
+      "output_tail": "test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s\n\n     Running tests/pdf_avail_streaming_test.rs (native/absx-vfs/target/debug/deps/pdf_avail_streaming_test-2d83e3cbcaf227f9)\n\nrunning 3 tests\ntest pdf_avail_non_linearized_segmented_fetch_and_cache_reuse ... ok\ntest cross_restart_l2_sparse_reuse_and_200_page_flip_zero_leak ... ok\ntest visible_vs_cover_concurrent_preemption_and_cancel_prefetch ... ok\n\ntest result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.15s\n\n     Running unittests src/lib.rs (native/absx-vfs/target/debug/deps/absx_vfs_jni-443340b5116a3fc4)\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n   Doc-tests absx_cache\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n   Doc-tests absx_container\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n   Doc-tests absx_vfs_capi\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n   Doc-tests absx_vfs_jni\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s"
+    },
+    {
+      "name": "gradle:m2b-pdf-native-and-unit",
+      "command": "./gradlew --continue :source:pdf:assembleDebug :source:pdf:testDebugUnitTest",
+      "passed": true,
+      "exit_code": 0,
+      "duration_ms": 9253,
+      "output_tail": "> Task :source:pdf:processDebugNavigationResources UP-TO-DATE\n> Task :source:pdf:javaPreCompileDebug UP-TO-DATE\n> Task :source:pdf:writeDebugAarMetadata UP-TO-DATE\n> Task :source:pdf:mergeDebugAssets UP-TO-DATE\n> Task :source:pdf:javaPreCompileDebugUnitTest UP-TO-DATE\n> Task :source:pdf:processDebugManifest UP-TO-DATE\n> Task :source:pdf:packageDebugResources UP-TO-DATE\n> Task :source:pdf:prepareLintJarForPublish\n> Task :source:pdf:prepareDebugArtProfile\n> Task :source:pdf:checkDebugAarMetadata\n> Task :source:pdf:extractDeepLinksForAarDebug FROM-CACHE\n> Task :source:pdf:parseDebugLocalResources UP-TO-DATE\n> Task :source:pdf:mergeDebugJniLibFolders\n> Task :source:pdf:generateDebugRFile UP-TO-DATE\n> Task :source:pdf:generateDebugUnitTestStubRFile UP-TO-DATE\n> Task :source:pdf:extractDebugAnnotations FROM-CACHE\n> Task :source:pdf:compileDebugKotlin FROM-CACHE\n> Task :source:pdf:processDebugJavaRes UP-TO-DATE\n> Task :source:pdf:compileDebugJavaWithJavac NO-SOURCE\n> Task :source:pdf:mergeDebugGeneratedProguardFiles\n> Task :source:pdf:bundleLibRuntimeToJarDebug\n> Task :source:pdf:bundleLibCompileToJarDebug\n> Task :source:pdf:mergeDebugConsumerProguardFiles\n> Task :source:pdf:mergeDebugJavaResource\n> Task :source:pdf:syncDebugLibJars FROM-CACHE\n> Task :source:pdf:compileDebugUnitTestKotlin FROM-CACHE\n> Task :source:pdf:compileDebugUnitTestJavaWithJavac NO-SOURCE\n> Task :source:pdf:processDebugUnitTestJavaRes UP-TO-DATE\n> Task :source:pdf:testDebugUnitTest FROM-CACHE\n> Task :source:pdf:configureCMakeRelease[arm64-v8a]\n> Task :source:pdf:buildCMakeRelease[arm64-v8a]\n> Task :source:pdf:mergeDebugNativeLibs\n> Task :source:pdf:stripDebugDebugSymbols\n> Task :source:pdf:copyDebugJniLibsProjectAndLocalJars\n> Task :source:pdf:bundleDebugAar\n> Task :source:pdf:assembleDebug\n\nBUILD SUCCESSFUL in 9s\n34 actionable tasks: 15 executed, 6 from cache, 13 up-to-date\nConfiguration cache entry stored."
+    }
+  ]
+}
