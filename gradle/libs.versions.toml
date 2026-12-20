@@ -3,23 +3,23 @@
 # Re-verify with: ./gradlew dependencyUpdates  (or the maven-metadata query in the README)
 
 [versions]
-agp                  = "9.4.0"          # Sept 2026, latest stable
-kotlin               = "2.4.20"
+agp                  = "9.5.3"          # Sept 2026, latest stable
+kotlin               = "2.5.0"
 # Phase 4 verification (2026-09-15, Maven Central + KSP GitHub releases): 2.3.12 is the
 # newest KSP published and no 2.4.x KSP line exists yet, so there is nothing newer to
 # upgrade to for Kotlin 2.4.20. Kept deliberately; re-check with:
 #   curl -s https://repo1.maven.org/maven2/com/google/devtools/ksp/com.google.devtools.ksp.gradle.plugin/maven-metadata.xml
 # KSP/Room/Hilt wiring is proved by ./gradlew :core:data:kspDebugKotlin (see phase-4 PR).
-ksp                  = "2.3.12"         # KSP moved to independent versioning; no longer <kotlin>-<ksp>
-composeBom           = "2026.08.00"     # Compose 1.12
-hilt                 = "2.60.1"
+ksp                  = "2.3.16"         # KSP moved to independent versioning; no longer <kotlin>-<ksp>
+composeBom           = "2026.12.00"     # Compose 1.12
+hilt                 = "2.61"
 androidxHilt         = "1.4.0"
 room                 = "2.8.5"
 datastore            = "1.2.1"
 activityCompose      = "1.13.0"
 lifecycle            = "2.11.0"
-navigation           = "2.10.1"
-coreKtx              = "1.18.0"
+navigation           = "2.10.2"
+coreKtx              = "1.20.0"
 coreSplashscreen     = "1.2.0"
 adaptive             = "1.4.0"
 benchmark            = "1.5.0"
@@ -27,9 +27,9 @@ profileinstaller     = "1.4.1"
 junit                = "4.13.2"
 androidxTestExt      = "1.3.0"
 androidxTestRunner   = "1.7.0"
-uiautomator          = "2.4.0"
+uiautomator          = "2.4.1"
 # Robolectric runs Room on the JVM, so DAO and migration tests need no device. Test-only.
-robolectric          = "4.17"
+robolectric          = "4.18.1"
 # roborazzi: JVM Compose screenshot & layout regression tests over Robolectric RNG.
 # Resolved 2026-12-19 against Maven Central (Apache-2.0).
 roborazzi            = "1.82.0"
@@ -38,7 +38,7 @@ roborazzi            = "1.82.0"
 # (1.3.0-alpha02 is newest overall but alpha-only; the 1.2.0 POM and AAR both return HTTP 200).
 glance               = "1.2.0"
 androidxTestCore     = "1.7.0"
-coroutines           = "1.10.2"
+coroutines           = "1.11.0"
 # smbj: SMB2/SMB3 client for :remote:smb. Resolved 2026-09-15 against the live repo:
 #   curl -s https://repo1.maven.org/maven2/com/hierynomus/smbj/maven-metadata.xml
 # 0.15.0 is latest+release (lastUpdated 20260821). Licence Apache-2.0 per its Central POM.
@@ -69,7 +69,7 @@ commonsNet           = "3.13.0"
 # test its FTP client. Transitive versions (also test-only, resolved from ftpserver-core 1.2.1's
 # own POM, not guessed): ftplet-api 1.2.1 (same release), mina-core 2.2.4, slf4j-api 1.7.36.
 ftpserverCore        = "1.2.1"
-minaCore             = "2.2.4"
+minaCore             = "2.2.10"
 slf4jApiFtpTest      = "1.7.36"
 # mockwebserver3: test-only, a real in-process HTTP server so sync wiring tests speak the
 # actual Komga/Kavita endpoints (a fake HttpCall can't reproduce a genuine 401/5xx or a
@@ -77,7 +77,7 @@ slf4jApiFtpTest      = "1.7.36"
 #   curl -s https://repo1.maven.org/maven2/com/squareup/okhttp3/mockwebserver3/maven-metadata.xml
 # reports <latest>5.5.0</latest>/<release>5.5.0</release>. Apache-2.0 (Square).
 # Test classpath only — confirm with apkanalyzer that okhttp/okio never enter the release APK.
-mockwebserver3       = "5.5.0"
+mockwebserver3       = "5.5.1"
 
 # SDK levels — see plan §2. minSdk 33 is the AGSL floor; costs ~0% inside our hardware class.
 compileSdk           = "37"
