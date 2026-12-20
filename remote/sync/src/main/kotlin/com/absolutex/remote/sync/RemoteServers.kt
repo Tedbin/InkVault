@@ -54,6 +54,7 @@ data class SmbServer(
     val port: Int = DEFAULT_PORT,
     val username: String,
     val allowUnsigned: Boolean = false,
+    val isGuest: Boolean = false,
 ) : RemoteServer {
     override val kind: RemoteKind = RemoteKind.SMB
 
@@ -110,7 +111,8 @@ data class KavitaServer(
 
 private fun parseSmb(obj: JSONObject, id: String): SmbServer? {
     val host = optString(obj, "host") ?: return null
-    val username = optString(obj, "username") ?: return null
+    val isGuest = obj.optBoolean("isGuest")
+    val username = optString(obj, "username") ?: if (isGuest) "" else return null
     val share = optString(obj, "share").orEmpty()
     val path = optString(obj, "path")?.ifBlank { "/" } ?: "/"
     return SmbServer(
@@ -121,6 +123,7 @@ private fun parseSmb(obj: JSONObject, id: String): SmbServer? {
         port = obj.optInt("port", SmbServer.DEFAULT_PORT),
         username = username,
         allowUnsigned = obj.optBoolean("allowUnsigned"),
+        isGuest = isGuest,
     )
 }
 
@@ -319,6 +322,7 @@ private fun serialiseOne(server: RemoteServer): JSONObject {
             .put("port", server.port)
             .put("username", server.username)
             .put("allowUnsigned", server.allowUnsigned)
+            .put("isGuest", server.isGuest)
         is FtpServer -> obj
             .put("host", server.host)
             .put("port", server.port)

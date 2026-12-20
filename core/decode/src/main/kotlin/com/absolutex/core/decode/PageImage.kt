@@ -17,6 +17,14 @@ interface PageImage : Closeable {
     val width: Int
     val height: Int
 
+    /**
+     * Estimated resident byte footprint for [PrefetchEngine] budgeting. Bitmap scans default to
+     * full-page ARGB_8888; vector pages (PDF) override this to bill only their base layer so high
+     * virtual DPI zoom grids never starve prefetch.
+     */
+    val estimatedResidentBytes: Long
+        get() = MemoryBudget.bytesForPage(width, height)
+
     /** Whole page fit inside the target box, never above source resolution. */
     fun decodeBase(targetWidth: Int, targetHeight: Int): Bitmap
 

@@ -89,6 +89,27 @@ class ThumbnailPipeline(
     }
 
     /**
+     * Loads one thumbnail using a lazy byte [fetcher] on cache miss, avoiding opening a full
+     * [ComicSource] when memory/disk already holds the cover or a companion cover exists.
+     */
+    suspend fun load(
+        request: ThumbRequest,
+        config: Bitmap.Config = Bitmap.Config.HARDWARE,
+        fetcher: suspend () -> ByteArray,
+    ): Bitmap {
+        memory.get(request)?.let { return it }
+        val deferred = inFlight.computeIfAbsent(request) {
+            scope.async(start = CoroutineStart.LAZY) {
+                ensureActive()
+                loadFromDisk(request, config) ?: decodeAndCache(fetcher(), request, config)
+            }
+        }
+        deferred.invokeOnCompletion { inFlight.remove(request, deferred) }
+        deferred.start()
+        return deferred.await()
+    }
+
+    /**
      * A thumbnail already in memory or on disk, WITHOUT opening its book; null on a miss.
      *
      * [load] needs an open source even for a cache hit, which is right for the reader — the book is
@@ -166,6 +187,14 @@ class ThumbnailPipeline(
         config: Bitmap.Config,
     ): Bitmap {
         val bytes = source.openPage(request.pageIndex).use { it.readBytes() }
+        return decodeAndCache(bytes, request, config)
+    }
+
+    private suspend fun decodeAndCache(
+        bytes: ByteArray,
+        request: ThumbRequest,
+        config: Bitmap.Config,
+    ): Bitmap {
         // Failed decodes throw before any put, so poison is never cached and a retry re-reads the source.
         currentCoroutineContext().ensureActive()
         // Disk entries decode ARGB_8888: hardware bitmaps cannot persist and cannot be read back.

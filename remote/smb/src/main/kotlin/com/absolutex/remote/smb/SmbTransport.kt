@@ -56,8 +56,13 @@ interface RemoteFileHandle : AutoCloseable {
     fun read(buffer: ByteArray, fileOffset: Long, bufferOffset: Int, length: Int): Int
 }
 
-/** One remote directory entry: a subfolder, or a file with its size in bytes. */
-data class SmbEntry(val name: String, val isDirectory: Boolean, val sizeBytes: Long)
+/** One remote directory entry: a subfolder, or a file with its size and last-modified epoch ms. */
+data class SmbEntry(
+    val name: String,
+    val isDirectory: Boolean,
+    val sizeBytes: Long,
+    val lastModifiedMs: Long = 0L,
+)
 
 /**
  * Binds this path-based transport to one file for the shared streaming stack: the same
