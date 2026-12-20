@@ -23,6 +23,8 @@ private val Context.remoteServersStore by preferencesDataStore(name = "remote_se
 enum class RemoteKind {
     SMB,
     FTP,
+    WEBDAV,
+    OPDS,
     KOMGA,
     KAVITA,
 }
@@ -114,6 +116,28 @@ data class KavitaServer(
     override val kind: RemoteKind = RemoteKind.KAVITA
 }
 
+/** One WebDAV endpoint (Synology, Nextcloud, Alist, fnOS, etc.). */
+data class WebDavServer(
+    override val id: String,
+    val baseUrl: String,
+    val allowCleartext: Boolean = false,
+    val username: String? = null,
+    override val label: String = "",
+) : RemoteServer {
+    override val kind: RemoteKind = RemoteKind.WEBDAV
+}
+
+/** One OPDS 1.2 Atom catalog endpoint. */
+data class OpdsServer(
+    override val id: String,
+    val baseUrl: String,
+    val allowCleartext: Boolean = false,
+    val username: String? = null,
+    override val label: String = "",
+) : RemoteServer {
+    override val kind: RemoteKind = RemoteKind.OPDS
+}
+
 private fun parseSmb(obj: JSONObject, id: String): SmbServer? {
     val host = optString(obj, "host") ?: return null
     val isGuest = obj.optBoolean("isGuest")
@@ -129,6 +153,7 @@ private fun parseSmb(obj: JSONObject, id: String): SmbServer? {
         username = username,
         allowUnsigned = obj.optBoolean("allowUnsigned"),
         isGuest = isGuest,
+        label = optString(obj, "label").orEmpty(),
     )
 }
 
@@ -145,6 +170,7 @@ private fun parseFtp(obj: JSONObject, id: String): FtpServer? {
         username = username,
         useTls = obj.optBoolean("useTls"),
         allowCleartext = obj.optBoolean("allowCleartext"),
+        label = optString(obj, "label").orEmpty(),
     )
 }
 
@@ -169,8 +195,11 @@ private fun parseKavita(obj: JSONObject, id: String): KavitaServer? {
         allowCleartext = obj.optBoolean("allowCleartext"),
         username = optString(obj, "username"),
         usesApiKey = obj.optBoolean("usesApiKey"),
+        label = optString(obj, "label").orEmpty(),
     )
 }
+
+
 
 /**
  * Re-auth seam for credential rotation (Phase F transport hardening).
@@ -258,6 +287,8 @@ class RemoteServers(private val store: DataStore<Preferences>) {
     private fun validateOf(server: RemoteServer): String? = when (server) {
         is SmbServer -> validateSmb(server)
         is FtpServer -> validateFtp(server)
+        is WebDavServer -> validateServerUrl(server.baseUrl, server.allowCleartext)
+        is OpdsServer -> validateServerUrl(server.baseUrl, server.allowCleartext)
         is KomgaServer -> validateServerUrl(server.baseUrl, server.allowCleartext)
         is KavitaServer -> validateServerUrl(server.baseUrl, server.allowCleartext)
     }
@@ -274,6 +305,8 @@ class RemoteServers(private val store: DataStore<Preferences>) {
             path = normalisePath(server.path),
             username = server.username.trim(),
         )
+        is WebDavServer -> server.copy(baseUrl = server.baseUrl.trim().trimEnd('/'))
+        is OpdsServer -> server.copy(baseUrl = server.baseUrl.trim().trimEnd('/'))
         is KomgaServer -> server.copy(baseUrl = server.baseUrl.trim().trimEnd('/'))
         is KavitaServer -> server.copy(baseUrl = server.baseUrl.trim().trimEnd('/'))
     }
@@ -319,6 +352,7 @@ private fun serialiseOne(server: RemoteServer): JSONObject {
     val obj = JSONObject()
         .put("id", server.id)
         .put("kind", server.kind.name)
+        .apply { if (server.label.isNotBlank()) put("label", server.label) }
     when (server) {
         is SmbServer -> obj
             .put("host", server.host)
@@ -345,6 +379,14 @@ private fun serialiseOne(server: RemoteServer): JSONObject {
             .put("allowCleartext", server.allowCleartext)
             .put("username", server.username)
             .put("usesApiKey", server.usesApiKey)
+        is WebDavServer -> obj
+            .put("baseUrl", server.baseUrl)
+            .put("allowCleartext", server.allowCleartext)
+            .put("username", server.username)
+        is OpdsServer -> obj
+            .put("baseUrl", server.baseUrl)
+            .put("allowCleartext", server.allowCleartext)
+            .put("username", server.username)
     }
     return obj
 }
@@ -396,6 +438,18 @@ private fun parseServersOrNull(raw: String?): List<RemoteServer>? {
         when (kind) {
             RemoteKind.SMB -> parseSmb(obj, id)
             RemoteKind.FTP -> parseFtp(obj, id)
+            RemoteKind.WEBDAV -> optString(obj, "baseUrl")?.let { url ->
+                WebDavServer(
+                    id = id, baseUrl = url, allowCleartext = obj.optBoolean("allowCleartext"),
+                    username = optString(obj, "username"), label = optString(obj, "label").orEmpty(),
+                )
+            }
+            RemoteKind.OPDS -> optString(obj, "baseUrl")?.let { url ->
+                OpdsServer(
+                    id = id, baseUrl = url, allowCleartext = obj.optBoolean("allowCleartext"),
+                    username = optString(obj, "username"), label = optString(obj, "label").orEmpty(),
+                )
+            }
             RemoteKind.KOMGA -> parseKomga(obj, id)
             RemoteKind.KAVITA -> parseKavita(obj, id)
         }

@@ -3,7 +3,9 @@ package com.inkvault.feature.reader
 import android.view.KeyEvent
 import com.inkvault.model.TapGrid
 import com.inkvault.model.TapZone
-import com.inkvault.model.column
+import com.inkvault.model.TapAction
+import com.inkvault.model.TapZonePreset
+import com.inkvault.model.actionFor
 
 /** What a key asks the reader to do (§5.3). */
 enum class ReaderKeyAction { NEXT_PAGE, PREVIOUS_PAGE, FIRST_PAGE, LAST_PAGE, ZOOM_IN, ZOOM_OUT, TOGGLE_CHROME, BACK }
@@ -22,11 +24,16 @@ enum class ReaderKeyAction { NEXT_PAGE, PREVIOUS_PAGE, FIRST_PAGE, LAST_PAGE, ZO
  * competes with the pager, which matters on a zoomed page where the pager is switched off — and the
  * centre column toggles the chrome. Shared by every layout, so they cannot drift apart.
  */
-fun onTapZone(zone: TapZone, step: (Int) -> Unit, toggleChrome: () -> Unit) {
-    when (zone.column) {
-        TapGrid.CELLS - 1 -> step(1)
-        0 -> step(-1)
-        else -> toggleChrome()
+fun onTapZone(
+    zone: TapZone,
+    step: (Int) -> Unit,
+    preset: TapZonePreset = TapZonePreset.CLASSIC,
+    toggleChrome: () -> Unit,
+) {
+    when (zone.actionFor(preset)) {
+        TapAction.NEXT -> step(1)
+        TapAction.PREV -> step(-1)
+        TapAction.MENU -> toggleChrome()
     }
 }
 

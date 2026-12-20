@@ -16,6 +16,8 @@ import com.inkvault.remote.sync.FtpServer
 import com.inkvault.remote.sync.SmbServer
 import com.inkvault.remote.sync.KavitaServer
 import com.inkvault.remote.sync.KomgaServer
+import com.inkvault.remote.sync.OpdsServer
+import com.inkvault.remote.sync.WebDavServer
 import com.inkvault.remote.sync.RemoteServers
 import com.inkvault.remote.sync.SyncSecrets
 import java.io.IOException
@@ -146,10 +148,14 @@ class RemoteBackendResolver @Inject constructor(
     private val ftp: FtpBookBackend,
     private val networkMonitor: RemoteNetworkMonitor,
 ) {
+    @Suppress("ThrowsCount")
     suspend fun transportFor(serverId: String, path: String): RangeTransport {
         val raw = when (val server = servers.current().firstOrNull { it.id == serverId }) {
             is SmbServer -> smb.transportFor(server, path)
             is FtpServer -> ftp.transportFor(server, path)
+            is WebDavServer,
+            is OpdsServer,
+            -> throw IOException("direct range streaming requires offline download for HTTP catalog server: $serverId")
             is KomgaServer,
             is KavitaServer,
             -> throw IOException("sync servers hold no files: $serverId")

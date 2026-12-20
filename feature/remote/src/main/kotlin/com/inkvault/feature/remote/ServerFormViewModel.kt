@@ -14,10 +14,14 @@ import com.inkvault.remote.sync.KavitaServer
 import com.inkvault.remote.sync.KomgaAuth
 import com.inkvault.remote.sync.KomgaConnectionProbe
 import com.inkvault.remote.sync.KomgaServer
+import com.inkvault.remote.sync.OpdsClient
+import com.inkvault.remote.sync.OpdsServer
 import com.inkvault.remote.sync.RemoteKind
 import com.inkvault.remote.sync.RemoteServer
 import com.inkvault.remote.sync.RemoteServers
 import com.inkvault.remote.sync.SmbServer
+import com.inkvault.remote.sync.WebDavClient
+import com.inkvault.remote.sync.WebDavServer
 import com.inkvault.remote.sync.SyncSecrets
 import com.inkvault.remote.sync.validateServerUrl
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -121,8 +125,8 @@ class ServerFormViewModel @Inject constructor(
             _status.value = _status.value.copy(invalidFields = invalid, saveBlocked = true)
             return
         }
-        val isGuestSmb = form.kind == RemoteKind.SMB && form.isGuest
-        val secret = takeSecret(form) ?: if (isGuestSmb) CharArray(0) else null
+        val allowsAnonymous = form.allowsAnonymousAuth()
+        val secret = takeSecret(form) ?: if (allowsAnonymous) CharArray(0) else null
         if (secret == null) {
             _status.value = _status.value.copy(
                 invalidFields = invalid + secretField(form),
@@ -147,9 +151,10 @@ class ServerFormViewModel @Inject constructor(
         if (kindChanged(form)) {
             invalid += FIELD_KIND
         }
-        val isGuestSmb = form.kind == RemoteKind.SMB && form.isGuest
+        val allowsAnonymous = form.allowsAnonymousAuth()
         // A new server with no secret anywhere would save a record that can never connect.
-        if (!isGuestSmb && form.serverId == null && secretText(form).isEmpty() && !hasSecret(form)) {
+        val missingSecret = form.serverId == null && secretText(form).isEmpty() && !hasSecret(form)
+        if (!allowsAnonymous && missingSecret) {
             invalid += secretField(form)
         }
         if (invalid.isNotEmpty()) {
@@ -169,6 +174,7 @@ class ServerFormViewModel @Inject constructor(
                             when (form.kind) {
                                 RemoteKind.SMB -> secrets.saveSmbPassword(id, secret)
                                 RemoteKind.FTP -> secrets.saveFtpPassword(id, secret)
+                                RemoteKind.WEBDAV, RemoteKind.OPDS -> secrets.savePassword(id, secret)
                                 RemoteKind.KOMGA, RemoteKind.KAVITA -> {
                                     if (form.useApiKey) secrets.saveApiKey(id, secret)
                                     else secrets.savePassword(id, secret)
@@ -217,7 +223,17 @@ class ServerFormViewModel @Inject constructor(
             is KavitaServer -> ServerForm(
                 serverId = id, kind = RemoteKind.KAVITA, baseUrl = server.baseUrl,
                 username = server.username.orEmpty(), useApiKey = server.usesApiKey,
-                allowCleartext = server.allowCleartext,
+                allowCleartext = server.allowCleartext, label = server.label,
+            )
+            is WebDavServer -> ServerForm(
+                serverId = id, kind = RemoteKind.WEBDAV, baseUrl = server.baseUrl,
+                username = server.username.orEmpty(), allowCleartext = server.allowCleartext,
+                label = server.label,
+            )
+            is OpdsServer -> ServerForm(
+                serverId = id, kind = RemoteKind.OPDS, baseUrl = server.baseUrl,
+                username = server.username.orEmpty(), allowCleartext = server.allowCleartext,
+                label = server.label,
             )
         }
         // Text fields need Strings: the stored copy becomes text here and is zeroed at once.
@@ -246,6 +262,20 @@ class ServerFormViewModel @Inject constructor(
                         (auth as? KomgaAuth.ApiKey)?.key?.fill(Char.MIN_VALUE)
                         (auth as? KomgaAuth.Basic)?.password?.fill(Char.MIN_VALUE)
                     }
+                }
+                RemoteKind.WEBDAV -> withSecretCopy(secret) { copy ->
+                    WebDavClient.probe(
+                        baseUrl = form.baseUrl.trim(),
+                        username = form.username.trim().ifEmpty { null },
+                        password = copy.takeIf { it.isNotEmpty() },
+                    )
+                }
+                RemoteKind.OPDS -> withSecretCopy(secret) { copy ->
+                    OpdsClient.probe(
+                        feedUrl = form.baseUrl.trim(),
+                        username = form.username.trim().ifEmpty { null },
+                        password = copy.takeIf { it.isNotEmpty() },
+                    )
                 }
                 RemoteKind.KAVITA -> withSecretCopy(secret) { copy ->
                     if (form.useApiKey) {
@@ -329,11 +359,20 @@ class ServerFormViewModel @Inject constructor(
             username = form.username.trim().ifEmpty { null }, usesApiKey = form.useApiKey,
             label = form.label.trim(),
         )
+        RemoteKind.WEBDAV -> WebDavServer(
+            id = id, baseUrl = form.baseUrl.trim(), allowCleartext = form.allowCleartext,
+            username = form.username.trim().ifEmpty { null }, label = form.label.trim(),
+        )
+        RemoteKind.OPDS -> OpdsServer(
+            id = id, baseUrl = form.baseUrl.trim(), allowCleartext = form.allowCleartext,
+            username = form.username.trim().ifEmpty { null }, label = form.label.trim(),
+        )
     }
 
     private fun invalidFields(form: ServerForm): Set<String> = when (form.kind) {
         RemoteKind.SMB -> smbInvalidFields(form)
         RemoteKind.FTP -> ftpInvalidFields(form)
+        RemoteKind.WEBDAV, RemoteKind.OPDS -> httpCatalogInvalidFields(form)
         RemoteKind.KOMGA, RemoteKind.KAVITA -> syncInvalidFields(form)
     }
 
@@ -355,6 +394,7 @@ class ServerFormViewModel @Inject constructor(
         return when (form.kind) {
             RemoteKind.SMB -> secrets.loadSmbPassword(id)
             RemoteKind.FTP -> secrets.loadFtpPassword(id)
+            RemoteKind.WEBDAV, RemoteKind.OPDS -> secrets.loadPassword(id)
             RemoteKind.KOMGA, RemoteKind.KAVITA -> {
                 if (form.useApiKey) secrets.loadApiKey(id) else secrets.loadPassword(id)
             }
@@ -425,6 +465,14 @@ private fun syncInvalidFields(form: ServerForm): Set<String> {
     return invalid
 }
 
+private fun httpCatalogInvalidFields(form: ServerForm): Set<String> {
+    val invalid = mutableSetOf<String>()
+    if (validateServerUrl(form.baseUrl, form.allowCleartext) != null) {
+        invalid += ServerFormViewModel.FIELD_BASE_URL
+    }
+    return invalid
+}
+
 private fun hasParentEscape(path: String): Boolean =
     path.replace('\\', '/').split('/').any { it == ".." }
 
@@ -448,3 +496,8 @@ private inline fun <T> withSecretCopy(secret: CharArray, block: (CharArray) -> T
         copy.fill(Char.MIN_VALUE)
     }
 }
+
+private fun ServerForm.allowsAnonymousAuth(): Boolean =
+    (kind == RemoteKind.SMB && isGuest) ||
+        kind == RemoteKind.WEBDAV ||
+        kind == RemoteKind.OPDS

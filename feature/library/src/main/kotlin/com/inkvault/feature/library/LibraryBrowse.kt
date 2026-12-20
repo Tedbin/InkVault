@@ -1,3 +1,5 @@
+@file:Suppress("TooManyFunctions")
+
 package com.inkvault.feature.library
 
 import androidx.compose.foundation.BorderStroke
@@ -70,7 +72,9 @@ internal fun shouldShowContinueStrip(
     selectionActive: Boolean,
     visibleCount: Int,
     seriesOpened: Boolean,
-): Boolean = section == HomeSection.COMICS &&
+    enabledInSettings: Boolean = true,
+): Boolean = enabledInSettings &&
+    section == HomeSection.COMICS &&
     query.isBlank() &&
     !selectionActive &&
     !seriesOpened &&
@@ -99,6 +103,7 @@ internal fun LibraryPane(
         selectionActive = state.selectionActive,
         visibleCount = books.size,
         seriesOpened = onOpenSeries == null,
+        enabledInSettings = state.showContinueReading,
     )
     val continueReading = if (showContinue) state.allBooks.continueReadingBooks() else emptyList()
     val padding = PaddingValues(
@@ -108,13 +113,19 @@ internal fun LibraryPane(
         bottom = Space.Gap + LocalFloatingBarClearance.current,
     )
     if (state.section == HomeSection.RECENT && state.query.isBlank()) {
+        val groups = books.groupByRecency(startOfTodayMillis())
         LazyColumn(
             modifier = modifier.fillMaxSize(),
             contentPadding = padding,
             verticalArrangement = Arrangement.spacedBy(Space.Gap),
         ) {
-            items(books, key = { it.path }) { book ->
-                RecentBookRow(book, book.path in state.selected, context)
+            groups.forEach { group ->
+                item(key = "recency_${group.bucket.name}") {
+                    RecencyGroupHeader(group.bucket)
+                }
+                items(group.books, key = { it.path }) { book ->
+                    RecentBookRow(book, book.path in state.selected, context)
+                }
             }
         }
     } else if (state.layout == BrowseLayout.GRID) {
@@ -364,4 +375,19 @@ private fun NewBadge(modifier: Modifier) {
             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
         )
     }
+}
+
+@Composable
+private fun RecencyGroupHeader(bucket: RecencyBucket) {
+    val labelRes = when (bucket) {
+        RecencyBucket.TODAY -> R.string.library_recency_today
+        RecencyBucket.THIS_WEEK -> R.string.library_recency_this_week
+        RecencyBucket.EARLIER -> R.string.library_recency_earlier
+    }
+    Text(
+        text = stringResource(labelRes),
+        style = MaterialTheme.typography.labelLarge,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(top = Space.Tight, bottom = 2.dp),
+    )
 }

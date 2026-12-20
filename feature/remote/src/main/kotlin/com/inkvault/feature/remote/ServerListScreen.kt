@@ -68,6 +68,8 @@ import com.inkvault.core.ui.tabular
 import com.inkvault.remote.sync.FtpServer
 import com.inkvault.remote.sync.KavitaServer
 import com.inkvault.remote.sync.KomgaServer
+import com.inkvault.remote.sync.OpdsServer
+import com.inkvault.remote.sync.WebDavServer
 import com.inkvault.remote.sync.RemoteKind
 import com.inkvault.remote.sync.RemoteServer
 import com.inkvault.remote.sync.SmbServer
@@ -273,6 +275,7 @@ private fun FailedPane(onRetry: () -> Unit) {
 }
 
 @Composable
+@Suppress("CyclomaticComplexMethod", "LongMethod")
 private fun ServerRows(
     servers: List<RemoteServer>,
     isDark: Boolean,
@@ -317,10 +320,11 @@ private fun ServerRows(
                 val signal = when (server) {
                     is SmbServer -> if (server.isGuest) AbsxSignalKind.WARNING else AbsxSignalKind.ONLINE
                     is FtpServer -> if (server.useTls) AbsxSignalKind.ONLINE else AbsxSignalKind.WARNING
+                    is WebDavServer, is OpdsServer -> AbsxSignalKind.ONLINE
                     is KomgaServer, is KavitaServer -> AbsxSignalKind.OFFLINE_READY
                 }
                 val open = {
-                    if (server.kind == RemoteKind.SMB || server.kind == RemoteKind.FTP) {
+                    if (server.kind.isBrowsable()) {
                         onOpen(server.id)
                     } else {
                         onEdit(server.id)
@@ -384,7 +388,7 @@ private fun ServerRows(
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
-                        if (server.kind == RemoteKind.SMB || server.kind == RemoteKind.FTP) {
+                        if (server.kind.isBrowsable()) {
                             Icon(
                                 Icons.Filled.KeyboardArrowRight,
                                 contentDescription = null,
@@ -529,18 +533,26 @@ private fun DeleteConfirmDialog(name: String, onConfirm: () -> Unit, onDismiss: 
 }
 
 @Composable
-private fun serverLabel(server: RemoteServer): String = when (server) {
-    is SmbServer -> if (server.share.isNotBlank()) "${server.host}/${server.share}" else server.host
-    is FtpServer -> server.host
-    is KomgaServer -> server.baseUrl
-    is KavitaServer -> server.baseUrl
+private fun serverLabel(server: RemoteServer): String {
+    if (server.label.isNotBlank()) return server.label.trim()
+    return when (server) {
+        is SmbServer -> if (server.share.isNotBlank()) "${server.host}/${server.share}" else server.host
+        is FtpServer -> server.host
+        is WebDavServer -> server.baseUrl
+        is OpdsServer -> server.baseUrl
+        is KomgaServer -> server.baseUrl
+        is KavitaServer -> server.baseUrl
+    }
 }
 
 @Composable
+@Suppress("CyclomaticComplexMethod")
 private fun serverSubtitle(server: RemoteServer): String {
     val kind = when (server.kind) {
         RemoteKind.SMB -> stringResource(R.string.remote_kind_smb)
         RemoteKind.FTP -> stringResource(R.string.remote_kind_ftp)
+        RemoteKind.WEBDAV -> stringResource(R.string.remote_kind_webdav)
+        RemoteKind.OPDS -> stringResource(R.string.remote_kind_opds)
         RemoteKind.KOMGA -> stringResource(R.string.remote_kind_komga)
         RemoteKind.KAVITA -> stringResource(R.string.remote_kind_kavita)
     }
@@ -550,8 +562,16 @@ private fun serverSubtitle(server: RemoteServer): String {
     val user = when (server) {
         is SmbServer -> server.username
         is FtpServer -> server.username
+        is WebDavServer -> server.username
+        is OpdsServer -> server.username
         is KomgaServer -> server.username
         is KavitaServer -> server.username
     }
     return if (user.isNullOrBlank()) kind else "$kind · $user"
 }
+
+private fun RemoteKind.isBrowsable(): Boolean =
+    this == RemoteKind.SMB ||
+        this == RemoteKind.FTP ||
+        this == RemoteKind.WEBDAV ||
+        this == RemoteKind.OPDS

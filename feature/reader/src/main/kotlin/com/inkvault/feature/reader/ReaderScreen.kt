@@ -1,3 +1,5 @@
+@file:Suppress("TooManyFunctions")
+
 package com.inkvault.feature.reader
 
 import com.inkvault.core.data.BookPrefs
@@ -68,6 +70,7 @@ import com.inkvault.model.TocEntry
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -157,6 +160,13 @@ fun ReaderScreen(
     val targetBackground = readerBackgroundFor(rendering.autoBackground, pageBackgrounds, backgroundPage.value)
     val animatedBackground by animateColorAsState(targetBackground, label = "readerBackground")
 
+    val readerActivity = LocalView.current.context as? Activity
+    DisposableEffect(readerActivity) {
+        onDispose {
+            readerActivity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        }
+    }
+
     LaunchedEffect(uri) { vm.open(uri) }
 
     Box(
@@ -190,17 +200,17 @@ fun ReaderScreen(
                 stringResource(R.string.reader_no_pages),
                 color = Color.White,
             )
-            prefs.pageLayout == PageLayout.CONTINUOUS_VERTICAL ->
+            prefs.pageLayout == PageLayout.CONTINUOUS_VERTICAL && !ui.isPdf ->
                 Strip(
                     ui.pageCount, vm.readingPage, ui.bookId, ui.title, prefs, vm, onSettings, onFinished,
                     onPrevBook, onNextBook, chromeState, pageBackgrounds, backgroundPage, rendering.enhanceEnabled,
-                    isExiting, onBack,
+                    isExiting, onBack, ui.isPdf, { vm.addCurrentToLibrary(uri) },
                 )
             else ->
                 Pages(
                     ui.pageCount, vm.readingPage, ui.bookId, ui.title, prefs, vm, onSettings, onFinished,
                     onPrevBook, onNextBook, chromeState, pageBackgrounds, backgroundPage, rendering.enhanceEnabled,
-                    isExiting, onBack,
+                    isExiting, onBack, ui.isPdf, { vm.addCurrentToLibrary(uri) },
                 )
         }
         // Visible on open, also in the empty recovery case. Chrome has its own top bar; do not
@@ -268,11 +278,18 @@ private fun Pages(
     enhanceEnabled: Boolean,
     isExiting: Boolean,
     onBack: (() -> Unit)?,
+    isPdf: Boolean = false,
+    onAddToLibrary: (() -> Unit)? = null,
 ) {
     val flow = prefs.readingFlow
     // The pager counts screens; everything else (progress, seeking, keys) speaks book pages.
-    val layout = prefs.pageLayout.forScreen(LocalConfiguration.current.orientation == ORIENTATION_LANDSCAPE)
-    val spreads = remember(pageCount, layout) { Spreads.of(pageCount, layout) }
+    val layout = prefs.pageLayout.forScreen(
+        landscape = LocalConfiguration.current.orientation == ORIENTATION_LANDSCAPE,
+        autoDualInLandscape = prefs.autoDualPageInLandscape && !isPdf,
+    )
+    val spreads = remember(pageCount, layout, prefs.spreadShiftOffset) {
+        Spreads.of(pageCount, layout, shiftOffset = prefs.spreadShiftOffset)
+    }
     val pagerState = rememberPagerState(initialPage = Spreads.indexOf(spreads, startPage)) { spreads.size }
     // A layout change regroups the pages: land on the page being read, not on whatever spread
     // happens to sit at the old index. Rebuilding the whole reader instead would also throw away
@@ -286,7 +303,12 @@ private fun Pages(
     val goTo: (Int) -> Unit = pagerStep(pagerState, spreads.lastIndex, prefs, scope, onFinished)
     val turn: (Boolean) -> Unit = { forward -> goTo(if (forward != (flow == ReadingFlow.RTL)) 1 else -1) }
     var chrome by chromeState
-    val tap: (TapZone) -> Unit = { zone -> onTapZone(zone, goTo) { chrome = !chrome } }
+    val tap: (TapZone) -> Unit = { zone -> onTapZone(zone, goTo, prefs.tapZonePreset) { chrome = !chrome } }
+    var longPressedPage by remember { mutableStateOf<Int?>(null) }
+    var searchOpen by remember { mutableStateOf(false) }
+    var searchQuery by remember { mutableStateOf("") }
+    var activeHitIndex by remember { mutableIntStateOf(0) }
+    var sharedZoomScale by remember(bookId) { mutableFloatStateOf(1f) }
     ReaderWindow(prefs, immersive = !chrome && !isExiting)
 
     // §5.3: keyboard and gamepad alone must be enough. Zoom goes only to the page being looked at.
@@ -338,6 +360,9 @@ private fun Pages(
                 onEdgeSwipe = turn, onTapZone = tap, spreadSide = side,
                 zoomSteps = if (current) zoomSteps else null,
                 onBackgroundColour = { pageBackgrounds[index] = it },
+                onLongPressPage = { longPressedPage = it },
+                                lockedScale = if (prefs.lockZoomAcrossPages) sharedZoomScale else null,
+                                onScaleSettled = if (prefs.lockZoomAcrossPages) { s -> sharedZoomScale = s } else null,
             )
         }
     }
@@ -345,13 +370,20 @@ private fun Pages(
     val scrollable = Spreads.at(spreads, pagerState.currentPage).none { locks[it] == true }
     Box(Modifier.fillMaxSize().then(keys)) {
         ReaderPager(flow, pagerState, scrollable, page)
+        val activeSpread = Spreads.at(spreads, pagerState.currentPage)
         ReaderChrome(
-            visible = chrome, page = Spreads.at(spreads, pagerState.currentPage).first, pageCount = pageCount,
+            visible = chrome, page = activeSpread.first, pageCount = pageCount,
             title = title, onSettings = onSettings, onSeek = jump, onDismiss = { chrome = false },
             bookId = bookId, strip = vm::thumbnail.takeIf { prefs.thumbnailStrip }, toc = toc,
-            onExport = { vm.exportPage(Spreads.at(spreads, pagerState.currentPage).first) },
+            onExport = { vm.exportPage(activeSpread.first) },
             fitFor = fitContext, prefs = prefs, enhanceEnabled = enhanceEnabled,
-            onPrevBook = onPrevBook, onNextBook = onNextBook, onBack = onBack,
+            onPrevBook = onPrevBook, onNextBook = onNextBook, onBack = onBack, isPdf = isPdf,
+            currentSpread = activeSpread,
+            onAddToLibrary = onAddToLibrary,
+            longPressedPage = longPressedPage,
+            onDismissLongPress = { longPressedPage = null },
+            onExportPage = vm::exportPage,
+            onSetPageAsCover = vm::setPageAsCover,
         )
     }
 }
@@ -365,6 +397,7 @@ private fun Pages(
  * Keys and edge taps move by most of a screen, not by an item: one item can be many screens tall.
  */
 @Composable
+@Suppress("LongMethod")
 private fun Strip(
     pageCount: Int,
     startPage: Int,
@@ -384,6 +417,8 @@ private fun Strip(
     enhanceEnabled: Boolean,
     isExiting: Boolean,
     onBack: (() -> Unit)?,
+    isPdf: Boolean = false,
+    onAddToLibrary: (() -> Unit)? = null,
 ) {
     val listState = rememberLazyListState(initialFirstVisibleItemIndex = startPage)
     val scope = rememberCoroutineScope()
@@ -392,7 +427,12 @@ private fun Strip(
     // See stripStep (ReaderAdvance.kt) for the can't-scroll-further / onFinished behaviour.
     val step: (Int) -> Unit = stripStep(listState, prefs, scope, onFinished)
     val jump: (Int) -> Unit = { to -> scope.launch { listState.scrollToItem(to.coerceIn(0, pageCount - 1)) } }
-    val tap: (TapZone) -> Unit = { zone -> onTapZone(zone, step) { chrome = !chrome } }
+    val tap: (TapZone) -> Unit = { zone -> onTapZone(zone, step, prefs.tapZonePreset) { chrome = !chrome } }
+    var longPressedPage by remember { mutableStateOf<Int?>(null) }
+    var searchOpen by remember { mutableStateOf(false) }
+    var searchQuery by remember { mutableStateOf("") }
+    var activeHitIndex by remember { mutableIntStateOf(0) }
+    var sharedZoomScale by remember(bookId) { mutableFloatStateOf(1f) }
     val rtl = prefs.readingFlow == ReadingFlow.RTL
     // ponytail: no keyboard zoom in a strip; pinch zooms a page in place. Add when a strip has a focus page.
     val keys = readerKeys(rtl, prefs.volumeKeysTurnPages, step, jump, pageCount - 1, { false }) { chrome = !chrome }
@@ -428,6 +468,9 @@ private fun Strip(
                         onCropDecided = { crop -> aspects.cropped(index, crop) },
                         onBackgroundColour = { pageBackgrounds[index] = it },
                         strip = stripPage,
+                        onLongPressPage = { longPressedPage = it },
+                                lockedScale = if (prefs.lockZoomAcrossPages) sharedZoomScale else null,
+                                onScaleSettled = if (prefs.lockZoomAcrossPages) { s -> sharedZoomScale = s } else null,
                     )
                 }
             }
@@ -439,7 +482,12 @@ private fun Strip(
             bookId = bookId, strip = vm::thumbnail.takeIf { prefs.thumbnailStrip }, toc = toc,
             onExport = { vm.exportPage(listState.firstVisibleItemIndex) },
             fitFor = null, prefs = prefs, enhanceEnabled = enhanceEnabled,
-            onPrevBook = onPrevBook, onNextBook = onNextBook, onBack = onBack,
+            onPrevBook = onPrevBook, onNextBook = onNextBook, onBack = onBack, isPdf = isPdf,
+            onAddToLibrary = onAddToLibrary,
+            longPressedPage = longPressedPage,
+            onDismissLongPress = { longPressedPage = null },
+            onExportPage = vm::exportPage,
+            onSetPageAsCover = vm::setPageAsCover,
         )
     }
 }
@@ -531,15 +579,8 @@ private fun ReaderWindow(prefs: ReaderPrefs, immersive: Boolean) {
         view.keepScreenOn = prefs.keepScreenOn
         onDispose { view.keepScreenOn = false }
     }
-    DisposableEffect(prefs.rotationLock, activity) {
-        val previous = activity?.requestedOrientation
-        activity?.requestedOrientation = when (prefs.rotationLock) {
-            RotationLock.SYSTEM -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-            RotationLock.PORTRAIT -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
-            // Either way up: a phone turned left or right is landscape all the same.
-            RotationLock.LANDSCAPE -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-        }
-        onDispose { if (previous != null) activity.requestedOrientation = previous }
+    LaunchedEffect(prefs.rotationLock, activity) {
+        activity?.requestedOrientation = rotationLockToOrientation(prefs.rotationLock)
     }
     DisposableEffect(prefs.useCutout, activity) {
         val window = activity?.window
@@ -610,6 +651,9 @@ private fun PageSlot(
     onBackgroundColour: (Color) -> Unit = {},
     /** Set in a continuous strip, which zooms as a whole: see [StripPage]. */
     strip: StripPage? = null,
+    onLongPressPage: ((Int) -> Unit)? = null,
+    lockedScale: Float? = null,
+    onScaleSettled: ((Float) -> Unit)? = null,
 ) {
     var image by remember(index) { mutableStateOf<PageImage?>(null) }
     var attempts by remember(index) { mutableIntStateOf(0) }
@@ -635,6 +679,9 @@ private fun PageSlot(
         spreadSide = spreadSide, onBaseReady = onBaseReady, zoomSteps = zoomSteps,
         onCropDecided = onCropDecided, onBackgroundColour = onBackgroundColour,
         onInvalidate = { vm.invalidatePage(index); attempts++ }, dark = prefs.darkPages, strip = strip,
+        onLongPressPage = onLongPressPage,
+        lockedScale = lockedScale,
+        onScaleSettled = onScaleSettled,
     )
 }
 
@@ -645,6 +692,7 @@ private fun PageSlot(
  * behavioural change.
  */
 @Composable
+@Suppress("LongMethod")
 private fun PageSlotContent(
     img: PageImage?,
     loading: Boolean,
@@ -665,6 +713,9 @@ private fun PageSlotContent(
     onInvalidate: () -> Unit,
     dark: Boolean,
     strip: StripPage? = null,
+    onLongPressPage: ((Int) -> Unit)? = null,
+    lockedScale: Float? = null,
+    onScaleSettled: ((Float) -> Unit)? = null,
 ) {
     // Draw-observed colour state for §4. The colour is NEVER read in composition: one
     // lifecycle-aware collector writes it into draw-observed state, so a slider drag
@@ -695,6 +746,9 @@ private fun PageSlotContent(
             onPagerLockChanged = onPagerLockChanged,
             onEdgeSwipe = onEdgeSwipe,
             onTapZone = onTapZone,
+            onLongPressPage = onLongPressPage,
+        lockedScale = lockedScale,
+        onScaleSettled = onScaleSettled,
             spreadSide = spreadSide,
             onBaseReady = onBaseReady,
             baseLayer = { w, h -> vm.baseLayer(index, img, w, h) },
@@ -745,3 +799,10 @@ private fun PageSlotContent(
 @Suppress("UNUSED_PARAMETER")
 internal fun readingPrefsFor(global: ReaderPrefs, book: BookPrefs?, isPdf: Boolean): ReaderPrefs =
     global.overriddenBy(book)
+
+/** Maps a [RotationLock] preference to the corresponding Android [ActivityInfo] orientation constant (#29). */
+internal fun rotationLockToOrientation(lock: RotationLock): Int = when (lock) {
+    RotationLock.SYSTEM -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+    RotationLock.PORTRAIT -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+    RotationLock.LANDSCAPE -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+}

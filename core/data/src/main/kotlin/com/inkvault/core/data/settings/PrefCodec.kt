@@ -9,6 +9,7 @@ import com.inkvault.model.PageTransition
 import com.inkvault.model.FitModeMemory
 import com.inkvault.model.PageLayout
 import com.inkvault.model.ReadingFlow
+import com.inkvault.model.TapZonePreset
 
 
 /**
@@ -32,6 +33,10 @@ object PrefCodec {
     internal const val KEY_IMAGE_FOLDERS = "open_image_folders"
     internal const val KEY_DOCUMENT_COVERS = "document_covers"
     internal const val KEY_ONBOARDED = "onboarded"
+    internal const val KEY_COLOR_PALETTE = "color_palette"
+    internal const val KEY_SHOW_CONTINUE_READING = "show_continue_reading"
+    internal const val KEY_WIFI_PREFETCH_NEXT = "wifi_prefetch_next_volume"
+    internal const val KEY_AUTO_SYNC_PROGRESS = "auto_sync_progress" 
     internal const val KEY_LOCATIONS = "library_locations"
     internal const val KEY_READING_FLOW = "reading_flow"
     internal const val KEY_FIT_MODE = "fit_mode"
@@ -51,6 +56,10 @@ object PrefCodec {
     internal const val KEY_READER_CUSTOM_BRIGHTNESS = "reader_custom_brightness"
     internal const val KEY_READER_EXTRA_DIM = "reader_extra_dim"
     internal const val KEY_READER_SHOW_HUD = "reader_show_hud"
+    internal const val KEY_AUTO_DUAL_LANDSCAPE = "auto_dual_page_landscape"
+    internal const val KEY_SPREAD_SHIFT_OFFSET = "spread_shift_offset"
+    internal const val KEY_TAP_ZONE_PRESET = "tap_zone_preset"
+    internal const val KEY_LOCK_ZOOM_ACROSS_PAGES = "lock_zoom_across_pages" 
 
     /**
      * Fits chosen per screen-and-page shape, as "SCREEN:PAGE=MODE" strings. One key holding the
@@ -88,6 +97,10 @@ object PrefCodec {
             openImageFolders = bag.boolean(KEY_IMAGE_FOLDERS) ?: defaults.openImageFolders,
             documentCovers = bag.boolean(KEY_DOCUMENT_COVERS) ?: defaults.documentCovers,
             onboarded = bag.boolean(KEY_ONBOARDED) ?: defaults.onboarded,
+            colorPalette = bag.enumOr(KEY_COLOR_PALETTE, defaults.colorPalette, ColorPalette.entries),
+            showContinueReading = bag.boolean(KEY_SHOW_CONTINUE_READING) ?: defaults.showContinueReading,
+            wifiPrefetchNextVolume = bag.boolean(KEY_WIFI_PREFETCH_NEXT) ?: defaults.wifiPrefetchNextVolume,
+            autoSyncProgress = bag.boolean(KEY_AUTO_SYNC_PROGRESS) ?: defaults.autoSyncProgress,
             locations = bag.stringSet(KEY_LOCATIONS) ?: defaults.locations,
             // Lane keys decode in their own codec; this one line keeps them in the single
             // AppPrefs snapshot without growing PrefCodec per feature.
@@ -106,6 +119,10 @@ object PrefCodec {
         bag.putBoolean(KEY_IMAGE_FOLDERS, prefs.openImageFolders)
         bag.putBoolean(KEY_DOCUMENT_COVERS, prefs.documentCovers)
         bag.putBoolean(KEY_ONBOARDED, prefs.onboarded)
+        bag.putString(KEY_COLOR_PALETTE, prefs.colorPalette.name)
+        bag.putBoolean(KEY_SHOW_CONTINUE_READING, prefs.showContinueReading)
+        bag.putBoolean(KEY_WIFI_PREFETCH_NEXT, prefs.wifiPrefetchNextVolume)
+        bag.putBoolean(KEY_AUTO_SYNC_PROGRESS, prefs.autoSyncProgress)
         // Only when there are any: an empty set would write a key that says nothing. Removing the
         // key rather than skipping the write is what makes the empty case actually persist —
         // skipping it left whatever was already stored (from before the last location was
@@ -114,6 +131,7 @@ object PrefCodec {
         LibraryPrefCodec.encodeApp(prefs, bag)
     }
 
+    @Suppress("CyclomaticComplexMethod")
     fun decodeReader(bag: PrefBag): ReaderPrefs {
         val defaults = ReaderPrefs()
         return ReaderPrefs(
@@ -143,6 +161,10 @@ object PrefCodec {
                 MIN_READER_EXTRA_DIM..MAX_READER_EXTRA_DIM,
             ) ?: defaults.readerExtraDim,
             readerShowHud = bag.boolean(KEY_READER_SHOW_HUD) ?: defaults.readerShowHud,
+            autoDualPageInLandscape = bag.boolean(KEY_AUTO_DUAL_LANDSCAPE) ?: defaults.autoDualPageInLandscape,
+            spreadShiftOffset = bag.boolean(KEY_SPREAD_SHIFT_OFFSET) ?: defaults.spreadShiftOffset,
+            tapZonePreset = bag.enumOr(KEY_TAP_ZONE_PRESET, defaults.tapZonePreset, TapZonePreset.entries),
+            lockZoomAcrossPages = bag.boolean(KEY_LOCK_ZOOM_ACROSS_PAGES) ?: defaults.lockZoomAcrossPages,
             fitMemory = FitModeMemory.fromPairs(
                 bag.stringSet(KEY_FIT_BY_CONTEXT).orEmpty()
                     .mapNotNull { entry ->
@@ -183,6 +205,10 @@ object PrefCodec {
             prefs.readerExtraDim.coerceIn(MIN_READER_EXTRA_DIM, MAX_READER_EXTRA_DIM),
         )
         bag.putBoolean(KEY_READER_SHOW_HUD, prefs.readerShowHud)
+        bag.putBoolean(KEY_AUTO_DUAL_LANDSCAPE, prefs.autoDualPageInLandscape)
+        bag.putBoolean(KEY_SPREAD_SHIFT_OFFSET, prefs.spreadShiftOffset)
+        bag.putString(KEY_TAP_ZONE_PRESET, prefs.tapZonePreset.name)
+        bag.putBoolean(KEY_LOCK_ZOOM_ACROSS_PAGES, prefs.lockZoomAcrossPages)
         val fits = prefs.fitMemory.asPairs()
         if (fits.isNotEmpty()) bag.putStringSet(KEY_FIT_BY_CONTEXT, fits.map { "${it.key}=${it.value}" }.toSet())
     }

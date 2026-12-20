@@ -149,4 +149,24 @@
     <!-- Hero continue-reading subtitle: progress/position and source, e.g. "45% · SMB". -->
     <string name="library_hero_subtitle">%1$s · %2$s</string>
     <string name="library_continue_reading_action">Continue</string>
+    <string name="library_recency_today">Today</string>
+    <string name="library_recency_this_week">This week</string>
+    <string name="library_recency_earlier">Earlier</string>
+    <string name="library_sort_last_read">Last read</string>
+    <string name="library_sort_progress">Reading progress</string>
+    <string name="library_sort_page_count">Page count</string>
+    <string name="library_filter_status">Filter by reading status</string>
+    <string name="library_filter_all">All</string>
+    <string name="library_filter_unread">Unread</string>
+    <string name="library_filter_reading">Reading</string>
+    <string name="library_filter_finished">Finished</string>
+    <string name="library_book_details">Book details</string>
+    <string name="library_detail_filename">File: %1$s</string>
+    <string name="library_detail_format">Format: %1$s</string>
+    <string name="library_detail_close">Close</string>
+    <string name="library_analytics_open">Open reading statistics</string>
+    <string name="library_analytics_title">Reading analytics</string>
+    <string name="library_analytics_weekly_chart">Last 7 days</string>
+    <string name="library_analytics_heatmap_28d">28-day reading heatmap</string>
+    <string name="library_analytics_close">Close</string>
 </resources>

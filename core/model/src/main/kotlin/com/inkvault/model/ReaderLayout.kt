@@ -145,3 +145,41 @@ object TapGrid {
     private fun cellOf(value: Float, extent: Int): Int =
         ((value / extent) * CELLS).toInt().coerceIn(0, LAST_CELL)
 }
+
+/** Customizable reader tap-zone presets (#38). */
+enum class TapZonePreset {
+    /** Left column previous, center column menu, right column next. */
+    CLASSIC,
+    /** One-handed ergonomic L-shape: top-left/left previous, center menu, bottom & right next. */
+    L_SHAPED,
+    /** Top third previous, middle third menu, bottom third next. */
+    TOP_BOTTOM,
+    /** Inverted left/right: left column next, center column menu, right column previous. */
+    INVERTED,
+}
+
+/** Semantic action produced by a tap in the 3x3 reader grid (#38). */
+enum class TapAction { PREV, NEXT, MENU }
+
+/** Row of the 3x3 tap grid: 0 top, 1 middle, 2 bottom. */
+val TapZone.row: Int get() = ordinal / TapGrid.CELLS
+
+/** Resolves the [TapAction] for this [TapZone] under [preset] (#38). */
+fun TapZone.actionFor(preset: TapZonePreset): TapAction = when (preset) {
+    TapZonePreset.CLASSIC -> axisAction(column, inverted = false)
+    TapZonePreset.INVERTED -> axisAction(column, inverted = true)
+    TapZonePreset.TOP_BOTTOM -> axisAction(row, inverted = false)
+    TapZonePreset.L_SHAPED -> lShapedAction()
+}
+
+private fun axisAction(index: Int, inverted: Boolean): TapAction = when (index) {
+    0 -> if (inverted) TapAction.NEXT else TapAction.PREV
+    TapGrid.CELLS - 1 -> if (inverted) TapAction.PREV else TapAction.NEXT
+    else -> TapAction.MENU
+}
+
+private fun TapZone.lShapedAction(): TapAction = when (this) {
+    TapZone.TOP_LEFT, TapZone.TOP_CENTER, TapZone.MIDDLE_LEFT -> TapAction.PREV
+    TapZone.CENTER -> TapAction.MENU
+    else -> TapAction.NEXT
+}

@@ -6,6 +6,10 @@ import android.util.Log
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.inkvault.core.data.OfflineCopyDao
+import com.inkvault.core.data.OfflineCopyEntity
+import com.inkvault.core.data.StorageLocationDao
+import com.inkvault.core.data.StorageLocationEntity
 import com.inkvault.core.data.runCatchingCancellable
 import com.inkvault.core.thumbnails.ThumbRequest
 import com.inkvault.core.thumbnails.ThumbnailPipeline
@@ -19,7 +23,10 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
@@ -70,13 +77,34 @@ sealed interface CoverState {
  * reads as [BrowseState.Failed] with a retry, never a crash.
  */
 @HiltViewModel
-class BrowseViewModel @Inject constructor(
+class BrowseViewModel private constructor(
     private val savedStateHandle: SavedStateHandle,
     private val browser: RemoteBrowser,
     private val covers: TransportCoverFetcher,
     private val history: BrowseHistoryStore,
     private val thumbnails: ThumbnailPipeline,
+    private val storageLocations: StorageLocationDao?,
+    private val offlineCopies: OfflineCopyDao?,
+    @Suppress("UNUSED_PARAMETER") unusedMarker: Unit,
 ) : ViewModel() {
+
+    @Inject constructor(
+        savedStateHandle: SavedStateHandle,
+        browser: RemoteBrowser,
+        covers: TransportCoverFetcher,
+        history: BrowseHistoryStore,
+        thumbnails: ThumbnailPipeline,
+        storageLocations: StorageLocationDao,
+        offlineCopies: OfflineCopyDao,
+    ) : this(savedStateHandle, browser, covers, history, thumbnails, storageLocations, offlineCopies, Unit)
+
+    internal constructor(
+        savedStateHandle: SavedStateHandle,
+        browser: RemoteBrowser,
+        covers: TransportCoverFetcher,
+        history: BrowseHistoryStore,
+        thumbnails: ThumbnailPipeline,
+    ) : this(savedStateHandle, browser, covers, history, thumbnails, null, null, Unit)
 
     val serverId: String = requireNotNull(savedStateHandle[KEY_SERVER_ID]) {
         "browse needs a server id"
@@ -87,6 +115,39 @@ class BrowseViewModel @Inject constructor(
 
     private val _covers = MutableStateFlow<Map<String, CoverState>>(emptyMap())
     val coversByPath: StateFlow<Map<String, CoverState>> = _covers
+
+    val pinnedDirs: StateFlow<Set<String>> = history.observePinnedDirs(serverId)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
+
+    val mountedDirs: StateFlow<Set<String>> = history.observeMountedDirs(serverId)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
+
+    val offlineStates: StateFlow<Map<String, String>> = (
+        offlineCopies?.observeAll()?.map { list ->
+            list.filter { it.serverId == serverId }.associate { it.bookPath to it.state }
+        } ?: MutableStateFlow(emptyMap())
+    ).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
+
+    /** Queues or marks a remote book entry for offline local caching (#43). */
+    fun queueOfflineDownload(entry: RemoteEntry) {
+        if (entry.isDirectory) return
+        val dao = offlineCopies ?: return
+        val bookPath = encodeRemoteUri(serverId, entry.path)
+        viewModelScope.launch(Dispatchers.IO) {
+            dao.upsert(
+                OfflineCopyEntity(
+                    bookPath = bookPath,
+                    serverId = serverId,
+                    localPath = "",
+                    expectedSizeBytes = entry.sizeBytes,
+                    downloadedBytes = 0L,
+                    remoteMtimeMs = entry.lastModifiedMs,
+                    state = "DOWNLOADING",
+                    updatedAtMs = System.currentTimeMillis(),
+                ),
+            )
+        }
+    }
 
     private var listJob: Job? = null
     private var coverJob: Job? = null
@@ -165,6 +226,42 @@ class BrowseViewModel @Inject constructor(
     }
 
     /** Re-lists the current folder after a failure, re-resolving a root that may have healed. */
+    /** Pins or unpins the currently open remote directory as a quick-jump shortcut (#36). */
+    fun togglePinCurrent() {
+        val path = currentPath() ?: return
+        viewModelScope.launch { history.togglePinnedDir(serverId, path) }
+    }
+
+    /** Mounts or unmounts the currently open remote directory as a library scan source (#36). */
+    fun toggleMountCurrent() {
+        val path = currentPath() ?: return
+        viewModelScope.launch {
+            val mounted = history.toggleMountedDir(serverId, path)
+            val locationId = "remote:$serverId:$path"
+            val dao = storageLocations ?: return@launch
+            runCatchingCancellable {
+                if (mounted) {
+                    val fallback = resolvedServerTitle.ifBlank { serverId }
+                    val label = path.trimEnd('/').substringAfterLast('/').ifBlank { fallback }
+                    dao.upsert(
+                        StorageLocationEntity(
+                            id = locationId,
+                            sourceType = "SMB_MOUNT",
+                            uriOrPath = encodeRemoteUri(serverId, path),
+                            serverId = serverId,
+                            remotePath = path,
+                            label = label,
+                            enabled = true,
+                            createdAt = System.currentTimeMillis(),
+                        ),
+                    )
+                } else {
+                    dao.deleteById(locationId)
+                }
+            }
+        }
+    }
+
     fun retry() {
         viewModelScope.launch { start() }
     }

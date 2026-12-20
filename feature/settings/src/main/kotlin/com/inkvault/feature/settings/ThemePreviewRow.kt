@@ -3,7 +3,6 @@ package com.inkvault.feature.settings
 import androidx.annotation.StringRes
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,7 +26,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.inkvault.core.data.settings.AppPrefs
-import com.inkvault.core.data.settings.NightMode
+import com.inkvault.core.data.settings.ColorPalette
 
 private val WarmPaperBg = Color(0xFFFAF9F6)
 private val WarmPaperCard = Color(0xFFEDEBE6)
@@ -39,30 +38,21 @@ private val GraphiteCard = Color(0xFF1A1E24)
 private val GraphiteAccent = Color(0xFF60A5FA)
 private val GraphiteInk = Color(0xFFECEEF2)
 
-private val OledBg = Color(0xFF000000)
-private val OledCard = Color(0xFF121417)
-private val OledAccent = Color(0xFF60A5FA)
-private val OledInk = Color(0xFFEDEDED)
+private val DynamicBg = Color(0xFF151922)
+private val DynamicCard = Color(0xFF252D3D)
+private val DynamicAccent = Color(0xFF8AB4F8)
+private val DynamicInk = Color(0xFFE8EAED)
 
 private const val ACCENT_BAR_WIDTH_FRACTION = 0.55f
 
 /**
- * Visual theme preset cards (UI_DESIGN_SPEC §4.5): Warm Paper, Graphite Dark, and OLED True Black.
- * Selecting a preset updates NightMode + TrueBlack in one tap while keeping the granular switches below.
+ * Orthogonal colour palette preview cards (#40): Warm Paper, Graphite, and Dynamic (Material You).
+ * Selecting a palette updates [AppPrefs.colorPalette] + [AppPrefs.dynamicColour] without
+ * overwriting [AppPrefs.nightMode], so palette and dark-mode policy remain independent.
  */
 @Composable
 internal fun ThemePreviewRow(app: AppPrefs, actions: SettingsActions) {
-    val systemDark = isSystemInDarkTheme()
-    val effectiveDark = when (app.nightMode) {
-        NightMode.ON -> true
-        NightMode.OFF -> false
-        NightMode.SYSTEM -> systemDark
-    }
-    val selectedPreset = when {
-        !effectiveDark -> ThemePreset.WARM_PAPER
-        app.trueBlack -> ThemePreset.OLED_BLACK
-        else -> ThemePreset.GRAPHITE_DARK
-    }
+    val activePalette = if (app.dynamicColour) ColorPalette.DYNAMIC else app.colorPalette
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -70,35 +60,19 @@ internal fun ThemePreviewRow(app: AppPrefs, actions: SettingsActions) {
             .selectableGroup(),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        ThemePreset.entries.forEach { preset ->
+        PaletteOption.entries.forEach { option ->
             ThemePreviewCard(
-                preset = preset,
-                selected = selectedPreset == preset,
-                onClick = { applyPreset(preset, actions) },
+                option = option,
+                selected = activePalette == option.palette,
+                onClick = { actions.onColorPalette(option.palette) },
                 modifier = Modifier.weight(1f),
             )
         }
     }
 }
 
-private fun applyPreset(preset: ThemePreset, actions: SettingsActions) {
-    when (preset) {
-        ThemePreset.WARM_PAPER -> {
-            actions.onNightMode(NightMode.OFF)
-            actions.onTrueBlack(false)
-        }
-        ThemePreset.GRAPHITE_DARK -> {
-            actions.onNightMode(NightMode.ON)
-            actions.onTrueBlack(false)
-        }
-        ThemePreset.OLED_BLACK -> {
-            actions.onNightMode(NightMode.ON)
-            actions.onTrueBlack(true)
-        }
-    }
-}
-
-private enum class ThemePreset(
+private enum class PaletteOption(
+    val palette: ColorPalette,
     @param:StringRes val labelRes: Int,
     val bg: Color,
     val card: Color,
@@ -106,31 +80,34 @@ private enum class ThemePreset(
     val ink: Color,
 ) {
     WARM_PAPER(
+        palette = ColorPalette.WARM_PAPER,
         labelRes = R.string.settings_theme_warm_paper,
         bg = WarmPaperBg,
         card = WarmPaperCard,
         accent = WarmPaperAccent,
         ink = WarmPaperInk,
     ),
-    GRAPHITE_DARK(
+    GRAPHITE(
+        palette = ColorPalette.GRAPHITE,
         labelRes = R.string.settings_theme_graphite_dark,
         bg = GraphiteBg,
         card = GraphiteCard,
         accent = GraphiteAccent,
         ink = GraphiteInk,
     ),
-    OLED_BLACK(
-        labelRes = R.string.settings_theme_oled_black,
-        bg = OledBg,
-        card = OledCard,
-        accent = OledAccent,
-        ink = OledInk,
+    DYNAMIC(
+        palette = ColorPalette.DYNAMIC,
+        labelRes = R.string.settings_theme_dynamic_palette,
+        bg = DynamicBg,
+        card = DynamicCard,
+        accent = DynamicAccent,
+        ink = DynamicInk,
     ),
 }
 
 @Composable
 private fun ThemePreviewCard(
-    preset: ThemePreset,
+    option: PaletteOption,
     selected: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
@@ -142,43 +119,37 @@ private fun ThemePreviewCard(
             .clip(RoundedCornerShape(12.dp))
             .selectable(selected = selected, role = Role.RadioButton, onClick = onClick),
         shape = RoundedCornerShape(12.dp),
-        color = preset.bg,
+        color = option.bg,
         border = BorderStroke(borderWidth, borderColor),
     ) {
         Column(
             modifier = Modifier.padding(10.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalAlignment = Alignment.Start,
         ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(28.dp)
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(option.card),
+            ) {
                 Box(
-                    Modifier
-                        .weight(1f)
-                        .height(22.dp)
-                        .clip(RoundedCornerShape(4.dp))
-                        .background(preset.card),
-                )
-                Box(
-                    Modifier
-                        .weight(1f)
-                        .height(22.dp)
-                        .clip(RoundedCornerShape(4.dp))
-                        .background(preset.card),
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .padding(5.dp)
+                        .fillMaxWidth(ACCENT_BAR_WIDTH_FRACTION)
+                        .height(4.dp)
+                        .clip(RoundedCornerShape(2.dp))
+                        .background(option.accent),
                 )
             }
-            Box(
-                Modifier
-                    .fillMaxWidth(ACCENT_BAR_WIDTH_FRACTION)
-                    .height(4.dp)
-                    .clip(RoundedCornerShape(2.dp))
-                    .background(preset.accent),
-            )
             Text(
-                text = stringResource(preset.labelRes),
-                style = MaterialTheme.typography.labelSmall,
-                color = preset.ink,
+                text = stringResource(option.labelRes),
+                style = MaterialTheme.typography.labelMedium,
+                color = option.ink,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.align(Alignment.Start),
             )
         }
     }

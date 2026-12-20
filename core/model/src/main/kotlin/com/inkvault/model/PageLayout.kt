@@ -21,34 +21,30 @@ enum class PageLayout {
      * The layout to actually use on a screen of this orientation. Two pages side by side on a
      * phone held upright shrink each page to under half the width — body text becomes
      * unreadable and most of the screen is letterbox — so the two-page layouts apply in
-     * landscape only and a portrait screen shows one page. The choice itself is kept: turn the
-     * phone and the spreads come back.
+     * landscape only and a portrait screen shows one page. When [autoDualInLandscape] is enabled,
+     * a [SINGLE] layout automatically upgrades to [DOUBLE_WITH_COVER] in landscape (#37).
      */
-    fun forScreen(landscape: Boolean): PageLayout =
-        if (!landscape && (this == DOUBLE || this == DOUBLE_WITH_COVER)) SINGLE else this
+    fun forScreen(landscape: Boolean, autoDualInLandscape: Boolean = false): PageLayout = when {
+        !landscape && (this == DOUBLE || this == DOUBLE_WITH_COVER) -> SINGLE
+        landscape && autoDualInLandscape && this == SINGLE -> DOUBLE_WITH_COVER
+        else -> this
+    }
 }
 
 /**
  * Groups a book's pages into what one screen shows, in book order.
- *
- * Everything outside the pager — progress, resume, bookmarks, seeking — stays in book pages; only
- * the pager counts spreads. [indexOf] is the one way back from a book page to the spread that shows
- * it, so a layout change can reopen on the page being read rather than on spread N of a new layout.
- *
- * Not yet: a page that is itself a double-page spread (wider than tall) should stand alone. Its
- * dimensions are unknown until it is decoded, and regrouping then would move the pager under the
- * reader, so that waits for dimensions from the archive index.
  */
 object Spreads {
 
-    fun of(pageCount: Int, layout: PageLayout): List<IntRange> {
+    fun of(pageCount: Int, layout: PageLayout, shiftOffset: Boolean = false): List<IntRange> {
         if (pageCount <= 0) return emptyList()
         if (layout == PageLayout.SINGLE || layout == PageLayout.CONTINUOUS_VERTICAL) {
             return (0 until pageCount).map { it..it }
         }
         val spreads = ArrayList<IntRange>((pageCount + 1) / 2 + 1)
+        val soloCover = (layout == PageLayout.DOUBLE_WITH_COVER) != shiftOffset
         var first = 0
-        if (layout == PageLayout.DOUBLE_WITH_COVER) {
+        if (soloCover) {
             spreads += 0..0
             first = 1
         }
@@ -60,15 +56,16 @@ object Spreads {
         return spreads
     }
 
-    /**
-     * The spread at [index], clamped into range; empty when there are no spreads at all.
-     *
-     * For reads made from a pager index, which lags a change in [spreads] by one composition:
-     * [spreads] is recomputed the moment the page count or the layout changes, but the pager is
-     * only re-targeted by an effect, and effects run after the frame. Indexing directly in that
-     * frame was an out-of-bounds crash on launch — a resumed book at page 93 whose page count
-     * then settled at 90.
-     */
+    /** Formats a 0-based [spread] into a human-readable page or spread range, e.g. "179–180 / 265" (#37). */
+    fun formatRange(spread: IntRange, pageCount: Int): String {
+        val safeTotal = pageCount.coerceAtLeast(1)
+        if (spread.isEmpty()) return "1 / $safeTotal"
+        val start = (spread.first + 1).coerceIn(1, safeTotal)
+        val end = (spread.last + 1).coerceIn(start, safeTotal)
+        return if (start == end) "$start / $safeTotal" else "$start–$end / $safeTotal"
+    }
+
+    /** The spread at [index], clamped into range; empty when there are no spreads at all. */
     fun at(spreads: List<IntRange>, index: Int): IntRange =
         if (spreads.isEmpty()) IntRange.EMPTY else spreads[index.coerceIn(0, spreads.lastIndex)]
 

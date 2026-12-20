@@ -10,6 +10,9 @@ import com.inkvault.source.NaturalOrder
  * shelf happens to be empty" need completely different words, and a fresh install hits the first
  * one — §5.1 says it has to tell the user what to do next rather than showing a blank page.
  */
+/** Reading-progress filter chip for library browsing (#41). */
+internal enum class ReadStatusFilter { ALL, UNREAD, READING, FINISHED }
+
 internal enum class LibraryEmptyReason {
     NONE,
 
@@ -74,6 +77,10 @@ internal data class LibraryUiState(
     val sectionBooks: List<LibraryBookUi> = emptyList(),
     /** True when at least one remote SMB/NAS server is configured (#19). */
     val hasRemoteServers: Boolean = false,
+    /** Active read-status filter (#41). */
+    val readStatusFilter: ReadStatusFilter = ReadStatusFilter.ALL,
+    /** User preference for showing the Continue Reading strip above Comics (#41). */
+    val showContinueReading: Boolean = true,
 ) {
 
     val selectionActive: Boolean get() = selected.isNotEmpty()
@@ -148,7 +155,9 @@ internal fun LibraryUiState.recomputed(): LibraryUiState {
     // source filter chip counts always match the active tab.
     val inSectionAllSources = if (query.isNotBlank()) allBooks else allBooks.inSection(section)
     val nasFilters = inSectionAllSources.availableNasFilters()
-    val inSection = inSectionAllSources.filterBySource(sourceFilter)
+    val inSection = inSectionAllSources
+        .filterBySource(sourceFilter)
+        .filterByReadStatus(readStatusFilter)
     // Recent is a history, so it runs newest first whatever the sort chips say.
     val visible = if (section == HomeSection.RECENT) {
         inSection.sortedByDescending { it.lastReadAt ?: 0L }
@@ -169,6 +178,9 @@ internal fun List<LibraryBookUi>.sortedBy(spec: SortSpec): List<LibraryBookUi> {
         )
         SortKey.SIZE -> sortedBy { it.sizeBytes }
         SortKey.DATE -> sortedBy { it.date }
+        SortKey.LAST_READ -> sortedBy { it.lastReadAt ?: 0L }
+        SortKey.PROGRESS -> sortedBy { it.progressFraction ?: -1f }
+        SortKey.PAGE_COUNT -> sortedBy { it.pageCount ?: 0 }
     }
     return if (spec.ascending) ordered else ordered.reversed()
 }
@@ -200,3 +212,12 @@ internal fun LibraryUiState.clearSelection(): LibraryUiState =
  */
 internal fun LibraryUiState.selectAllVisible(): LibraryUiState =
     copy(selected = visibleBooks.mapTo(LinkedHashSet(visibleBooks.size)) { it.path })
+
+/** Filters books by their [ReadState] according to [filter] (#41). */
+internal fun List<LibraryBookUi>.filterByReadStatus(filter: ReadStatusFilter): List<LibraryBookUi> =
+    when (filter) {
+        ReadStatusFilter.ALL -> this
+        ReadStatusFilter.UNREAD -> filter { it.readState == ReadState.UNREAD }
+        ReadStatusFilter.READING -> filter { it.readState == ReadState.IN_PROGRESS }
+        ReadStatusFilter.FINISHED -> filter { it.readState == ReadState.FINISHED }
+    }

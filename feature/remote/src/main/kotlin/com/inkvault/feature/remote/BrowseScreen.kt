@@ -45,10 +45,16 @@ import androidx.compose.material.icons.automirrored.outlined.Sort
 import androidx.compose.material.icons.automirrored.outlined.ViewList
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.LibraryAddCheck
+import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.outlined.GridView
+import androidx.compose.material.icons.outlined.LibraryAdd
+import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Collections
+import androidx.compose.material.icons.rounded.CloudDone
+import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.MenuBook
 import androidx.compose.material3.DropdownMenu
@@ -93,6 +99,7 @@ import com.inkvault.core.ui.AbsxShimmerPlaceholder
 import com.inkvault.core.ui.Ink
 import com.inkvault.core.ui.Motion
 import com.inkvault.core.ui.tabular
+import com.inkvault.remote.core.encodeRemoteUri
 import com.inkvault.source.NaturalOrder
 import java.util.Locale
 
@@ -119,6 +126,9 @@ fun BrowseScreen(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val covers by viewModel.coversByPath.collectAsStateWithLifecycle()
+    val pinnedDirs by viewModel.pinnedDirs.collectAsStateWithLifecycle()
+    val mountedDirs by viewModel.mountedDirs.collectAsStateWithLifecycle()
+    val offlineStates by viewModel.offlineStates.collectAsStateWithLifecycle()
     val upLabel = stringResource(R.string.remote_browse_up)
 
     // UI Spec §4.2: default to compact list view; users can toggle to separated folder + cover grid.
@@ -214,6 +224,36 @@ fun BrowseScreen(
                                 }
                             }
                         } else {
+                            if (currentPath != null) {
+                                val isPinned = currentPath in pinnedDirs
+                                val isMounted = currentPath in mountedDirs
+                                IconButton(onClick = viewModel::togglePinCurrent) {
+                                    Icon(
+                                        imageVector = if (isPinned) Icons.Filled.PushPin else Icons.Outlined.PushPin,
+                                        contentDescription = stringResource(
+                                            if (isPinned) R.string.remote_unpin_folder else R.string.remote_pin_folder,
+                                        ),
+                                        tint = if (isPinned) Ink.Accent else MaterialTheme.colorScheme.onBackground,
+                                    )
+                                }
+                                IconButton(onClick = viewModel::toggleMountCurrent) {
+                                    Icon(
+                                        imageVector = if (isMounted) {
+                                            Icons.Filled.LibraryAddCheck
+                                        } else {
+                                            Icons.Outlined.LibraryAdd
+                                        },
+                                        contentDescription = stringResource(
+                                            if (isMounted) {
+                                                R.string.remote_unmount_folder
+                                            } else {
+                                                R.string.remote_mount_folder
+                                            },
+                                        ),
+                                        tint = if (isMounted) Ink.Accent else MaterialTheme.colorScheme.onBackground,
+                                    )
+                                }
+                            }
                             IconButton(onClick = { searchActive = true }) {
                                 Icon(
                                     Icons.Outlined.Search,
@@ -264,8 +304,15 @@ fun BrowseScreen(
                 BreadcrumbBar(
                     path = content.path,
                     rootPath = content.rootPath,
-                        onSelectPath = viewModel::openDir,
+                    onSelectPath = viewModel::openDir,
                 )
+                if (pinnedDirs.isNotEmpty()) {
+                    PinnedFoldersRow(
+                        pinnedDirs = pinnedDirs.sorted(),
+                        currentPath = content.path,
+                        onSelectPath = viewModel::openDir,
+                    )
+                }
             }
             AnimatedContent(
                 targetState = state,
@@ -310,6 +357,9 @@ fun BrowseScreen(
                     },
                     onRefresh = viewModel::refreshCurrent,
                     onRetry = viewModel::retry,
+                serverId = viewModel.serverId,
+                offlineStates = offlineStates,
+                onDownloadOffline = viewModel::queueOfflineDownload,
                     modifier = Modifier.fillMaxSize(),
                 )
             }
@@ -496,6 +546,9 @@ private fun BrowseBody(
     onBookTap: (RemoteEntry, List<RemoteEntry>) -> Unit,
     onRefresh: () -> Unit,
     onRetry: () -> Unit,
+    serverId: String = "",
+    offlineStates: Map<String, String> = emptyMap(),
+    onDownloadOffline: ((RemoteEntry) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     when (state) {
@@ -566,8 +619,11 @@ private fun BrowseBody(
                                 EntryList(
                                     entries = displayed,
                                     covers = covers,
-                                                        onFolder = onFolder,
+                                    serverId = serverId,
+                                    offlineStates = offlineStates,
+                                    onFolder = onFolder,
                                     onBookTap = { entry -> onBookTap(entry, orderedBooks) },
+                                    onDownloadOffline = onDownloadOffline,
                                     modifier = Modifier.weight(1f),
                                 )
                             }
@@ -769,8 +825,11 @@ private fun EntryGrid(
 private fun EntryList(
     entries: List<RemoteEntry>,
     covers: Map<String, CoverState>,
+    serverId: String = "",
+    offlineStates: Map<String, String> = emptyMap(),
     onFolder: (String) -> Unit,
     onBookTap: (RemoteEntry) -> Unit,
+    onDownloadOffline: ((RemoteEntry) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     LazyColumn(
@@ -782,10 +841,17 @@ private fun EntryList(
             if (entry.isDirectory) {
                 FolderListRow(entry = entry, onOpen = { onFolder(entry.path) })
             } else {
+                val offlineState = if (serverId.isNotEmpty()) {
+                    offlineStates[encodeRemoteUri(serverId, entry.path)]
+                } else {
+                    null
+                }
                 BookListRow(
                     entry = entry,
                     cover = covers[entry.path],
-                        onOpen = { onBookTap(entry) },
+                    offlineState = offlineState,
+                    onOpen = { onBookTap(entry) },
+                    onDownloadOffline = onDownloadOffline?.let { cb -> { cb(entry) } },
                 )
             }
         }
@@ -968,10 +1034,13 @@ private fun FolderListRow(entry: RemoteEntry, onOpen: () -> Unit) {
 }
 
 @Composable
+@Suppress("LongMethod")
 private fun BookListRow(
     entry: RemoteEntry,
     cover: CoverState?,
+    offlineState: String? = null,
     onOpen: () -> Unit,
+    onDownloadOffline: (() -> Unit)? = null,
 ) {
     val ext = remember(entry.name) { fileExtensionBadge(entry.name) }
     val sizeText = remember(entry.sizeBytes) { formatBytes(entry.sizeBytes) }
@@ -1016,6 +1085,28 @@ private fun BookListRow(
                         text = meta,
                         style = MaterialTheme.typography.labelSmall.tabular(),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            if (onDownloadOffline != null) {
+                val ready = offlineState == "READY"
+                val queued = offlineState == "DOWNLOADING"
+                val desc = stringResource(
+                    when {
+                        ready -> R.string.remote_offline_ready
+                        queued -> R.string.remote_offline_queued
+                        else -> R.string.remote_download_offline
+                    },
+                )
+                IconButton(
+                    onClick = onDownloadOffline,
+                    enabled = !ready,
+                    modifier = Modifier.semantics { contentDescription = desc },
+                ) {
+                    Icon(
+                        imageVector = if (ready) Icons.Rounded.CloudDone else Icons.Rounded.CloudDownload,
+                        contentDescription = null,
+                        tint = if (ready || queued) Ink.Accent else MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             }
@@ -1090,3 +1181,57 @@ private const val COVER_ASPECT = 2f / 3f
 private const val DIR_SLIDE_DIVISOR = 6
 private const val DIR_ENTER_FRACTION = 0.14f
 private const val DIR_EXIT_FRACTION = 0.10f
+
+@Composable
+private fun PinnedFoldersRow(
+    pinnedDirs: List<String>,
+    currentPath: String,
+    onSelectPath: (String) -> Unit,
+) {
+    LazyRow(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        items(pinnedDirs, key = { it }) { dir ->
+            val selected = dir == currentPath
+            val label = dir.trimEnd('/').substringAfterLast('/').ifBlank { "/" }
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = if (selected) {
+                    MaterialTheme.colorScheme.primaryContainer
+                } else {
+                    MaterialTheme.colorScheme.surfaceContainerHigh
+                },
+                modifier = Modifier.clip(RoundedCornerShape(16.dp)).clickable { onSelectPath(dir) },
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.PushPin,
+                        contentDescription = null,
+                        tint = if (selected) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        modifier = Modifier.size(14.dp),
+                    )
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (selected) {
+                            MaterialTheme.colorScheme.onPrimaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.onSurface
+                        },
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+    }
+}

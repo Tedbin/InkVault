@@ -130,6 +130,13 @@ fun RemoteServer.toEntity(
         usesApiKey = usesApiKey,
         createdAt = createdAt,
     )
+
+    is WebDavServer -> httpServerEntity(
+        id, RemoteKind.WEBDAV, label, baseUrl, allowCleartext, username, false, createdAt,
+    )
+    is OpdsServer -> httpServerEntity(
+        id, RemoteKind.OPDS, label, baseUrl, allowCleartext, username, false, createdAt,
+    )
 }
 
 /**
@@ -190,12 +197,21 @@ fun RemoteServerEntity.toRemoteServer(): RemoteServer? = when (kind) {
         )
     }
 
+    RemoteKind.WEBDAV.name -> baseUrl.takeIf { it.isNotBlank() }?.let {
+        WebDavServer(id, it, allowCleartext, username.ifBlank { null }, label)
+    }
+    RemoteKind.OPDS.name -> baseUrl.takeIf { it.isNotBlank() }?.let {
+        OpdsServer(id, it, allowCleartext, username.ifBlank { null }, label)
+    }
+
     else -> null
 }
 
 private fun validateRemoteServer(server: RemoteServer): String? = when (server) {
     is SmbServer -> validateSmb(server)
     is FtpServer -> validateFtp(server)
+    is WebDavServer -> validateServerUrl(server.baseUrl, server.allowCleartext)
+    is OpdsServer -> validateServerUrl(server.baseUrl, server.allowCleartext)
     is KomgaServer -> validateServerUrl(server.baseUrl, server.allowCleartext)
     is KavitaServer -> validateServerUrl(server.baseUrl, server.allowCleartext)
 }
@@ -214,6 +230,28 @@ private fun normaliseRemoteServer(server: RemoteServer): RemoteServer = when (se
         username = server.username.trim(),
     )
 
+    is WebDavServer -> server.copy(baseUrl = server.baseUrl.trim().trimEnd('/'))
+    is OpdsServer -> server.copy(baseUrl = server.baseUrl.trim().trimEnd('/'))
     is KomgaServer -> server.copy(baseUrl = server.baseUrl.trim().trimEnd('/'))
     is KavitaServer -> server.copy(baseUrl = server.baseUrl.trim().trimEnd('/'))
 }
+
+private fun httpServerEntity(
+    id: String,
+    kind: RemoteKind,
+    label: String,
+    baseUrl: String,
+    allowCleartext: Boolean,
+    username: String?,
+    usesApiKey: Boolean,
+    createdAt: Long,
+): RemoteServerEntity = RemoteServerEntity(
+    id = id,
+    kind = kind.name,
+    label = label,
+    baseUrl = baseUrl,
+    allowCleartext = allowCleartext,
+    username = username.orEmpty(),
+    usesApiKey = usesApiKey,
+    createdAt = createdAt,
+)

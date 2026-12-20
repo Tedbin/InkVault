@@ -8,6 +8,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.inkvault.core.gpu.CropRect
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlin.math.roundToInt
 
 /**
  * Whether border crop applies to a page: the user's choice, except for a PDF.
@@ -18,6 +19,30 @@ import kotlinx.coroutines.flow.map
  * composition.
  */
 internal fun cropApplies(preference: Boolean, isPdf: Boolean): Boolean = preference && !isPdf
+
+/**
+ * Computes a conservative symmetric margin crop rectangle for PDF document pages (#44) when the
+ * user explicitly opts into PDF margin trimming. Returns null for degenerate dimensions or zero
+ * margin fractions.
+ */
+internal fun computePdfContentCrop(
+    pageWidth: Int,
+    pageHeight: Int,
+    marginFraction: Float = DEFAULT_PDF_MARGIN_FRACTION,
+): CropRect? {
+    if (pageWidth <= 0 || pageHeight <= 0) return null
+    val clamped = marginFraction.coerceIn(0f, MAX_PDF_MARGIN_FRACTION)
+    if (clamped <= 0f) return null
+    val insetX = (pageWidth * clamped).roundToInt()
+    val insetY = (pageHeight * clamped).roundToInt()
+    val right = pageWidth - insetX
+    val bottom = pageHeight - insetY
+    if (right <= insetX || bottom <= insetY) return null
+    return CropRect(left = insetX, top = insetY, right = right, bottom = bottom)
+}
+
+private const val DEFAULT_PDF_MARGIN_FRACTION = 0.06f
+private const val MAX_PDF_MARGIN_FRACTION = 0.25f
 
 /**
  * The live crop policy for the page being drawn. Seeded from the preference's current value, not

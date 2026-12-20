@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.inkvault.core.data.settings.AppPrefs
 import com.inkvault.core.data.settings.AppPrefsSource
+import com.inkvault.core.data.settings.ColorPalette
 import com.inkvault.core.data.settings.NightMode
 import com.inkvault.core.data.settings.ReaderPrefs
 import com.inkvault.core.data.settings.ReaderPrefsSource
@@ -24,6 +25,7 @@ import javax.inject.Inject
  * [SettingsWriter]; the transform itself lives in SettingsReductions so it stays JVM-testable.
  */
 @HiltViewModel
+@Suppress("TooManyFunctions")
 class SettingsViewModel @Inject constructor(
     appSource: AppPrefsSource,
     readerSource: ReaderPrefsSource,
@@ -57,6 +59,30 @@ class SettingsViewModel @Inject constructor(
 
     fun setTrueBlack(enabled: Boolean) {
         viewModelScope.launch { writer.updateApp { it.withTrueBlack(enabled) } }
+    }
+
+    /** Orthogonal colour palette choice independent of dark mode policy (#40). */
+    fun setColorPalette(palette: ColorPalette) {
+        viewModelScope.launch {
+            writer.updateApp {
+                it.copy(colorPalette = palette, dynamicColour = palette == ColorPalette.DYNAMIC)
+            }
+        }
+    }
+
+    /** Toggle visibility of the Continue Reading strip above the Comics grid (#41). */
+    fun setShowContinueReading(show: Boolean) {
+        viewModelScope.launch { writer.updateApp { it.copy(showContinueReading = show) } }
+    }
+
+    /** Toggle automatic Wi-Fi prefetching of the next volume at the last 20% (#43). */
+    fun setWifiPrefetchNextVolume(enabled: Boolean) {
+        viewModelScope.launch { writer.updateApp { it.copy(wifiPrefetchNextVolume = enabled) } }
+    }
+
+    /** Toggle automatic reading progress/bookmark/favourite sync (#45). */
+    fun setAutoSyncProgress(enabled: Boolean) {
+        viewModelScope.launch { writer.updateApp { it.copy(autoSyncProgress = enabled) } }
     }
 
     fun setCacheSize(requestedMiB: Int) {

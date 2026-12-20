@@ -15,7 +15,13 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.unit.dp
 import androidx.compose.material.icons.outlined.SelectAll
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -46,7 +52,12 @@ import com.inkvault.core.ui.Motion
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun SelectionTopBar(state: LibraryUiState, actions: LibraryActions) {
+internal fun SelectionTopBar(
+    state: LibraryUiState,
+    actions: LibraryActions,
+    onOpenBook: ((String) -> Unit)? = null,
+) {
+    var detailBook by remember { mutableStateOf<LibraryBookUi?>(null) }
     BackHandler(enabled = state.selectionActive, onBack = actions.onClearSelection)
     TopAppBar(
         windowInsets = WindowInsets(0),
@@ -61,6 +72,17 @@ internal fun SelectionTopBar(state: LibraryUiState, actions: LibraryActions) {
             }
         },
         actions = {
+            if (state.selectedCount == 1) {
+                val single = state.visibleBooks.firstOrNull { it.path in state.selected }
+                if (single != null) {
+                    IconButton(onClick = { detailBook = single }) {
+                        Icon(
+                            Icons.Outlined.Info,
+                            contentDescription = stringResource(R.string.library_book_details),
+                        )
+                    }
+                }
+            }
             IconButton(onClick = actions.onSelectAll) {
                 Icon(
                     Icons.Outlined.SelectAll,
@@ -77,6 +99,55 @@ internal fun SelectionTopBar(state: LibraryUiState, actions: LibraryActions) {
         colors = TopAppBarDefaults.topAppBarColors(
             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
         ),
+    )
+    detailBook?.let { book ->
+        BookDetailDialog(
+            book = book,
+            onOpen = onOpenBook?.let { open -> { detailBook = null; actions.onClearSelection(); open(book.path) } },
+            onDismiss = { detailBook = null },
+        )
+    }
+}
+
+@Composable
+private fun BookDetailDialog(
+    book: LibraryBookUi,
+    onOpen: (() -> Unit)?,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(book.displayName) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    text = stringResource(R.string.library_detail_filename, book.originalFilename),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    text = stringResource(R.string.library_book_facts, book.pagesLabel(), book.sizeLabel()),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                Text(
+                    text = stringResource(R.string.library_detail_format, book.format.uppercase()),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        },
+        confirmButton = {
+            if (onOpen != null) {
+                TextButton(onClick = onOpen) {
+                    Text(stringResource(R.string.library_continue_reading_action))
+                }
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.library_detail_close))
+            }
+        },
     )
 }
 

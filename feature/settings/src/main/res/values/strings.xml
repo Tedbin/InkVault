@@ -136,4 +136,23 @@
     <string name="settings_storage_cache_summary">Disk cache used: %1$s</string>
     <string name="settings_storage_cache_clear">Clear cache</string>
     <string name="settings_storage_cache_cleared">Cache cleared</string>
+    <string name="settings_theme_dynamic_palette">Dynamic</string>
+    <string name="settings_cat_appearance">Appearance &amp; Theme</string>
+    <string name="settings_cat_appearance_desc">Color palette, dark mode, OLED true black</string>
+    <string name="settings_cat_library">Library &amp; Scanning</string>
+    <string name="settings_cat_library_desc">Local folders, archives, covers, shelf layout</string>
+    <string name="settings_cat_reader">Reader Defaults</string>
+    <string name="settings_cat_reader_desc">Reading flow, layout, controls, color &amp; upscaling</string>
+    <string name="settings_cat_remote_sync">Remote &amp; Sync</string>
+    <string name="settings_cat_remote_sync_desc">SMB/FTP/WebDAV servers, Wi-Fi prefetch, progress sync</string>
+    <string name="settings_cat_storage">Storage &amp; Cache</string>
+    <string name="settings_cat_storage_desc">Decode cache budget and disk thumbnail cache</string>
+    <string name="settings_cat_backup_about">Backup &amp; About</string>
+    <string name="settings_cat_backup_about_desc">Import/export library backup, version and licences</string>
+    <string name="settings_show_continue_reading">Show Continue Reading strip</string>
+    <string name="settings_show_continue_reading_desc">Display the horizontal Continue Reading shelf above the Comics grid.</string>
+    <string name="settings_wifi_prefetch_next">Auto-prefetch next volume on Wi-Fi</string>
+    <string name="settings_wifi_prefetch_next_desc">Download the next volume in the background when you reach the last 20 percent of a book on Wi-Fi.</string>
+    <string name="settings_auto_sync_progress">Auto-sync reading progress</string>
+    <string name="settings_auto_sync_progress_desc">Sync reading position, bookmarks and favourites with your configured remote server.</string>
 </resources>

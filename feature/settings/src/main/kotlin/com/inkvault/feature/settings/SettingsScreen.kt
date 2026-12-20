@@ -1,3 +1,5 @@
+@file:Suppress("TooManyFunctions")
+
 package com.inkvault.feature.settings
 
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -13,7 +15,24 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
+import androidx.compose.material.icons.outlined.AutoStories
+import androidx.compose.material.icons.outlined.Backup
+import androidx.compose.material.icons.outlined.CloudSync
+import androidx.compose.material.icons.outlined.FolderCopy
+import androidx.compose.material.icons.outlined.Palette
+import androidx.compose.material.icons.outlined.Storage
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -91,6 +110,10 @@ fun SettingsScreen(
                 onRendering = vm::updateRendering,
                 onRemoveLocation = locationsVm::remove,
                 onDocumentCovers = locationsVm::setDocumentCovers,
+                onColorPalette = vm::setColorPalette,
+                onShowContinueReading = vm::setShowContinueReading,
+                onWifiPrefetchNextVolume = vm::setWifiPrefetchNextVolume,
+                onAutoSyncProgress = vm::setAutoSyncProgress,
             ),
             locations = locations,
             onOpenRemote = onOpenRemote,
@@ -101,7 +124,18 @@ fun SettingsScreen(
     }
 }
 
+/** Top-level Settings categories for the two-level IA (#40). */
+internal enum class SettingsCategory {
+    APPEARANCE,
+    LIBRARY,
+    READER,
+    REMOTE_SYNC,
+    STORAGE,
+    BACKUP_ABOUT,
+}
+
 @Composable
+@Suppress("LongMethod")
 fun SettingsContent(
     app: AppPrefs,
     reader: ReaderPrefs,
@@ -113,14 +147,22 @@ fun SettingsContent(
     modifier: Modifier = Modifier,
     locations: List<StorageLocation> = emptyList(),
 ) {
+    var activeCategory by rememberSaveable { mutableStateOf<SettingsCategory?>(null) }
+    BackHandler(enabled = activeCategory != null) { activeCategory = null }
+
     Scaffold(
         modifier = modifier.fillMaxSize(),
         topBar = {
             PageHeader(
                 modifier = Modifier.statusBarsPadding(),
                 navigation = {
-                    if (onBack != null) {
-                        IconButton(onClick = onBack, modifier = Modifier.size(A11y.MinTouchTarget)) {
+                    val navAction: (() -> Unit)? = if (activeCategory != null) {
+                        { activeCategory = null }
+                    } else {
+                        onBack
+                    }
+                    if (navAction != null) {
+                        IconButton(onClick = navAction, modifier = Modifier.size(A11y.MinTouchTarget)) {
                             Icon(
                                 Icons.AutoMirrored.Outlined.ArrowBack,
                                 contentDescription = stringResource(R.string.settings_back),
@@ -129,7 +171,7 @@ fun SettingsContent(
                     }
                 },
             ) {
-                PageTitle(stringResource(R.string.settings_title))
+                PageTitle(stringResource(activeCategory?.titleRes() ?: R.string.settings_title))
             }
         },
     ) { inner ->
@@ -140,32 +182,55 @@ fun SettingsContent(
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp, vertical = 8.dp),
         ) {
-            GroupHeader(R.string.settings_group_general)
-            SettingsCard { GeneralGroup(app, actions) }
-
-            GroupHeader(R.string.settings_group_library)
-            SettingsCard {
-                locations.forEach { LocationRow(it, actions.onRemoveLocation) }
-                AddStorageLocationRow(onAdd = onAddLocation)
-                LibraryGroup(app, actions)
-            }
-
-            GroupHeader(R.string.settings_group_reader)
-            SettingsCard { ReaderGroup(reader, actions) }
-
-            GroupHeader(R.string.settings_group_rendering)
-            SettingsCard { RenderingGroup(app, rendering, actions) }
-
-            GroupHeader(R.string.settings_group_remote)
-            SettingsCard { RemoteServersRow(onOpen = onOpenRemote) }
-
-            GroupHeader(R.string.backup_title)
-            SettingsCard { BackupSection() }
-
-            GroupHeader(R.string.settings_group_about)
-            SettingsCard {
-                AboutRow()
-                OpenSourceLicencesRow()
+            when (activeCategory) {
+                null -> SettingsCategoryIndex(onSelect = { activeCategory = it })
+                SettingsCategory.APPEARANCE -> {
+                    SettingsCard { GeneralGroup(app, actions) }
+                }
+                SettingsCategory.LIBRARY -> {
+                    SettingsCard {
+                        locations.forEach { LocationRow(it, actions.onRemoveLocation) }
+                        AddStorageLocationRow(onAdd = onAddLocation)
+                        LibraryGroup(app, actions)
+                    }
+                }
+                SettingsCategory.READER -> {
+                    SettingsCard { ReaderGroup(reader, actions) }
+                    GroupHeader(R.string.settings_group_rendering)
+                    SettingsCard { RenderingDetailsGroup(rendering, actions) }
+                }
+                SettingsCategory.REMOTE_SYNC -> {
+                    SettingsCard {
+                        RemoteServersRow(onOpen = onOpenRemote)
+                        SwitchSettingRow(
+                            titleRes = R.string.settings_wifi_prefetch_next,
+                            checked = app.wifiPrefetchNextVolume,
+                            onChange = actions.onWifiPrefetchNextVolume,
+                            descriptionRes = R.string.settings_wifi_prefetch_next_desc,
+                        )
+                        SwitchSettingRow(
+                            titleRes = R.string.settings_auto_sync_progress,
+                            checked = app.autoSyncProgress,
+                            onChange = actions.onAutoSyncProgress,
+                            descriptionRes = R.string.settings_auto_sync_progress_desc,
+                        )
+                    }
+                }
+                SettingsCategory.STORAGE -> {
+                    SettingsCard {
+                        CacheSizeRow(valueMiB = app.cacheSizeMiB, onChange = actions.onCacheSize)
+                        StorageCacheRow()
+                    }
+                }
+                SettingsCategory.BACKUP_ABOUT -> {
+                    GroupHeader(R.string.backup_title)
+                    SettingsCard { BackupSection() }
+                    GroupHeader(R.string.settings_group_about)
+                    SettingsCard {
+                        AboutRow()
+                        OpenSourceLicencesRow()
+                    }
+                }
             }
             Spacer(Modifier.height(16.dp))
         }
@@ -173,9 +238,85 @@ fun SettingsContent(
 }
 
 @Composable
-private fun RenderingGroup(app: AppPrefs, rendering: RenderingPrefs, actions: SettingsActions) {
-    CacheSizeRow(valueMiB = app.cacheSizeMiB, onChange = actions.onCacheSize)
-    StorageCacheRow()
+private fun SettingsCategoryIndex(onSelect: (SettingsCategory) -> Unit) {
+    SettingsCard {
+        SettingsCategory.entries.forEach { category ->
+            SettingsCategoryRow(
+                icon = category.icon(),
+                title = stringResource(category.titleRes()),
+                subtitle = stringResource(category.subtitleRes()),
+                onClick = { onSelect(category) },
+            )
+        }
+    }
+}
+
+@Composable
+private fun SettingsCategoryRow(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.size(24.dp),
+        )
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(text = title, style = MaterialTheme.typography.titleSmall)
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Icon(
+            imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+private fun SettingsCategory.icon(): ImageVector = when (this) {
+    SettingsCategory.APPEARANCE -> Icons.Outlined.Palette
+    SettingsCategory.LIBRARY -> Icons.Outlined.FolderCopy
+    SettingsCategory.READER -> Icons.Outlined.AutoStories
+    SettingsCategory.REMOTE_SYNC -> Icons.Outlined.CloudSync
+    SettingsCategory.STORAGE -> Icons.Outlined.Storage
+    SettingsCategory.BACKUP_ABOUT -> Icons.Outlined.Backup
+}
+
+private fun SettingsCategory.titleRes(): Int = when (this) {
+    SettingsCategory.APPEARANCE -> R.string.settings_cat_appearance
+    SettingsCategory.LIBRARY -> R.string.settings_cat_library
+    SettingsCategory.READER -> R.string.settings_cat_reader
+    SettingsCategory.REMOTE_SYNC -> R.string.settings_cat_remote_sync
+    SettingsCategory.STORAGE -> R.string.settings_cat_storage
+    SettingsCategory.BACKUP_ABOUT -> R.string.settings_cat_backup_about
+}
+
+private fun SettingsCategory.subtitleRes(): Int = when (this) {
+    SettingsCategory.APPEARANCE -> R.string.settings_cat_appearance_desc
+    SettingsCategory.LIBRARY -> R.string.settings_cat_library_desc
+    SettingsCategory.READER -> R.string.settings_cat_reader_desc
+    SettingsCategory.REMOTE_SYNC -> R.string.settings_cat_remote_sync_desc
+    SettingsCategory.STORAGE -> R.string.settings_cat_storage_desc
+    SettingsCategory.BACKUP_ABOUT -> R.string.settings_cat_backup_about_desc
+}
+
+@Composable
+private fun RenderingDetailsGroup(rendering: RenderingPrefs, actions: SettingsActions) {
     // Reader Display and Settings share this panel and the same global rendering preferences.
     ColourPanel(
         state = rendering.colour,
@@ -245,6 +386,12 @@ private fun GeneralGroup(app: AppPrefs, actions: SettingsActions) {
 @Composable
 private fun LibraryGroup(app: AppPrefs, actions: SettingsActions) {
     Column {
+        SwitchSettingRow(
+            titleRes = R.string.settings_show_continue_reading,
+            checked = app.showContinueReading,
+            onChange = actions.onShowContinueReading,
+            descriptionRes = R.string.settings_show_continue_reading_desc,
+        )
         SwitchSettingRow(
             titleRes = R.string.settings_generic_archives,
             checked = app.openGenericArchives,

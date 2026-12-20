@@ -1,5 +1,6 @@
 package com.inkvault.feature.settings
 
+import com.inkvault.core.data.settings.ColorPalette
 import com.inkvault.core.data.settings.NightMode
 import com.inkvault.core.data.settings.ReaderPrefs
 import com.inkvault.core.data.settings.RenderingPrefs
@@ -24,4 +25,8 @@ data class SettingsActions(
     /** Removes a storage location, its grant and its books. */
     val onRemoveLocation: (String) -> Unit = {},
     val onDocumentCovers: (Boolean) -> Unit = {},
+    val onColorPalette: (ColorPalette) -> Unit = {},
+    val onShowContinueReading: (Boolean) -> Unit = {},
+    val onWifiPrefetchNextVolume: (Boolean) -> Unit = {},
+    val onAutoSyncProgress: (Boolean) -> Unit = {},
 )

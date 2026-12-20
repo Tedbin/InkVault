@@ -1,3 +1,5 @@
+@file:Suppress("TooManyFunctions")
+
 package com.inkvault.feature.reader
 
 import androidx.compose.foundation.layout.Arrangement
@@ -35,6 +37,7 @@ import com.inkvault.model.PageOrientation
 import com.inkvault.model.PageTransition
 import com.inkvault.model.ReadingFlow
 import com.inkvault.model.ScreenOrientation
+import com.inkvault.model.TapZonePreset
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -143,6 +146,26 @@ class ReaderOptionsViewModel @Inject constructor(
         viewModelScope.launch { writer.updateReader { it.copy(readerShowHud = show) } }
     }
 
+    /** Automatically switch to dual-page spread in landscape when SINGLE layout is active (#37). */
+    fun setAutoDualPageInLandscape(enabled: Boolean) {
+        viewModelScope.launch { writer.updateReader { it.copy(autoDualPageInLandscape = enabled) } }
+    }
+
+    /** Shift dual-page spread pairing parity by +1 page (#37). */
+    fun setSpreadShiftOffset(shifted: Boolean) {
+        viewModelScope.launch { writer.updateReader { it.copy(spreadShiftOffset = shifted) } }
+    }
+
+    /** Choose the 3x3 tap-zone preset (#38). */
+    fun setTapZonePreset(preset: TapZonePreset) {
+        viewModelScope.launch { writer.updateReader { it.copy(tapZonePreset = preset) } }
+    }
+
+    /** Keep current zoom scale when turning pages (#44). */
+    fun setLockZoomAcrossPages(locked: Boolean) {
+        viewModelScope.launch { writer.updateReader { it.copy(lockZoomAcrossPages = locked) } }
+    }
+
     private fun editBook(bookId: String, edit: (BookPrefs) -> BookPrefs) {
         if (bookId.isEmpty()) return
         viewModelScope.launch { books.upsert(edit(books.get(bookId) ?: BookPrefs(bookId))) }
@@ -167,20 +190,37 @@ internal fun rememberFitContext(landscapePage: Boolean): FitContext {
  * Per-book reading flow and page layout (§5.2's "per-book override plus global default") plus
  * quick page-turn animation controls (#22, #23).
  */
+/** Page layouts applicable to the open document type (#34: hide webtoon strip in PDF mode). */
+internal fun availablePageLayouts(isPdf: Boolean): List<PageLayout> =
+    if (isPdf) PageLayout.entries.filter { it != PageLayout.CONTINUOUS_VERTICAL } else PageLayout.entries
+
 @Composable
 internal fun BookOptionsRow(
     bookId: String,
     prefs: ReaderPrefs,
     vm: ReaderOptionsViewModel = hiltViewModel(),
+    isPdf: Boolean = false,
 ) {
     OptionRow {
-        PageLayout.entries.forEach { layout ->
+        availablePageLayouts(isPdf).forEach { layout ->
             OptionButton(stringResource(layoutLabel(layout)), layout == prefs.pageLayout) {
                 vm.setLayout(bookId, layout)
             }
         }
         OptionButton(stringResource(R.string.reader_apply_global_layout), selected = false) {
             vm.setGlobalLayout(bookId, prefs.pageLayout)
+        }
+        OptionButton(
+            stringResource(R.string.reader_auto_dual_landscape),
+            selected = prefs.autoDualPageInLandscape,
+        ) {
+            vm.setAutoDualPageInLandscape(!prefs.autoDualPageInLandscape)
+        }
+        OptionButton(
+            stringResource(R.string.reader_spread_shift_offset),
+            selected = prefs.spreadShiftOffset,
+        ) {
+            vm.setSpreadShiftOffset(!prefs.spreadShiftOffset)
         }
     }
     val labelStyle = MaterialTheme.typography.labelMedium
@@ -195,8 +235,10 @@ internal fun BookOptionsRow(
     }
     Text(stringResource(R.string.reader_section_processing), style = labelStyle, color = labelColor)
     OptionRow {
-        val crop by vm.cropEnabled.collectAsStateWithLifecycle(initialValue = true)
-        OptionButton(stringResource(R.string.reader_crop), crop) { vm.setCrop(!crop) }
+        if (!isPdf) {
+            val crop by vm.cropEnabled.collectAsStateWithLifecycle(initialValue = true)
+            OptionButton(stringResource(R.string.reader_crop), crop) { vm.setCrop(!crop) }
+        }
         OptionButton(stringResource(R.string.reader_dark_pages), prefs.darkPages) { vm.setDarkPages(!prefs.darkPages) }
     }
     Text(stringResource(R.string.reader_section_transition), style = labelStyle, color = labelColor)
@@ -287,4 +329,25 @@ private fun rotationLabel(lock: RotationLock): Int = when (lock) {
     RotationLock.SYSTEM -> R.string.reader_rotation_auto
     RotationLock.PORTRAIT -> R.string.reader_rotation_portrait
     RotationLock.LANDSCAPE -> R.string.reader_rotation_landscape
+}
+
+@Composable
+internal fun TapZonePresetRow(
+    prefs: ReaderPrefs,
+    vm: ReaderOptionsViewModel = hiltViewModel(),
+) {
+    OptionRow {
+        TapZonePreset.entries.forEach { preset ->
+            OptionButton(stringResource(tapZonePresetLabel(preset)), preset == prefs.tapZonePreset) {
+                vm.setTapZonePreset(preset)
+            }
+        }
+    }
+}
+
+private fun tapZonePresetLabel(preset: TapZonePreset): Int = when (preset) {
+    TapZonePreset.CLASSIC -> R.string.reader_tap_preset_classic
+    TapZonePreset.L_SHAPED -> R.string.reader_tap_preset_l_shaped
+    TapZonePreset.TOP_BOTTOM -> R.string.reader_tap_preset_top_bottom
+    TapZonePreset.INVERTED -> R.string.reader_tap_preset_inverted
 }

@@ -84,4 +84,13 @@
     <string name="remote_field_label_hint">e.g. Home NAS</string>
     <string name="remote_field_share_optional">Share (optional)</string>
     <string name="remote_field_path_optional">Default path (optional)</string>
+    <string name="remote_pin_folder">Pin quick folder</string>
+    <string name="remote_unpin_folder">Unpin quick folder</string>
+    <string name="remote_mount_folder">Mount to library</string>
+    <string name="remote_unmount_folder">Remove from library sources</string>
+    <string name="remote_download_offline">Download for offline</string>
+    <string name="remote_offline_queued">Queued for offline download</string>
+    <string name="remote_kind_webdav">WebDAV</string>
+    <string name="remote_kind_opds">OPDS</string>
+    <string name="remote_offline_ready">Available offline</string>
 </resources>

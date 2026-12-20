@@ -121,6 +121,7 @@ fun PageCanvas(
     rightToLeft: Boolean = false,
     /** The tapped zone of §5.2's 3x3 grid, already mirrored for a right-to-left book. */
     onTapZone: (TapZone) -> Unit = {},
+    onLongPressPage: ((Int) -> Unit)? = null,
     /**
      * The base layer is decoded and the next frame paints it. This is what "first page rendered"
      * means for §3's budget — the page object existing is not the same as pixels.
@@ -208,8 +209,23 @@ fun PageCanvas(
      * the base stays near screen size and tiles supply the detail.
      */
     maxBaseWidth: Int? = null,
+    lockedScale: Float? = null,
+    onScaleSettled: ((Float) -> Unit)? = null,
 ) {
-    var scale by remember(pageIndex) { mutableFloatStateOf(1f) }
+    var scale by remember(pageIndex) {
+        mutableFloatStateOf(lockedScale?.coerceIn(MIN_SCALE, MAX_SCALE) ?: 1f)
+    }
+    LaunchedEffect(lockedScale, pageIndex) {
+        if (lockedScale != null) {
+            scale = lockedScale.coerceIn(MIN_SCALE, MAX_SCALE)
+        }
+    }
+    val onScaleSettledNow by rememberUpdatedState(onScaleSettled)
+    LaunchedEffect(pageIndex) {
+        snapshotFlow { scale }.collect { currentScale ->
+            onScaleSettledNow?.invoke(currentScale)
+        }
+    }
     // Not state: read only when a double-tap is handed on, and written on every placement.
     val placed = remember { arrayOfNulls<LayoutCoordinates>(1) }
     var offsetX by remember(pageIndex) { mutableFloatStateOf(0f) }
@@ -614,6 +630,7 @@ fun PageCanvas(
             // otherwise leave taps turning pages the old way while swipes already go the new way.
             .pointerInput(pageIndex, fitMode, pagerVertical, rightToLeft, spreadSide) {
                 detectTapGestures(
+                    onLongPress = onLongPressPage?.let { cb -> { cb(pageIndex) } },
                     onDoubleTap = double@{ at ->
                         onDoubleTapInWindow?.let { handOn ->
                             placed[0]?.let { handOn(it.localToWindow(at)) }

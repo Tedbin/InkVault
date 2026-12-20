@@ -13,6 +13,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.List
+import androidx.compose.material.icons.outlined.LibraryAdd
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -58,6 +61,7 @@ internal fun rememberStableStatusBarTop(): Dp {
  * light theme, with back button, title + tabular page subtitle, favourite, GPU enhance, settings.
  */
 @Composable
+@Suppress("LongMethod")
 internal fun ReaderTopBar(
     title: String,
     onSettings: (() -> Unit)?,
@@ -67,6 +71,10 @@ internal fun ReaderTopBar(
     showEnhance: Boolean = false,
     enhanceEnabled: Boolean = false,
     onBack: (() -> Unit)? = null,
+    onTocClick: (() -> Unit)? = null,
+    hasToc: Boolean = false,
+    onSearchClick: (() -> Unit)? = null,
+    onAddToLibrary: (() -> Unit)? = null,
 ) {
     val backDispatcher = LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
     val topInset = rememberStableStatusBarTop()
@@ -102,7 +110,25 @@ internal fun ReaderTopBar(
                     subtitle = subtitle,
                     modifier = Modifier.weight(1f).padding(horizontal = 6.dp),
                 )
-                FavouriteButton(bookId)
+                onTocClick?.let { tocAction ->
+                    IconButton(onClick = tocAction) {
+                        Icon(
+                            Icons.AutoMirrored.Outlined.List,
+                            contentDescription = stringResource(R.string.reader_contents),
+                            tint = if (hasToc) Ink.Accent else Color.White.copy(alpha = 0.55f),
+                        )
+                    }
+                }
+                onSearchClick?.let { searchAction ->
+                    IconButton(onClick = searchAction) {
+                        Icon(
+                            Icons.Outlined.Search,
+                            contentDescription = stringResource(R.string.reader_pdf_search),
+                            tint = Color.White,
+                        )
+                    }
+                }
+                FavouriteButton(bookId, onAddToLibrary = onAddToLibrary)
                 if (showEnhance) EnhanceButton(initialEnabled = enhanceEnabled)
                 onSettings?.let {
                     IconButton(onClick = it) {

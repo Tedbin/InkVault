@@ -235,6 +235,62 @@ def check_real_device_qa_invariants(root: Path) -> list[str]:
     return errors
 
 
+
+
+def check_phase3_issue_invariants(root: Path) -> list[str]:
+    """Static regression gates for GitHub issues #29-#45."""
+    errors: list[str] = []
+
+    checks = [
+        ("feature/reader/src/main/kotlin/com/inkvault/feature/reader/ReaderScreen.kt",
+         "SCREEN_ORIENTATION_UNSPECIFIED", "[#29] ReaderScreen must reset orientation to UNSPECIFIED on exit"),
+        ("feature/library/src/main/kotlin/com/inkvault/feature/library/LibraryRoute.kt",
+         "shouldUseNavigationRailForShortHeight", "[#29] LibraryRoute must use NavigationRail on short landscape viewports"),
+        ("feature/reader/src/main/kotlin/com/inkvault/feature/reader/ReaderChrome.kt",
+         "readerPanelMaxHeightDp", "[#30] ReaderChrome must cap bottom panel height in landscape"),
+        ("feature/library/src/main/kotlin/com/inkvault/feature/library/LibraryRecency.kt",
+         "RecencyBucket", "[#33] LibraryRecency must bucket Recent items into Today / This week / Earlier"),
+        ("feature/reader/src/main/kotlin/com/inkvault/feature/reader/ReaderOptionsViewModel.kt",
+         "availablePageLayouts", "[#34] ReaderChrome must filter PDF-incompatible strip layout"),
+        ("feature/remote/src/main/kotlin/com/inkvault/feature/remote/BrowseViewModel.kt",
+         "toggleMountCurrent", "[#36] BrowseViewModel must support mounting remote folders as library sources"),
+        ("core/model/src/main/kotlin/com/inkvault/model/PageLayout.kt",
+         "autoDualInLandscape", "[#37] PageLayout must support landscape auto double-page spread"),
+        ("core/model/src/main/kotlin/com/inkvault/model/ReaderLayout.kt",
+         "TapZonePreset", "[#38] ReaderLayout must define customizable TapZonePreset"),
+        ("feature/reader/src/main/kotlin/com/inkvault/feature/reader/ReaderTopBar.kt",
+         "onAddToLibrary", "[#39] ReaderTopBar must expose external book Add to library action"),
+        ("feature/settings/src/main/kotlin/com/inkvault/feature/settings/SettingsScreen.kt",
+         "SettingsCategory", "[#40] SettingsScreen must implement two-level category IA"),
+        ("core/data/src/main/kotlin/com/inkvault/core/data/settings/Preferences.kt",
+         "enum class ColorPalette", "[#40] Preferences must separate ColorPalette from NightMode"),
+        ("feature/library/src/main/kotlin/com/inkvault/feature/library/LibraryState.kt",
+         "ReadStatusFilter", "[#41] LibraryState must support ReadStatusFilter"),
+        ("remote/sync/src/main/kotlin/com/inkvault/remote/sync/RemoteServers.kt",
+         "WEBDAV", "[#42] RemoteServers must support WEBDAV and OPDS protocols"),
+        ("core/scan/src/main/kotlin/com/inkvault/core/scan/ComicInfoParser.kt",
+         "ComicInfoMetadata", "[#42] ComicInfoParser must parse ComicInfo.xml metadata"),
+        ("feature/reader/src/main/kotlin/com/inkvault/feature/reader/VolumePrefetchPolicy.kt",
+         "shouldTriggerNextVolumePrefetch", "[#43] VolumePrefetchPolicy must gate Wi-Fi last-20% prefetch"),
+        ("feature/reader/src/main/kotlin/com/inkvault/feature/reader/PdfSearch.kt",
+         "searchPdfPages", "[#44] PdfSearch must provide PDF full-text search"),
+        ("feature/library/src/main/kotlin/com/inkvault/feature/library/ReadingStatsRow.kt",
+         "ReadingAnalyticsDialog", "[#45] ReadingStatsRow must open clickable ReadingAnalyticsDialog"),
+        ("remote/sync/src/main/kotlin/com/inkvault/remote/sync/WebDavProgressSync.kt",
+         "WebDavProgressSync", "[#45] WebDavProgressSync must provide LWW JSON progress sync"),
+    ]
+
+    for rel, needle, msg in checks:
+        f = root / rel
+        if not f.is_file():
+            errors.append(f"{msg} (missing {rel})")
+            continue
+        if needle not in strip_kotlin_comments(f.read_text(encoding="utf-8")):
+            errors.append(msg)
+
+    return errors
+
+
 def self_test() -> int:
     # Verify BackHandler detector catches ungated and accepts gated.
     ungated = 'BackHandler(onBack = { close() })'
@@ -266,6 +322,7 @@ def main(argv: list[str] | None = None) -> int:
     errors += check_zh_cn_parity(root)
     errors += check_regression_invariants(root)
     errors += check_real_device_qa_invariants(root)
+    errors += check_phase3_issue_invariants(root)
 
     if errors:
         for err in errors:

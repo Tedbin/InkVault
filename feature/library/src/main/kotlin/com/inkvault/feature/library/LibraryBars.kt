@@ -1,6 +1,7 @@
 package com.inkvault.feature.library
 
 import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.FilterList
 import androidx.compose.material.icons.automirrored.outlined.Sort
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.slideOutVertically
@@ -110,8 +111,52 @@ internal fun LibrarySearchField(
  */
 @Composable
 internal fun BrowseMenus(state: LibraryUiState, actions: LibraryActions, landscape: Boolean) {
+    ReadStatusFilterMenu(state.readStatusFilter, actions.onReadStatusFilterChange)
     SortMenu(state.sort, actions.onSortChange)
     ViewMenu(state.layout, state.grid, landscape, actions)
+}
+
+@Composable
+private fun ReadStatusFilterMenu(
+    current: ReadStatusFilter,
+    onSelect: (ReadStatusFilter) -> Unit,
+) {
+    val haptics = rememberHaptics()
+    var open by remember { mutableStateOf(false) }
+    Box {
+        FilledTonalIconButton(onClick = { open = true }, modifier = Modifier.size(A11y.MinTouchTarget)) {
+            Icon(
+                Icons.Outlined.FilterList,
+                contentDescription = stringResource(R.string.library_filter_status),
+                tint = if (current != ReadStatusFilter.ALL) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.onSecondaryContainer
+                },
+            )
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            ReadStatusFilter.entries.forEach { option ->
+                DropdownMenuItem(
+                    text = { Text(option.label()) },
+                    leadingIcon = { if (option == current) Icon(Icons.Outlined.Check, contentDescription = null) },
+                    onClick = {
+                        haptics.select()
+                        onSelect(option)
+                        open = false
+                    },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ReadStatusFilter.label(): String = when (this) {
+    ReadStatusFilter.ALL -> stringResource(R.string.library_filter_all)
+    ReadStatusFilter.UNREAD -> stringResource(R.string.library_filter_unread)
+    ReadStatusFilter.READING -> stringResource(R.string.library_filter_reading)
+    ReadStatusFilter.FINISHED -> stringResource(R.string.library_filter_finished)
 }
 
 /** Name, size or date; the active one is checked, and choosing it again flips its direction. */
@@ -198,6 +243,9 @@ private fun SortKey.label(): String = when (this) {
     SortKey.NAME -> stringResource(R.string.library_sort_name)
     SortKey.SIZE -> stringResource(R.string.library_sort_size)
     SortKey.DATE -> stringResource(R.string.library_sort_date)
+    SortKey.LAST_READ -> stringResource(R.string.library_sort_last_read)
+    SortKey.PROGRESS -> stringResource(R.string.library_sort_progress)
+    SortKey.PAGE_COUNT -> stringResource(R.string.library_sort_page_count)
 }
 
 @Composable

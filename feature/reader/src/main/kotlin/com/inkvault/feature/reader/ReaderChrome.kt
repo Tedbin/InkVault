@@ -99,6 +99,7 @@ import com.inkvault.core.ui.tabular
 import com.inkvault.model.FitContext
 import com.inkvault.model.PageTransition
 import com.inkvault.model.ReadingFlow
+import com.inkvault.model.Spreads
 import com.inkvault.model.TocEntry
 import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
@@ -120,6 +121,28 @@ private const val BYTES_PER_MB = 1024.0 * 1024.0
 private const val SEEK_PREVIEW_THUMB_WIDTH_PX = 192
 private val TOP_CHROME_SLIDE_DP = 16.dp
 private val BOTTOM_CHROME_SLIDE_DP = 20.dp
+private const val LANDSCAPE_SHORT_HEIGHT_DP = 500
+private const val LANDSCAPE_CHROME_RESERVE_DP = 196
+private const val MIN_LANDSCAPE_PANEL_HEIGHT_DP = 112
+private const val MAX_LANDSCAPE_PANEL_FRACTION = 0.42f
+private const val PORTRAIT_PANEL_FRACTION = 0.48f
+private const val MIN_PORTRAIT_PANEL_HEIGHT_DP = 180
+
+/**
+ * Maximum height for an expanded reader bottom panel so [ReaderTopBar] always stays visible
+ * and interactive in both portrait and short landscape viewports (#30).
+ */
+internal fun readerPanelMaxHeightDp(screenHeightDp: Int, isLandscape: Boolean): Int {
+    if (isLandscape || screenHeightDp < LANDSCAPE_SHORT_HEIGHT_DP) {
+        val fractionCap = (screenHeightDp * MAX_LANDSCAPE_PANEL_FRACTION).roundToInt()
+        val available = (screenHeightDp - LANDSCAPE_CHROME_RESERVE_DP).coerceAtLeast(MIN_LANDSCAPE_PANEL_HEIGHT_DP)
+        return minOf(available, fractionCap.coerceAtLeast(MIN_LANDSCAPE_PANEL_HEIGHT_DP))
+    }
+    return (screenHeightDp * PORTRAIT_PANEL_FRACTION).roundToInt().coerceAtLeast(MIN_PORTRAIT_PANEL_HEIGHT_DP)
+}
+
+/** Hide adjacent-book skip buttons when neither previous nor next book is available (#34). */
+internal fun shouldShowAdjacentBookButtons(hasPrev: Boolean, hasNext: Boolean): Boolean = hasPrev || hasNext
 
 /**
  * Formats a compact tabular transfer speed + prefetch buffer label for [AbsxNetworkRatePill].
@@ -172,6 +195,14 @@ internal fun ReaderChrome(
     onNextBook: (() -> Unit)? = null,
     transferStatus: ReaderTransferStatus? = null,
     onBack: (() -> Unit)? = null,
+    isPdf: Boolean = false,
+    currentSpread: IntRange? = null,
+    onAddToLibrary: (() -> Unit)? = null,
+    longPressedPage: Int? = null,
+    onDismissLongPress: () -> Unit = {},
+    onExportPage: (suspend (Int) -> Uri?)? = null,
+    onSetPageAsCover: (suspend (Int) -> Boolean)? = null,
+    onSearchClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
     optionsVm: ReaderOptionsViewModel = hiltViewModel(),
 ) {
@@ -191,6 +222,7 @@ internal fun ReaderChrome(
     var dragging by remember { mutableStateOf<Float?>(null) }
     var showJumpDialog by rememberSaveable { mutableStateOf(false) }
     var showThumbGrid by rememberSaveable { mutableStateOf(false) }
+    var showTopToc by rememberSaveable { mutableStateOf(false) }
 
     LaunchedEffect(visible) {
         if (!visible) activePanel = ReaderPanel.NONE
@@ -208,8 +240,15 @@ internal fun ReaderChrome(
     ApplyWindowBrightness(enabled = customBrightnessEnabled, brightness = customBrightness)
 
     val shown = (dragging?.roundToInt() ?: page) + 1
-    val percent = ((shown * 100f) / pageCount.coerceAtLeast(1)).roundToInt().coerceIn(0, 100)
-    val subtitle = "$shown / $pageCount · $percent%"
+    val effectiveSpread = if (dragging != null) {
+        val idx = dragging!!.roundToInt().coerceIn(0, (pageCount - 1).coerceAtLeast(0))
+        idx..idx
+    } else {
+        currentSpread ?: (page..page)
+    }
+    val rangeText = Spreads.formatRange(effectiveSpread, pageCount)
+    val percent = (((effectiveSpread.last + 1) * 100f) / pageCount.coerceAtLeast(1)).roundToInt().coerceIn(0, 100)
+    val subtitle = "$rangeText · $percent%"
     val density = LocalDensity.current
     val topSlidePx = with(density) { TOP_CHROME_SLIDE_DP.roundToPx() }
     val bottomSlidePx = with(density) { BOTTOM_CHROME_SLIDE_DP.roundToPx() }
@@ -234,7 +273,7 @@ internal fun ReaderChrome(
                 .navigationBarsPadding()
                 .padding(bottom = 10.dp),
         ) {
-            MinimalReadingHud(page = shown, pageCount = pageCount, percent = percent)
+            MinimalReadingHud(rangeText = rangeText, percent = percent)
         }
 
         // Real-time transfer-rate micro-pill while prefetching; auto-hides once buffer is full.
@@ -271,6 +310,10 @@ internal fun ReaderChrome(
                 showEnhance = false,
                 enhanceEnabled = enhanceEnabled,
                 onBack = onBack,
+                onTocClick = if (isPdf) { { showTopToc = true } } else null,
+                hasToc = toc.isNotEmpty(),
+                onSearchClick = onSearchClick,
+                onAddToLibrary = onAddToLibrary,
             )
         }
 
@@ -315,6 +358,7 @@ internal fun ReaderChrome(
                 onNextBook = onNextBook,
                 onRequestJump = { showJumpDialog = true },
                 onRequestThumbGrid = if (strip != null) { { showThumbGrid = true } } else null,
+                isPdf = isPdf,
                 optionsVm = optionsVm,
             )
         }
@@ -337,6 +381,22 @@ internal fun ReaderChrome(
                 strip = strip,
                 onJump = onSeek,
                 onDismiss = { showThumbGrid = false },
+            )
+        }
+        if (showTopToc) {
+            ReaderTocDialog(
+                toc = toc,
+                onJump = onSeek,
+                onDismiss = { showTopToc = false },
+            )
+        }
+        if (longPressedPage != null) {
+            PageActionsDialog(
+                pageIndex = longPressedPage,
+                pageCount = pageCount,
+                onExport = { idx -> onExportPage?.invoke(idx) ?: onExport() },
+                onSetCover = onSetPageAsCover,
+                onDismiss = onDismissLongPress,
             )
         }
     }
@@ -363,7 +423,7 @@ private fun ApplyWindowBrightness(enabled: Boolean, brightness: Float) {
 }
 
 @Composable
-private fun MinimalReadingHud(page: Int, pageCount: Int, percent: Int) {
+private fun MinimalReadingHud(rangeText: String, percent: Int) {
     var clock by remember { mutableStateOf(formatCurrentTime()) }
     LaunchedEffect(Unit) {
         while (true) {
@@ -376,7 +436,7 @@ private fun MinimalReadingHud(page: Int, pageCount: Int, percent: Int) {
         shape = RoundedCornerShape(14.dp),
     ) {
         Text(
-            text = stringResource(R.string.reader_hud_status, page, pageCount, percent, clock),
+            text = stringResource(R.string.reader_hud_status_range, rangeText, percent, clock),
             style = MaterialTheme.typography.labelSmall.tabular(),
             color = Color.White.copy(alpha = 0.9f),
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
@@ -443,7 +503,7 @@ private fun formatCurrentTime(): String =
     SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
 
 @Composable
-@Suppress("LongMethod", "LongParameterList")
+@Suppress("LongMethod", "LongParameterList", "CyclomaticComplexMethod")
 private fun BottomReaderChrome(
     page: Int,
     pageCount: Int,
@@ -471,19 +531,23 @@ private fun BottomReaderChrome(
     onNextBook: (() -> Unit)?,
     onRequestJump: () -> Unit,
     onRequestThumbGrid: (() -> Unit)?,
+    isPdf: Boolean = false,
     optionsVm: ReaderOptionsViewModel = hiltViewModel(),
 ) {
     val indicator = stringResource(R.string.reader_page_indicator_desc, shown, pageCount)
     val seekLabel = stringResource(R.string.reader_seek_desc)
-    val maxPanelHeight = (LocalConfiguration.current.screenHeightDp * 0.50f).dp
+    val config = LocalConfiguration.current
+    val compactLandscape = config.screenHeightDp < LANDSCAPE_SHORT_HEIGHT_DP ||
+        config.screenWidthDp > config.screenHeightDp
+    val maxPanelHeight = readerPanelMaxHeightDp(config.screenHeightDp, compactLandscape).dp
     val isRtl = prefs.readingFlow == ReadingFlow.RTL
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .navigationBarsPadding()
-            .padding(horizontal = 12.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+            .padding(horizontal = 12.dp, vertical = if (compactLandscape) 6.dp else 12.dp),
+        verticalArrangement = Arrangement.spacedBy(if (compactLandscape) 6.dp else 8.dp),
     ) {
         // Expandable quick-settings card directly above the floating island
         if (activePanel != ReaderPanel.NONE) {
@@ -510,6 +574,7 @@ private fun BottomReaderChrome(
                             bookId = bookId,
                             prefs = prefs,
                             fitFor = fitFor,
+                            isPdf = isPdf,
                             optionsVm = optionsVm,
                         )
                         ReaderPanel.DISPLAY -> DisplayQuickPanel(
@@ -600,7 +665,7 @@ private fun BottomReaderChrome(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(56.dp)
+                        .height(if (compactLandscape) 48.dp else 56.dp)
                         .padding(horizontal = 8.dp),
                     horizontalArrangement = Arrangement.SpaceEvenly,
                     verticalAlignment = Alignment.CenterVertically,
@@ -665,12 +730,16 @@ private fun SeekBarRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        IconButton(onClick = { onPrevBook?.invoke() }, enabled = onPrevBook != null, modifier = Modifier.size(48.dp)) {
-            Icon(
-                imageVector = Icons.Rounded.SkipPrevious,
-                contentDescription = stringResource(R.string.reader_prev_book),
-                tint = if (onPrevBook != null) Color.White else Color.White.copy(alpha = 0.35f),
-            )
+        val showBookSkip = shouldShowAdjacentBookButtons(onPrevBook != null, onNextBook != null)
+        if (showBookSkip) {
+            IconButton(onClick = { onPrevBook?.invoke() }, enabled = onPrevBook != null,
+                modifier = Modifier.size(48.dp)) {
+                Icon(
+                    imageVector = Icons.Rounded.SkipPrevious,
+                    contentDescription = stringResource(R.string.reader_prev_book),
+                    tint = if (onPrevBook != null) Color.White else Color.White.copy(alpha = 0.35f),
+                )
+            }
         }
         Text(
             text = if (isRtl) "$pageCount" else "$shown",
@@ -696,12 +765,15 @@ private fun SeekBarRow(
             maxLines = 1,
             modifier = pageLabelModifier,
         )
-        IconButton(onClick = { onNextBook?.invoke() }, enabled = onNextBook != null, modifier = Modifier.size(48.dp)) {
-            Icon(
-                imageVector = Icons.Rounded.SkipNext,
-                contentDescription = stringResource(R.string.reader_next_book),
-                tint = if (onNextBook != null) Color.White else Color.White.copy(alpha = 0.35f),
-            )
+        if (showBookSkip) {
+            IconButton(onClick = { onNextBook?.invoke() }, enabled = onNextBook != null,
+                modifier = Modifier.size(48.dp)) {
+                Icon(
+                    imageVector = Icons.Rounded.SkipNext,
+                    contentDescription = stringResource(R.string.reader_next_book),
+                    tint = if (onNextBook != null) Color.White else Color.White.copy(alpha = 0.35f),
+                )
+            }
         }
     }
 }
@@ -750,6 +822,7 @@ private fun LayoutQuickPanel(
     bookId: String,
     prefs: ReaderPrefs,
     fitFor: FitContext?,
+    isPdf: Boolean,
     optionsVm: ReaderOptionsViewModel,
 ) {
     fitFor?.let {
@@ -765,7 +838,7 @@ private fun LayoutQuickPanel(
         style = MaterialTheme.typography.labelMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
-    BookOptionsRow(bookId, prefs, optionsVm)
+    BookOptionsRow(bookId, prefs, optionsVm, isPdf = isPdf)
     if (prefs.transition != PageTransition.NONE) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -843,6 +916,7 @@ private fun DisplayQuickPanel(
 }
 
 @Composable
+@Suppress("LongMethod")
 private fun MoreQuickPanel(
     prefs: ReaderPrefs,
     hudVisible: Boolean,
@@ -888,6 +962,26 @@ private fun MoreQuickPanel(
         )
         Switch(checked = hudVisible, onCheckedChange = onHudVisibleChange)
     }
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = stringResource(R.string.reader_lock_zoom_across_pages),
+            style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.weight(1f),
+        )
+        Switch(
+            checked = prefs.lockZoomAcrossPages,
+            onCheckedChange = optionsVm::setLockZoomAcrossPages,
+        )
+    }
+    Text(
+        text = stringResource(R.string.reader_tap_zones_label),
+        style = MaterialTheme.typography.labelMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    TapZonePresetRow(prefs, optionsVm)
 }
 
 @Composable

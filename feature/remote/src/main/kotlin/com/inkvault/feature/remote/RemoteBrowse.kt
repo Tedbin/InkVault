@@ -8,6 +8,10 @@ import com.inkvault.remote.sync.RemoteServers
 import com.inkvault.remote.sync.SmbServer
 import com.inkvault.remote.sync.KavitaServer
 import com.inkvault.remote.sync.KomgaServer
+import com.inkvault.remote.sync.OpdsClient
+import com.inkvault.remote.sync.OpdsServer
+import com.inkvault.remote.sync.WebDavClient
+import com.inkvault.remote.sync.WebDavServer
 import java.io.IOException
 import java.util.Locale
 import javax.inject.Inject
@@ -58,6 +62,8 @@ class RemoteListingResolver @Inject constructor(
         return when (server) {
             is SmbServer -> if (server.share.isNotBlank()) "${server.host}/${server.share}" else server.host
             is FtpServer -> server.host
+            is WebDavServer -> server.baseUrl
+            is OpdsServer -> server.baseUrl
             is KomgaServer -> server.baseUrl
             is KavitaServer -> server.baseUrl
         }
@@ -67,6 +73,7 @@ class RemoteListingResolver @Inject constructor(
         when (val server = current(serverId)) {
             is SmbServer -> if (server.share.isBlank()) ROOT_PATH else absolutePath(server.path.ifBlank { ROOT_PATH })
             is FtpServer -> absolutePath(server.path.ifBlank { ROOT_PATH })
+            is WebDavServer, is OpdsServer -> ROOT_PATH
             is KomgaServer,
             is KavitaServer,
             -> throw IOException("sync servers hold no files: $serverId")
@@ -95,6 +102,35 @@ class RemoteListingResolver @Inject constructor(
                 ftp.listingTransport(server).use { transport ->
                     transport.listDir(path).map { it.toEntry(path) }
                 }.toDisplayRows()
+            }
+            is WebDavServer -> {
+                WebDavClient.listDirectory(
+                    baseUrl = server.baseUrl,
+                    path = path,
+                    username = server.username,
+                ).map { entry ->
+                    RemoteEntry(
+                        name = entry.name,
+                        path = entry.href,
+                        isDirectory = entry.isDirectory,
+                        sizeBytes = entry.sizeBytes,
+                        lastModifiedMs = entry.lastModifiedMs,
+                    )
+                }.toDisplayRows()
+            }
+            is OpdsServer -> {
+                val targetUrl = if (path == ROOT_PATH) server.baseUrl else path.removePrefix("/")
+                OpdsClient.fetchFeed(
+                    feedUrl = targetUrl,
+                    username = server.username,
+                ).entries.map { entry ->
+                    RemoteEntry(
+                        name = entry.title,
+                        path = entry.subsectionUrl ?: entry.acquisitionUrl ?: "/${entry.id}",
+                        isDirectory = entry.isNavigation,
+                        sizeBytes = 0L,
+                    )
+                }
             }
             is KomgaServer,
             is KavitaServer,

@@ -114,6 +114,7 @@ data class ReaderUiState(
 )
 
 @HiltViewModel
+@Suppress("TooManyFunctions")
 class ReaderViewModel internal constructor(
     @ApplicationContext private val context: Context,
     private val progressDao: ProgressDao,
@@ -681,6 +682,32 @@ class ReaderViewModel internal constructor(
      * written. An archive page is exported byte for byte: re-encoding a scan to export it would
      * lose quality for nothing. A PDF page has no bytes of its own, so it is rendered and encoded.
      */
+    /** Records the currently opened external local file into the library so it appears in Documents/Recent (#39). */
+    fun addCurrentToLibrary(uri: Uri) {
+        val name = _ui.value.title.ifBlank { uri.lastPathSegment.orEmpty() }
+        val fileName = if ('.' in name) name else if (_ui.value.isPdf) "$name.pdf" else name
+        viewModelScope.launch {
+            openedBooks?.record(uri.toString(), fileName, null)
+        }
+    }
+
+    /** Renders [index] and stores it as this book's cached cover thumbnail (#38). */
+    suspend fun setPageAsCover(index: Int): Boolean {
+        val bookId = _ui.value.bookId
+        if (bookId.isEmpty()) return false
+        val bmp = thumbnail(index, 384) ?: return false
+        return withContext(Dispatchers.IO) {
+            runCatching {
+                val dir = java.io.File(context.cacheDir, "custom_covers").apply { mkdirs() }
+                val out = java.io.File(dir, "${bookId.hashCode().toUInt().toString(16)}.jpg")
+                out.outputStream().use { stream ->
+                    bmp.compress(Bitmap.CompressFormat.JPEG, COVER_JPEG_QUALITY, stream)
+                }
+                true
+            }.getOrDefault(false)
+        }
+    }
+
     suspend fun exportPage(index: Int): Uri? {
         val src = source ?: return null
         val title = _ui.value.title
@@ -1033,3 +1060,5 @@ private fun contentsOf(source: Closeable): List<TocEntry> = runCatching {
     }
 }.getOrDefault(emptyList())
 
+
+private const val COVER_JPEG_QUALITY = 90

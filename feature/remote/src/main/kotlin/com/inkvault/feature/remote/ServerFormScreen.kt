@@ -1,3 +1,5 @@
+@file:Suppress("TooManyFunctions")
+
 package com.inkvault.feature.remote
 
 import androidx.compose.foundation.BorderStroke
@@ -141,6 +143,7 @@ private fun FormFields(
     when (form.kind) {
         RemoteKind.SMB -> SmbFields(form, status, isDark, onUpdate)
         RemoteKind.FTP -> FtpFields(form, status, onUpdate)
+        RemoteKind.WEBDAV, RemoteKind.OPDS -> WebDavOpdsFields(form, status, onUpdate)
         RemoteKind.KOMGA, RemoteKind.KAVITA -> SyncFields(form, status, onUpdate)
     }
 }
@@ -245,6 +248,47 @@ private fun FtpFields(
     }
     CheckRow(R.string.remote_use_tls, form.useTls) {
         onUpdate(form.copy(useTls = it))
+    }
+    CheckRow(R.string.remote_allow_cleartext, form.allowCleartext) {
+        onUpdate(form.copy(allowCleartext = it))
+    }
+}
+
+@Composable
+private fun WebDavOpdsFields(
+    form: ServerForm,
+    status: ServerFormStatus,
+    onUpdate: (ServerForm) -> Unit,
+) {
+    FormField(
+        R.string.remote_field_label,
+        form.label,
+        ServerFormViewModel.FIELD_LABEL,
+        status,
+        placeholder = stringResource(R.string.remote_field_label_hint),
+    ) {
+        onUpdate(form.copy(label = it))
+    }
+    FormField(
+        R.string.remote_field_base_url,
+        form.baseUrl,
+        ServerFormViewModel.FIELD_BASE_URL,
+        status,
+        keyboardType = KeyboardType.Uri,
+    ) {
+        onUpdate(form.copy(baseUrl = it))
+    }
+    FormField(R.string.remote_field_username, form.username, ServerFormViewModel.FIELD_USERNAME, status) {
+        onUpdate(form.copy(username = it))
+    }
+    FormField(
+        R.string.remote_field_password,
+        form.password,
+        ServerFormViewModel.FIELD_PASSWORD,
+        status,
+        secret = true,
+    ) {
+        onUpdate(form.copy(password = it))
     }
     CheckRow(R.string.remote_allow_cleartext, form.allowCleartext) {
         onUpdate(form.copy(allowCleartext = it))

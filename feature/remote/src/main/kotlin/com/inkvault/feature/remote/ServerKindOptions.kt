@@ -31,6 +31,8 @@ internal fun selectableKinds(
 internal fun kindLabelRes(kind: RemoteKind): Int = when (kind) {
     RemoteKind.SMB -> R.string.remote_kind_smb
     RemoteKind.FTP -> R.string.remote_kind_ftp
+    RemoteKind.WEBDAV -> R.string.remote_kind_webdav
+    RemoteKind.OPDS -> R.string.remote_kind_opds
     RemoteKind.KOMGA -> R.string.remote_kind_komga
     RemoteKind.KAVITA -> R.string.remote_kind_kavita
 }

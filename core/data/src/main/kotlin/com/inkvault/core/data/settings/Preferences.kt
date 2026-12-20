@@ -9,9 +9,13 @@ import com.inkvault.model.FitModeMemory
 import com.inkvault.model.PageLayout
 import com.inkvault.model.PageTransition
 import com.inkvault.model.ReadingFlow
+import com.inkvault.model.TapZonePreset
 
 /** Night mode, as §5.4 groups it under General. */
 enum class NightMode { OFF, ON, SYSTEM }
+
+/** Orthogonal colour palette independent of dark/light mode policy (#40). */
+enum class ColorPalette { WARM_PAPER, GRAPHITE, DYNAMIC }
 
 /**
  * Reader behaviour the reader itself reads (§5.4, Reader group).
@@ -74,6 +78,14 @@ data class ReaderPrefs(
     val readerExtraDim: Float = 0f,
     /** Always-on minimal page & clock HUD pill when reader chrome is hidden. */
     val readerShowHud: Boolean = true,
+    /** Automatically use dual-page spread in landscape when SINGLE layout is active (#37). */
+    val autoDualPageInLandscape: Boolean = false,
+    /** Shifts spread pairing parity by +1 page for scans with/without a cover page (#37). */
+    val spreadShiftOffset: Boolean = false,
+    /** Customizable 3x3 tap-zone preset (#38). */
+    val tapZonePreset: TapZonePreset = TapZonePreset.CLASSIC,
+    /** Keep current zoom level when turning pages (#44). */
+    val lockZoomAcrossPages: Boolean = false,
 )
 
 /**
@@ -148,6 +160,14 @@ data class AppPrefs(
     val useOriginalFilename: Boolean = false,
     /** The first-launch setup has been seen (finished or skipped): it is shown once, never again. */
     val onboarded: Boolean = false,
+    /** Orthogonal surface/accent palette independent of [nightMode] (#40). */
+    val colorPalette: ColorPalette = ColorPalette.GRAPHITE,
+    /** Whether the Continue Reading carousel strip appears above the Comics grid (#41). */
+    val showContinueReading: Boolean = true,
+    /** Automatically prefetch the next volume over Wi-Fi when reading reaches the last 20% (#43). */
+    val wifiPrefetchNextVolume: Boolean = false,
+    /** Automatically sync reading progress, bookmarks and favourites with configured remote server (#45). */
+    val autoSyncProgress: Boolean = false,
 ) {
     companion object {
         const val DEFAULT_CACHE_MIB: Int = 512

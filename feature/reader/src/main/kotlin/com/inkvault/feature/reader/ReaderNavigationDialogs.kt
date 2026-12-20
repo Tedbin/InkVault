@@ -1,6 +1,18 @@
 package com.inkvault.feature.reader
 
+import android.content.Intent
 import android.graphics.Bitmap
+import android.net.Uri
+import android.widget.Toast
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
+import androidx.compose.material.icons.outlined.Image
+import androidx.compose.material.icons.outlined.SaveAlt
+import androidx.compose.material.icons.outlined.Share
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.platform.LocalContext
+import com.inkvault.model.TocEntry
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -258,4 +270,139 @@ private fun ThumbnailGridCell(
             )
         }
     }
+}
+
+/** Long-press single-page action sheet: save original, share, set as cover, page info (#38). */
+@Composable
+@Suppress("LongMethod")
+internal fun PageActionsDialog(
+    pageIndex: Int,
+    pageCount: Int,
+    onExport: suspend (Int) -> Uri?,
+    onSetCover: (suspend (Int) -> Boolean)?,
+    onDismiss: () -> Unit,
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val savedMsg = stringResource(R.string.reader_page_saved)
+    val coverSetMsg = stringResource(R.string.reader_cover_updated)
+    val failedMsg = stringResource(R.string.reader_page_action_failed)
+    val shareTitle = stringResource(R.string.reader_action_share_page)
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(stringResource(R.string.reader_page_actions_title, pageIndex + 1, pageCount))
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                PageActionRow(
+                    icon = Icons.Outlined.SaveAlt,
+                    label = stringResource(R.string.reader_action_save_original),
+                    onClick = {
+                        scope.launch {
+                            val uri = onExport(pageIndex)
+                            Toast.makeText(
+                                context,
+                                if (uri != null) savedMsg else failedMsg,
+                                Toast.LENGTH_SHORT,
+                            ).show()
+                            onDismiss()
+                        }
+                    },
+                )
+                PageActionRow(
+                    icon = Icons.Outlined.Share,
+                    label = shareTitle,
+                    onClick = {
+                        scope.launch {
+                            val uri = onExport(pageIndex)
+                            if (uri != null) {
+                                val intent = Intent(Intent.ACTION_SEND).apply {
+                                    type = "image/*"
+                                    putExtra(Intent.EXTRA_STREAM, uri)
+                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                }
+                                context.startActivity(Intent.createChooser(intent, shareTitle))
+                            } else {
+                                Toast.makeText(context, failedMsg, Toast.LENGTH_SHORT).show()
+                            }
+                            onDismiss()
+                        }
+                    },
+                )
+                if (onSetCover != null) {
+                    PageActionRow(
+                        icon = Icons.Outlined.Image,
+                        label = stringResource(R.string.reader_action_set_cover),
+                        onClick = {
+                            scope.launch {
+                                val ok = onSetCover(pageIndex)
+                                Toast.makeText(
+                                    context,
+                                    if (ok) coverSetMsg else failedMsg,
+                                    Toast.LENGTH_SHORT,
+                                ).show()
+                                onDismiss()
+                            }
+                        },
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.reader_jump_page_cancel))
+            }
+        },
+    )
+}
+
+@Composable
+private fun PageActionRow(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 8.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, contentDescription = null)
+        Spacer(Modifier.width(12.dp))
+        Text(label, style = MaterialTheme.typography.bodyLarge)
+    }
+}
+
+/** Direct TOC modal opened from the PDF top bar (#39). */
+@Composable
+internal fun ReaderTocDialog(
+    toc: List<TocEntry>,
+    onJump: (Int) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.reader_contents)) },
+        text = {
+            if (toc.isEmpty()) {
+                Text(
+                    stringResource(R.string.reader_toc_empty),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            } else {
+                TocPanel(entries = toc, onJump = { page -> onJump(page); onDismiss() })
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.reader_jump_page_cancel))
+            }
+        },
+    )
 }

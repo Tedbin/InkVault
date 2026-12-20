@@ -123,4 +123,24 @@
     <string name="library_signal_offline_ready">已缓存离线</string>
     <string name="library_hero_subtitle">%1$s · %2$s</string>
     <string name="library_continue_reading_action">继续</string>
+    <string name="library_recency_today">今天</string>
+    <string name="library_recency_this_week">本周</string>
+    <string name="library_recency_earlier">更早</string>
+    <string name="library_sort_last_read">上次阅读时间</string>
+    <string name="library_sort_progress">阅读进度</string>
+    <string name="library_sort_page_count">页数</string>
+    <string name="library_filter_status">按阅读状态筛选</string>
+    <string name="library_filter_all">全部状态</string>
+    <string name="library_filter_unread">未读</string>
+    <string name="library_filter_reading">阅读中</string>
+    <string name="library_filter_finished">已读完</string>
+    <string name="library_book_details">查看详情</string>
+    <string name="library_detail_filename">文件名：%1$s</string>
+    <string name="library_detail_format">格式：%1$s</string>
+    <string name="library_detail_close">关闭</string>
+    <string name="library_analytics_open">打开阅读统计详情</string>
+    <string name="library_analytics_title">阅读统计</string>
+    <string name="library_analytics_weekly_chart">近 7 天阅读页数</string>
+    <string name="library_analytics_heatmap_28d">近 28 天阅读热力图</string>
+    <string name="library_analytics_close">关闭</string>
 </resources>

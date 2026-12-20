@@ -103,6 +103,7 @@ internal data class LibraryActions(
     val onQueryChange: (String) -> Unit,
     val onSectionChange: (HomeSection) -> Unit,
     val onSourceFilterChange: (LibrarySourceFilter) -> Unit = {},
+    val onReadStatusFilterChange: (ReadStatusFilter) -> Unit = {},
     val onLayoutChange: (BrowseLayout) -> Unit,
     val onSortChange: (SortKey) -> Unit,
     val onGridColumns: (Boolean, Int) -> Unit,
@@ -117,6 +118,7 @@ internal fun LibraryViewModel.actions() = LibraryActions(
     onQueryChange = ::onQueryChange,
     onSectionChange = ::onSectionChange,
     onSourceFilterChange = ::onSourceFilterChange,
+    onReadStatusFilterChange = ::onReadStatusFilterChange,
     onLayoutChange = ::onLayoutChange,
     onSortChange = ::onSortChange,
     onGridColumns = ::onGridColumnsChange,
@@ -142,7 +144,13 @@ internal fun LibraryScreen(
     val haptics = rememberHaptics()
     // §7: one declaration adapts to bottom bar, rail or drawer across phone, tablet and foldable.
     // Where it would be a bottom bar (a phone), the floating capsule stands in for it instead.
-    val suite = NavigationSuiteScaffoldDefaults.calculateFromAdaptiveInfo(currentWindowAdaptiveInfo())
+    val config = LocalConfiguration.current
+    val baseSuite = NavigationSuiteScaffoldDefaults.calculateFromAdaptiveInfo(currentWindowAdaptiveInfo())
+    val suite = if (shouldUseNavigationRailForShortHeight(config.screenWidthDp, config.screenHeightDp)) {
+        NavigationSuiteType.NavigationRail
+    } else {
+        baseSuite
+    }
     val floating = suite == NavigationSuiteType.NavigationBar
     Box(modifier) {
         NavigationSuiteScaffold(
@@ -214,7 +222,7 @@ private fun LibraryBody(
                     label = "bar",
                 ) { selecting ->
                     if (selecting) {
-                        SelectionTopBar(state, actions)
+                        SelectionTopBar(state, actions, onOpenBook = onOpenBook)
                     } else {
                         LibraryTopBar(state.section, onOpenSettings, onOpenRemote, onOpenFile)
                     }
@@ -387,3 +395,12 @@ private fun SeriesOrShelf(
         }
     }
 }
+
+private const val SHORT_LANDSCAPE_HEIGHT_DP = 500
+
+/**
+ * Uses a side [NavigationSuiteType.NavigationRail] on short landscape phone viewports so the
+ * floating bottom bar never consumes vertical shelf height (#29).
+ */
+internal fun shouldUseNavigationRailForShortHeight(screenWidthDp: Int, screenHeightDp: Int): Boolean =
+    screenHeightDp < SHORT_LANDSCAPE_HEIGHT_DP && screenWidthDp > screenHeightDp

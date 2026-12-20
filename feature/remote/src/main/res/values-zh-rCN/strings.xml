@@ -84,4 +84,13 @@
     <string name="remote_field_label_hint">例如：家中 NAS 漫画库</string>
     <string name="remote_field_share_optional">默认共享名（选填）</string>
     <string name="remote_field_path_optional">默认子路径（选填）</string>
+    <string name="remote_pin_folder">固定为快捷目录</string>
+    <string name="remote_unpin_folder">取消固定快捷目录</string>
+    <string name="remote_mount_folder">加入书库扫描源</string>
+    <string name="remote_unmount_folder">移出书库扫描源</string>
+    <string name="remote_download_offline">下载到本地离线阅读</string>
+    <string name="remote_offline_queued">已加入离线下载队列</string>
+    <string name="remote_kind_webdav">WebDAV</string>
+    <string name="remote_kind_opds">OPDS 目录</string>
+    <string name="remote_offline_ready">已离线缓存</string>
 </resources>

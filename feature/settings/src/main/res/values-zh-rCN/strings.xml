@@ -129,4 +129,23 @@
     <string name="settings_storage_cache_summary">已占用磁盘缓存：%1$s</string>
     <string name="settings_storage_cache_clear">清理缓存</string>
     <string name="settings_storage_cache_cleared">缓存已清理</string>
+    <string name="settings_theme_dynamic_palette">动态莫奈</string>
+    <string name="settings_cat_appearance">外观与主题</string>
+    <string name="settings_cat_appearance_desc">配色方案、深色模式策略、OLED 纯黑</string>
+    <string name="settings_cat_library">书库与扫描</string>
+    <string name="settings_cat_library_desc">本地文件夹、压缩包识别、封面与书架展示</string>
+    <string name="settings_cat_reader">阅读器默认设置</string>
+    <string name="settings_cat_reader_desc">阅读方向、排版、按键与画质增强</string>
+    <string name="settings_cat_remote_sync">远程与同步</string>
+    <string name="settings_cat_remote_sync_desc">SMB/FTP/WebDAV 服务器、Wi-Fi 预缓存与进度同步</string>
+    <string name="settings_cat_storage">存储与缓存</string>
+    <string name="settings_cat_storage_desc">解码缓存上限与封面磁盘缓存清理</string>
+    <string name="settings_cat_backup_about">备份与关于</string>
+    <string name="settings_cat_backup_about_desc">导入导出备份、应用版本与开源许可</string>
+    <string name="settings_show_continue_reading">显示「继续阅读」横滑区</string>
+    <string name="settings_show_continue_reading_desc">在漫画书架网格上方展示「继续阅读」快捷横滑栏。</string>
+    <string name="settings_wifi_prefetch_next">Wi-Fi 下自动预缓存下一卷</string>
+    <string name="settings_wifi_prefetch_next_desc">阅读至当前卷最后 20% 时，在 Wi-Fi 环境下后台预下载下一卷。</string>
+    <string name="settings_auto_sync_progress">自动同步阅读进度</string>
+    <string name="settings_auto_sync_progress_desc">自动向已配置的远程服务器同步阅读进度、书签与收藏。</string>
 </resources>

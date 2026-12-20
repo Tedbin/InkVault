@@ -18,25 +18,25 @@ class ServerKindOptionsTest {
 
     @Test fun `adding a server offers only file servers while sync is off`() {
         assertEquals(
-            listOf(RemoteKind.SMB, RemoteKind.FTP),
+            listOf(RemoteKind.SMB, RemoteKind.FTP, RemoteKind.WEBDAV, RemoteKind.OPDS),
             selectableKinds(RemoteKind.SMB, offerSyncKinds = false),
         )
         assertEquals(
-            listOf(RemoteKind.SMB, RemoteKind.FTP),
+            listOf(RemoteKind.SMB, RemoteKind.FTP, RemoteKind.WEBDAV, RemoteKind.OPDS),
             selectableKinds(RemoteKind.FTP, offerSyncKinds = false),
         )
     }
 
     @Test fun `editing a saved Komga server still lists Komga`() {
         assertEquals(
-            listOf(RemoteKind.SMB, RemoteKind.FTP, RemoteKind.KOMGA),
+            listOf(RemoteKind.SMB, RemoteKind.FTP, RemoteKind.WEBDAV, RemoteKind.OPDS, RemoteKind.KOMGA),
             selectableKinds(RemoteKind.KOMGA, offerSyncKinds = false),
         )
     }
 
     @Test fun `editing a saved Kavita server still lists Kavita`() {
         assertEquals(
-            listOf(RemoteKind.SMB, RemoteKind.FTP, RemoteKind.KAVITA),
+            listOf(RemoteKind.SMB, RemoteKind.FTP, RemoteKind.WEBDAV, RemoteKind.OPDS, RemoteKind.KAVITA),
             selectableKinds(RemoteKind.KAVITA, offerSyncKinds = false),
         )
     }

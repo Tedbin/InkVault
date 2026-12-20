@@ -12,7 +12,7 @@ data class Series(
     val size: Int get() = books.size
 }
 
-enum class SortKey { NAME, SIZE, DATE }
+enum class SortKey { NAME, SIZE, DATE, LAST_READ, PROGRESS, PAGE_COUNT }
 
 /**
  * Turns a flat scan into the shelves, ordering and search the library screens need (§5.1).
@@ -68,6 +68,7 @@ object LibraryIndex {
             )
             SortKey.SIZE -> books.sortedBy { it.sizeBytes }
             SortKey.DATE -> books.sortedBy { File(it.path).lastModified() }
+            SortKey.LAST_READ, SortKey.PROGRESS, SortKey.PAGE_COUNT -> books.sortedBy { File(it.path).lastModified() }
         }
         return if (ascending) ordered else ordered.reversed()
     }

@@ -97,6 +97,11 @@ internal class LibraryViewModel @Inject constructor(
             }
         }
         viewModelScope.launch {
+            prefs.appPrefs.map { it.showContinueReading }.distinctUntilChanged().collect { show ->
+                _ui.update { it.copy(showContinueReading = show) }
+            }
+        }
+        viewModelScope.launch {
             prefs.appPrefs.map { it.locations }.distinctUntilChanged().collectLatest { locations ->
                 val fileRoots = locations.filterNot { it.startsWith("content:") || it.startsWith("android:") }
                     .mapNotNull { path ->
@@ -173,6 +178,10 @@ internal class LibraryViewModel @Inject constructor(
     fun onSectionChange(section: HomeSection) {
         // Leaving a section with rows ticked would strand a selection the user can no longer see.
         _ui.update { it.clearSelection().copy(section = section).recomputed() }
+    }
+
+    fun onReadStatusFilterChange(filter: ReadStatusFilter) {
+        _ui.update { it.copy(readStatusFilter = filter).recomputed() }
     }
 
     fun onSourceFilterChange(filter: LibrarySourceFilter) {

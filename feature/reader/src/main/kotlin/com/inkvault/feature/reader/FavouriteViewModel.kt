@@ -8,6 +8,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.outlined.LibraryAdd
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.runtime.Composable
@@ -42,10 +43,25 @@ class FavouriteViewModel @Inject constructor(private val facts: BookFactsDao) : 
  * a confirming haptic.
  */
 @Composable
-internal fun FavouriteButton(bookId: String, vm: FavouriteViewModel = hiltViewModel()) {
+internal fun FavouriteButton(
+    bookId: String,
+    vm: FavouriteViewModel = hiltViewModel(),
+    onAddToLibrary: (() -> Unit)? = null,
+) {
     if (bookId.isEmpty()) return
     val favourite by remember(bookId) { vm.favourite(bookId) }.collectAsStateWithLifecycle(null)
-    val current = favourite ?: return
+    val current = favourite
+    if (current == null) {
+        onAddToLibrary?.let { add ->
+            IconButton(onClick = add) {
+                Icon(
+                    Icons.Outlined.LibraryAdd,
+                    contentDescription = stringResource(R.string.reader_add_to_library),
+                )
+            }
+        }
+        return
+    }
     val haptics = rememberHaptics()
     IconButton(onClick = {
         haptics.confirm()
