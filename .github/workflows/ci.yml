@@ -300,7 +300,7 @@ jobs:
       # rather than only in a log nobody opens.
       - name: Upload detekt SARIF
         if: (success() || failure()) && hashFiles('build/reports/detekt/detekt.sarif') != ''
-        uses: github/codeql-action/upload-sarif@v4.38.0
+        uses: github/codeql-action/upload-sarif@v4.39.7
         continue-on-error: true
         with:
           sarif_file: build/reports/detekt/detekt.sarif
