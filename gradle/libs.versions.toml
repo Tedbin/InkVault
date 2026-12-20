@@ -27,7 +27,7 @@ profileinstaller     = "1.4.1"
 junit                = "4.13.2"
 androidxTestExt      = "1.3.0"
 androidxTestRunner   = "1.7.0"
-uiautomator          = "2.4.0"
+uiautomator          = "2.4.1"
 # Robolectric runs Room on the JVM, so DAO and migration tests need no device. Test-only.
 robolectric          = "4.17"
 # roborazzi: JVM Compose screenshot & layout regression tests over Robolectric RNG.
