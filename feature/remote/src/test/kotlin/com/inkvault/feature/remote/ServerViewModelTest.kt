@@ -402,4 +402,29 @@ class ServerViewModelTest {
         assertNull(tested.testResult)
     }
 
+    @Test fun `discovered LAN host prefills SMB host and label when creating new server`() = runTest {
+        val servers = stores()
+        val viewModel = ServerFormViewModel(
+            SavedStateHandle(mapOf("host" to "192.168.11.100", "label" to "NAS-Home")),
+            servers,
+            secrets(),
+            KomgaConnectionProbe(FakeHttp()),
+            KavitaConnectionProbe(FakeHttp()),
+            FtpConnectionProbe(),
+            SmbConnectionTester(),
+        )
+        val form = viewModel.form.value
+        assertNull(form.serverId)
+        assertEquals(RemoteKind.SMB, form.kind)
+        assertEquals("192.168.11.100", form.host)
+        assertEquals("NAS-Home", form.label)
+    }
+
+    @Test fun `serverFormRoute encodes optional serverId, host, and label`() {
+        assertEquals("remote/form", serverFormRoute())
+        assertEquals("remote/form?serverId=srv-1", serverFormRoute(serverId = "srv-1"))
+        val discovered = serverFormRoute(host = "192.168.11.100", label = "Home NAS")
+        assertTrue(discovered.contains("host=192.168.11.100"))
+        assertTrue(discovered.contains("label=Home%20NAS"))
+    }
 }

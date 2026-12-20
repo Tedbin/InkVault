@@ -1033,19 +1033,31 @@ private suspend fun batchPageBytes(
     requested: MutableList<List<Int>>,
     consulted: MutableList<Any?>,
 ): Map<Int, ByteArray?>? {
-requested += pages
-consulted += source
-val archive = source as? LibArchiveSource ?: return null
-return runInterruptible(DecodeDispatchers.extract) {
-    runCatching {
-        archive.openPages(pages).mapIndexedNotNull { i, stream ->
-            // readBytes on a ByteArrayInputStream, but the contract is a generic
-            // InputStream and a source could return a slower one.
-            val bytes = stream?.use { it.readBytes() }
-            if (bytes != null) pages[i] to bytes else null
-        }.toMap()
-    }.getOrNull()
-}
+    requested += pages
+    consulted += source
+    return when (source) {
+        is com.inkvault.source.pdf.RenderedPageSource -> {
+            // Issue #49: warm the next 1-2 remote PDF pages' SMB blocks in the bounded native LRU
+            // cache outside g_pdfium so page turns hit memory instead of blocking on SMB RTTs.
+            runInterruptible(DecodeDispatchers.extract) {
+                pages.take(PDF_PREFETCH_PAGES).forEach { page ->
+                    runCatching { source.prefetchPage(page) }
+                }
+            }
+            null
+        }
+        is LibArchiveSource -> runInterruptible(DecodeDispatchers.extract) {
+            runCatching {
+                source.openPages(pages).mapIndexedNotNull { i, stream ->
+                    // readBytes on a ByteArrayInputStream, but the contract is a generic
+                    // InputStream and a source could return a slower one.
+                    val bytes = stream?.use { it.readBytes() }
+                    if (bytes != null) pages[i] to bytes else null
+                }.toMap()
+            }.getOrNull()
+        }
+        else -> null
+    }
 }
 
 /**
@@ -1062,3 +1074,4 @@ private fun contentsOf(source: Closeable): List<TocEntry> = runCatching {
 
 
 private const val COVER_JPEG_QUALITY = 90
+private const val PDF_PREFETCH_PAGES = 2

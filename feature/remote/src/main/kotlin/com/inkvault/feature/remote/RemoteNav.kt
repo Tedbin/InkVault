@@ -14,8 +14,22 @@ import com.inkvault.core.ui.Motion
 /** Server list entry point the lead attaches to the app graph; MainActivity stays lead-owned. */
 const val REMOTE_LIST_ROUTE = "remote"
 
-/** Add-and-edit form; absent `serverId` means a new server. */
-const val REMOTE_FORM_ROUTE = "remote/form?serverId={serverId}"
+/** Add-and-edit form; absent `serverId` means a new server; optional `host`/`label` prefill SMB (#47). */
+const val REMOTE_FORM_ROUTE = "remote/form?serverId={serverId}&host={host}&label={label}"
+
+/** Builds a navigation route to [ServerFormScreen] with optional edit id or LAN-discovered host/label prefill (#47). */
+fun serverFormRoute(
+    serverId: String? = null,
+    host: String? = null,
+    label: String? = null,
+): String {
+    val params = buildList {
+        if (!serverId.isNullOrBlank()) add("serverId=${Uri.encode(serverId)}")
+        if (!host.isNullOrBlank()) add("host=${Uri.encode(host)}")
+        if (!label.isNullOrBlank()) add("label=${Uri.encode(label)}")
+    }
+    return if (params.isEmpty()) "remote/form" else "remote/form?${params.joinToString("&")}"
+}
 
 /** Folder browser for one file server, with its start folder as an optional argument. */
 const val REMOTE_BROWSE_BASE = "remote/browse"
@@ -39,15 +53,18 @@ fun browseRoute(serverId: String, path: String? = null): String {
  */
 fun NavGraphBuilder.remoteDestination(
     onOpenForm: (String?) -> Unit = {},
+    onAddDiscovered: (DiscoveredSmbServer) -> Unit = { onOpenForm(null) },
     onFormDone: () -> Unit = {},
     onOpenBrowse: (String) -> Unit = {},
     onOpenBook: (String) -> Unit = {},
     onBrowseBack: () -> Unit = {},
     onListBack: (() -> Unit)? = null,
+    paused: Boolean = false,
 ) {
     composable(REMOTE_LIST_ROUTE) {
         ServerListScreen(
             onAddServer = { onOpenForm(null) },
+            onAddDiscovered = onAddDiscovered,
             onEditServer = { onOpenForm(it) },
             onOpenServer = onOpenBrowse,
             onBack = onListBack,
@@ -55,10 +72,7 @@ fun NavGraphBuilder.remoteDestination(
     }
     composable(
         REMOTE_FORM_ROUTE,
-        arguments = listOf(navArgument("serverId") {
-            type = NavType.StringType
-            nullable = true
-        }),
+        arguments = remoteFormArguments(),
         enterTransition = {
             slideInVertically(Motion.sharedAxisSlide()) { it / MODAL_SLIDE_DIVISOR } + fadeIn(Motion.sharedAxisFadeIn())
         },
@@ -87,9 +101,18 @@ fun NavGraphBuilder.remoteDestination(
         ),
     ) {
         BrowseScreen(
+            paused = paused,
             onOpenBook = onOpenBook,
             onBack = onBrowseBack,
         )
+    }
+}
+
+private fun remoteFormArguments() = listOf("serverId", "host", "label").map { name ->
+    navArgument(name) {
+        type = NavType.StringType
+        nullable = true
+        defaultValue = null
     }
 }
 

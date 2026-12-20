@@ -184,6 +184,14 @@ class BrowseViewModel private constructor(
         if (entry.isDirectory) {
             openDir(entry.path)
         } else {
+            // Issue #46: persist the active subfolder before launching the reader so returning
+            // (including after process death) restores the exact folder rather than root.
+            currentPath()?.let { activePath ->
+                savedStateHandle[KEY_PATH] = Uri.encode(activePath)
+                viewModelScope.launch {
+                    runCatchingCancellable { history.saveDir(serverId, activePath) }
+                }
+            }
             val siblings = orderedBooks ?: (state.value as? BrowseState.Content)
                 ?.entries
                 ?.filter { !it.isDirectory }

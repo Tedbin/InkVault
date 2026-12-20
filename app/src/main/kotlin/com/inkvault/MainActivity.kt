@@ -50,6 +50,7 @@ import com.inkvault.feature.reader.ReaderViewModel
 import com.inkvault.feature.remote.REMOTE_LIST_ROUTE
 import com.inkvault.feature.remote.browseRoute
 import com.inkvault.feature.remote.remoteDestination
+import com.inkvault.feature.remote.serverFormRoute
 import com.inkvault.feature.settings.SETTINGS_ROUTE
 import com.inkvault.feature.settings.SettingsScreen
 import com.inkvault.feature.settings.settingsDestination
@@ -137,11 +138,8 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-/** Routes of the app graph. The reader carries its book's Uri, encoded, as its only argument. */
+/** Home route of the app graph; all books open in the unified OverlaySheet above it (#46). */
 private const val LIBRARY_ROUTE = "library"
-private const val READER_ROUTE = "reader/{uri}"
-
-private fun readerRoute(uri: Uri) = "reader/${Uri.encode(uri.toString())}"
 
 /** A library row's path: a document Uri as it stands, a device path as a file Uri. */
 internal fun bookUri(path: String): Uri =
@@ -156,10 +154,14 @@ internal fun bookUri(path: String): Uri =
 private fun NavGraphBuilder.remoteDestinations(
     nav: NavHostController,
     onOpenBook: (Uri) -> Unit,
+    paused: Boolean,
 ) {
     remoteDestination(
         onOpenForm = { id ->
-            nav.navigate(if (id == null) "remote/form" else "remote/form?serverId=$id")
+            nav.navigate(serverFormRoute(serverId = id))
+        },
+        onAddDiscovered = { discovered ->
+            nav.navigate(serverFormRoute(host = discovered.host, label = discovered.name))
         },
         onFormDone = { nav.popBackStack() },
         onOpenBrowse = { serverId ->
@@ -170,6 +172,7 @@ private fun NavGraphBuilder.remoteDestinations(
         },
         onBrowseBack = { nav.popBackStack() },
         onListBack = { nav.popBackStack() },
+        paused = paused,
     )
 }
 
@@ -206,7 +209,7 @@ private fun Root(directUri: Uri? = null, vm: ShellViewModel = hiltViewModel()) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val readerVm: ReaderViewModel = hiltViewModel(context as ComponentActivity)
     var resume by remember { mutableStateOf<Uri?>(null) }
-    var openBook by rememberSaveable { mutableStateOf<String?>(null) }
+    var openBook by rememberSaveable { mutableStateOf(directUri?.toString()) }
     var settingsOpen by rememberSaveable { mutableStateOf(false) }
 
     // Covered until a sheet has fully left so the hidden Library grid does not recompose mid-exit.
@@ -236,7 +239,7 @@ private fun Root(directUri: Uri? = null, vm: ShellViewModel = hiltViewModel()) {
     }
 
     Box(Modifier.fillMaxSize()) {
-        AxisNavHost(nav, if (directUri != null) readerRoute(directUri) else LIBRARY_ROUTE) {
+        AxisNavHost(nav, LIBRARY_ROUTE) {
             composable(LIBRARY_ROUTE) {
                 LaunchedEffect(Unit) { vm.rescanLocations() }
                 LibraryRoute(
@@ -249,35 +252,16 @@ private fun Root(directUri: Uri? = null, vm: ShellViewModel = hiltViewModel()) {
                     paused = bookCovers || settingsCovers,
                 )
             }
-            composable(READER_ROUTE) { entry ->
-                val uri = entry.arguments?.getString("uri")?.let { raw ->
-                    Uri.parse(if (raw.contains("://")) raw else Uri.decode(raw))
-                }
-                if (uri != null) {
-                    val openFromReader: (Uri) -> Unit = { target ->
-                        if (target.scheme == "inkvault-remote") {
-                            nav.navigate("reader/${Uri.encode(target.toString())}") {
-                                popUpTo(READER_ROUTE) { inclusive = true }
-                            }
-                        } else {
-                            openOverLibrary(target)
-                        }
-                    }
-                    ReaderDestination(
-                        uri = uri,
-                        readerVm = readerVm,
-                        vm = vm,
-                        open = openFromReader,
-                        onSettings = { nav.navigate(SETTINGS_ROUTE) },
-                    )
-                }
-            }
             settingsDestination(
                 onOpenRemote = { nav.navigate(REMOTE_LIST_ROUTE) },
                 onAddLocation = { folderPicker.launch(null) },
                 onBack = { nav.popBackStack() },
             )
-            remoteDestinations(nav, onOpenBook = openInOverlay)
+            remoteDestinations(
+                nav = nav,
+                onOpenBook = openInOverlay,
+                paused = bookCovers || settingsCovers,
+            )
         }
 
         // Unified reader sheet for both local books and SMB remote books (#25).

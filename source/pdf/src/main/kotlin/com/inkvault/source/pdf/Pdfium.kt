@@ -55,6 +55,9 @@ internal object Pdfium {
         bitmap: Bitmap,
     ): Boolean
 
+    /** Warms remote SMB blocks for [pageIndex] into the bounded native LRU cache (#49). */
+    @JvmStatic external fun nativePrefetchPage(handle: Long, pageIndex: Int): Boolean
+
     /** `{String[] titles, int[] depths, int[] pageIndices}`, equal length, pre-order. */
     @JvmStatic external fun nativeOutline(handle: Long): Array<Any>?
 }

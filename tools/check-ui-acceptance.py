@@ -288,6 +288,48 @@ def check_phase3_issue_invariants(root: Path) -> list[str]:
         if needle not in strip_kotlin_comments(f.read_text(encoding="utf-8")):
             errors.append(msg)
 
+    # Phase 4 (#46-#49) regression gates
+    main_act = root / "app/src/main/kotlin/com/inkvault/MainActivity.kt"
+    if main_act.is_file():
+        src = strip_kotlin_comments(main_act.read_text(encoding="utf-8"))
+        if "READER_ROUTE" in src:
+            errors.append("[#46] MainActivity.kt must unify all reader launches on OverlaySheet without READER_ROUTE")
+
+    browse_screen = root / "feature/remote/src/main/kotlin/com/inkvault/feature/remote/BrowseScreen.kt"
+    if browse_screen.is_file():
+        src = strip_kotlin_comments(browse_screen.read_text(encoding="utf-8"))
+        if "!paused &&" not in src:
+            errors.append("[#46] BrowseScreen.kt must disable BackHandler while paused/covered by OverlaySheet")
+
+    remote_nav = root / "feature/remote/src/main/kotlin/com/inkvault/feature/remote/RemoteNav.kt"
+    if remote_nav.is_file():
+        src = strip_kotlin_comments(remote_nav.read_text(encoding="utf-8"))
+        if "serverFormRoute" not in src or "host={host}" not in src:
+            errors.append("[#47] RemoteNav.kt must expose serverFormRoute with host/label prefill arguments")
+
+    form_screen = root / "feature/remote/src/main/kotlin/com/inkvault/feature/remote/ServerFormScreen.kt"
+    if form_screen.is_file():
+        src = strip_kotlin_comments(form_screen.read_text(encoding="utf-8"))
+        for token, msg in (
+            ("navigationIcon =", "[#48] ServerFormScreen.kt must include TopAppBar navigationIcon back arrow"),
+            ("FlowRow(", "[#48] ServerFormScreen.kt must use wrapping FlowRow for protocol chips"),
+            ("OutlinedTextFieldDefaults.colors(", "[#48] ServerFormScreen.kt must set explicit OLED OutlinedTextFieldDefaults.colors"),
+            ("bottomBar =", "[#48] ServerFormScreen.kt must pin Test/Save actions in Scaffold bottomBar"),
+        ):
+            if token not in src:
+                errors.append(msg)
+
+    pdf_jni = root / "source/pdf/src/main/cpp/pdfium_jni.c"
+    if pdf_jni.is_file():
+        src = pdf_jni.read_text(encoding="utf-8")
+        for token, msg in (
+            ("REMOTE_CACHE_MAX_BYTES", "[#49] pdfium_jni.c must bound remote block cache with REMOTE_CACHE_MAX_BYTES LRU cap"),
+            ("(256u * 1024u)", "[#49] pdfium_jni.c must align REMOTE_BLOCK_SIZE to 256 KiB SMB buffer"),
+            ("nativePrefetchPage", "[#49] pdfium_jni.c must export nativePrefetchPage for background remote PDF warming"),
+        ):
+            if token not in src:
+                errors.append(msg)
+
     return errors
 
 

@@ -96,5 +96,14 @@ class PdfRenderPriorityContractTest {
             override fun close() = Unit
         }
         assertTrue(impl.pageCount == 1)
+        impl.prefetchPage(0)
+    }
+
+    @Test fun `RenderedPageSource exposes prefetchPage hook for remote PDF warming`() {
+        val method = RenderedPageSource::class.java.getDeclaredMethod(
+            "prefetchPage",
+            Int::class.javaPrimitiveType,
+        )
+        assertTrue(method.returnType == Void.TYPE)
     }
 }

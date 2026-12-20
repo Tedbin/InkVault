@@ -83,6 +83,7 @@ import com.inkvault.remote.sync.SmbServer
 fun ServerListScreen(
     viewModel: ServerListViewModel = hiltViewModel(),
     onAddServer: () -> Unit = {},
+    onAddDiscovered: (DiscoveredSmbServer) -> Unit = { onAddServer() },
     onEditServer: (String) -> Unit = {},
     onOpenServer: (String) -> Unit = {},
     onBack: (() -> Unit)? = null,
@@ -161,7 +162,7 @@ fun ServerListScreen(
             scanning = scanning,
             discovered = discovered,
             onToggleScan = { scanning = !scanning },
-            onAddDiscovered = { onAddServer() },
+            onAddDiscovered = onAddDiscovered,
             onRefresh = viewModel::refresh,
             onRetry = viewModel::retry,
             onEditServer = onEditServer,
@@ -406,8 +407,10 @@ private fun ServerRows(
                 isDark = isDark,
                 scanning = scanning,
                 discovered = discovered,
+                savedServers = servers,
                 onToggleScan = onToggleScan,
                 onAdd = onAddDiscovered,
+                onOpenExisting = onOpen,
             )
         }
     }
@@ -418,8 +421,10 @@ private fun LanDiscoveryCard(
     isDark: Boolean,
     scanning: Boolean,
     discovered: List<DiscoveredSmbServer>,
+    savedServers: List<RemoteServer>,
     onToggleScan: () -> Unit,
     onAdd: (DiscoveredSmbServer) -> Unit,
+    onOpenExisting: (String) -> Unit,
 ) {
     val panelColor = if (isDark) Ink.Panel else MaterialTheme.colorScheme.surfaceContainer
     val hairlineColor = if (isDark) Ink.Hairline else MaterialTheme.colorScheme.outlineVariant
@@ -479,16 +484,27 @@ private fun LanDiscoveryCard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             } else {
+                val savedSmbByHost = remember(savedServers) {
+                    savedServers.filterIsInstance<SmbServer>()
+                        .associateBy { it.host.trim().lowercase(java.util.Locale.ROOT) }
+                }
                 discovered.forEach { host ->
-                    val addText = stringResource(R.string.remote_discovery_add)
+                    val existing = savedSmbByHost[host.host.trim().lowercase(java.util.Locale.ROOT)]
+                    val actionText = stringResource(
+                        if (existing != null) R.string.remote_discovery_added else R.string.remote_discovery_add,
+                    )
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(min = 48.dp)
-                            .clickable { onAdd(host) },
+                            .clickable {
+                                if (existing != null) onOpenExisting(existing.id) else onAdd(host)
+                            },
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        AbsxSignalDot(kind = AbsxSignalKind.ONLINE)
+                        AbsxSignalDot(
+                            kind = if (existing != null) AbsxSignalKind.OFFLINE_READY else AbsxSignalKind.ONLINE,
+                        )
                         Spacer(Modifier.width(8.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
@@ -506,9 +522,13 @@ private fun LanDiscoveryCard(
                             )
                         }
                         Text(
-                            text = addText,
+                            text = actionText,
                             style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurface,
+                            color = if (existing != null) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurface
+                            },
                             modifier = Modifier.padding(horizontal = 8.dp),
                         )
                     }

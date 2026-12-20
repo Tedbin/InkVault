@@ -30,8 +30,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
@@ -121,6 +123,7 @@ private enum class BrowseSort(val order: BrowseSortOrder, val ascending: Boolean
 @Composable
 fun BrowseScreen(
     viewModel: BrowseViewModel = hiltViewModel(),
+    paused: Boolean = false,
     onOpenBook: (String) -> Unit = {},
     onBack: () -> Unit = {},
 ) {
@@ -137,6 +140,8 @@ fun BrowseScreen(
     var searchActive by rememberSaveable { mutableStateOf(false) }
     var searchQuery by rememberSaveable { mutableStateOf("") }
     var sortMenuOpen by remember { mutableStateOf(false) }
+    val listStates = remember { mutableMapOf<String, LazyListState>() }
+    val gridStates = remember { mutableMapOf<String, LazyGridState>() }
 
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val canvasColor = MaterialTheme.colorScheme.background
@@ -163,10 +168,10 @@ fun BrowseScreen(
         }
     }
 
-    // Issue #26: disable BackHandler at the server root so Android Predictive Back delegates
-    // directly to NavHost and previews the previous destination instead of snapping out.
+    // Issue #26 & #46: disable BackHandler when covered by OverlaySheet (paused) or at server
+    // root so Predictive Back targets the active reader/sheet or NavHost without interference.
     val canGoUp = state.canGoUp()
-    BackHandler(enabled = searchActive || canGoUp) {
+    BackHandler(enabled = !paused && (searchActive || canGoUp)) {
         if (searchActive) {
             searchQuery = ""
             searchActive = false
@@ -336,7 +341,9 @@ fun BrowseScreen(
                 BrowseBody(
                     state = shownState,
                     covers = covers,
-                        gridMode = gridMode,
+                    listStates = listStates,
+                    gridStates = gridStates,
+                    gridMode = gridMode,
                     sortMode = sortMode,
                     searchQuery = searchQuery,
                     onFolder = { path ->
@@ -538,6 +545,8 @@ private fun titleFor(state: BrowseState): String {
 private fun BrowseBody(
     state: BrowseState,
     covers: Map<String, CoverState>,
+    listStates: MutableMap<String, LazyListState>,
+    gridStates: MutableMap<String, LazyGridState>,
     gridMode: Boolean,
     sortMode: BrowseSort,
     searchQuery: String,
@@ -608,17 +617,25 @@ private fun BrowseBody(
                         if (displayed.isNotEmpty()) {
                             DirectorySummaryBar(folderCount = folderCount, bookCount = bookCount)
                             if (gridMode) {
+                                val gridState = remember(state.path) {
+                                    gridStates.getOrPut(state.path) { LazyGridState() }
+                                }
                                 EntryGrid(
                                     entries = displayed,
                                     covers = covers,
-                                                        onFolder = onFolder,
+                                    gridState = gridState,
+                                    onFolder = onFolder,
                                     onBookTap = { entry -> onBookTap(entry, orderedBooks) },
                                     modifier = Modifier.weight(1f),
                                 )
                             } else {
+                                val listState = remember(state.path) {
+                                    listStates.getOrPut(state.path) { LazyListState() }
+                                }
                                 EntryList(
                                     entries = displayed,
                                     covers = covers,
+                                    listState = listState,
                                     serverId = serverId,
                                     offlineStates = offlineStates,
                                     onFolder = onFolder,
@@ -773,6 +790,7 @@ private fun FailedPane(onRetry: () -> Unit, modifier: Modifier = Modifier) {
 private fun EntryGrid(
     entries: List<RemoteEntry>,
     covers: Map<String, CoverState>,
+    gridState: LazyGridState,
     onFolder: (String) -> Unit,
     onBookTap: (RemoteEntry) -> Unit,
     modifier: Modifier = Modifier,
@@ -782,6 +800,7 @@ private fun EntryGrid(
     val folderPairs = remember(folders) { folders.chunked(2) }
 
     LazyVerticalGrid(
+        state = gridState,
         columns = GridCells.Adaptive(GRID_CELL_WIDTH_DP.dp),
         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -825,6 +844,7 @@ private fun EntryGrid(
 private fun EntryList(
     entries: List<RemoteEntry>,
     covers: Map<String, CoverState>,
+    listState: LazyListState,
     serverId: String = "",
     offlineStates: Map<String, String> = emptyMap(),
     onFolder: (String) -> Unit,
@@ -833,6 +853,7 @@ private fun EntryList(
     modifier: Modifier = Modifier,
 ) {
     LazyColumn(
+        state = listState,
         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
         modifier = modifier.fillMaxSize(),

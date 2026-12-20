@@ -89,6 +89,13 @@ class PdfDocument private constructor(
         if (!ok) throw IOException("failed to render page $pageIndex tile $tile at scale $scale")
     }
 
+    override fun prefetchPage(pageIndex: Int) {
+        if (pageIndex !in 0 until pageCount) return
+        runCatching {
+            withHandle { Pdfium.nativePrefetchPage(it, pageIndex) }
+        }
+    }
+
     @Suppress("UNCHECKED_CAST")
     override fun outline(): List<PdfOutlineEntry> {
         val raw = withHandle { Pdfium.nativeOutline(it) } ?: return emptyList()

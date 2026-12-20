@@ -43,10 +43,13 @@
 #define OUTLINE_MAX_ENTRIES  4096
 #define OUTLINE_MAX_SIBLINGS 4096
 
-/* Remote FPDFAvail block staging granularity and safety caps. */
-#define REMOTE_BLOCK_SIZE    (64u * 1024u)
-#define MAX_FETCH_CHUNK      (512u * 1024u)
-#define AVAIL_MAX_ROUNDS     256
+/* Remote FPDFAvail block staging granularity and bounded LRU cap (#49).
+ * Aligned to SMB's 256 KiB read buffer (SmbConfigFactory) to cut serial RTTs by 4x,
+ * with a strict 64 MiB Native Heap ceiling so long scanned PDFs never balloon to GBs. */
+#define REMOTE_BLOCK_SIZE      (256u * 1024u)
+#define MAX_FETCH_CHUNK        (1024u * 1024u)
+#define REMOTE_CACHE_MAX_BYTES (64u * 1024u * 1024u)
+#define AVAIL_MAX_ROUNDS       256
 
 static pthread_mutex_t g_pdfium = PTHREAD_MUTEX_INITIALIZER;
 static pthread_once_t  g_init_once = PTHREAD_ONCE_INIT;
@@ -104,10 +107,12 @@ typedef struct {
      * NEVER perform JNI or network I/O while holding cache_lock. */
     pthread_mutex_t cache_lock;
     int             cache_lock_init;
-    /* Lazy per-doc 64 KiB block table for FPDFAvail out-of-lock staging.
-     * ponytail: monotonic in-doc cache freed on nativeClose; add LRU cap or bind directly
-     * to absx-vfs L2 cache if very large PDFs are kept open for long sessions. */
+    /* Bounded LRU per-doc 256 KiB block table for FPDFAvail out-of-lock staging (#49).
+     * Capped at REMOTE_CACHE_MAX_BYTES so Native Heap stays bounded on huge scanned PDFs. */
     uint8_t       **blocks;
+    uint64_t       *block_lru;
+    uint64_t        lru_clock;
+    size_t          cached_bytes;
     size_t          num_blocks;
     FX_FILEAVAIL    file_avail;
     FPDF_AVAIL      avail;
@@ -251,28 +256,76 @@ static FPDF_BOOL is_data_avail_remote(FX_FILEAVAIL *pThis, size_t offset, size_t
             avail = 0;
             break;
         }
+        if (d->block_lru != NULL) {
+            d->block_lru[b] = ++d->lru_clock;
+        }
     }
     pthread_mutex_unlock(&d->cache_lock);
     return avail;
 }
 
+/* Evicts least-recently-used blocks under cache_lock until cached_bytes + incoming_bytes
+ * fits within REMOTE_CACHE_MAX_BYTES. Preserves [protect_first, protect_last] and prefers
+ * keeping block 0 and the tail block (PDF header + xref/trailer) resident. */
+static void evict_lru_blocks_locked(PdfDoc *d, size_t incoming_bytes,
+                                    size_t protect_first, size_t protect_last) {
+    if (d->blocks == NULL || d->block_lru == NULL) return;
+    while (d->cached_bytes + incoming_bytes > REMOTE_CACHE_MAX_BYTES) {
+        size_t victim = d->num_blocks;
+        uint64_t best_tick = UINT64_MAX;
+        size_t fallback = d->num_blocks;
+        uint64_t fallback_tick = UINT64_MAX;
+        size_t tail_blk = d->num_blocks > 0 ? d->num_blocks - 1 : 0;
+
+        for (size_t b = 0; b < d->num_blocks; b++) {
+            if (d->blocks[b] == NULL) continue;
+            if (b >= protect_first && b <= protect_last) continue;
+            uint64_t tick = d->block_lru[b];
+            if (b == 0 || b == tail_blk) {
+                if (tick < fallback_tick) {
+                    fallback_tick = tick;
+                    fallback = b;
+                }
+            } else if (tick < best_tick) {
+                best_tick = tick;
+                victim = b;
+            }
+        }
+        if (victim == d->num_blocks) victim = fallback;
+        if (victim == d->num_blocks) break;
+
+        free(d->blocks[victim]);
+        d->blocks[victim] = NULL;
+        d->block_lru[victim] = 0;
+        size_t freed = block_valid_len(d, victim);
+        d->cached_bytes = (d->cached_bytes >= freed) ? (d->cached_bytes - freed) : 0;
+    }
+}
+
 /* Stores a fetched contiguous range aligned to REMOTE_BLOCK_SIZE into d->blocks[].
- * Returns number of newly populated blocks. */
+ * Enforces REMOTE_CACHE_MAX_BYTES via LRU eviction. Returns number of newly populated blocks. */
 static int store_blocks_cached(PdfDoc *d, size_t first_blk, size_t blk_count,
                                const unsigned char *data, size_t data_len) {
     int added = 0;
+    size_t last_blk = (blk_count > 0) ? (first_blk + blk_count - 1) : first_blk;
     pthread_mutex_lock(&d->cache_lock);
     for (size_t i = 0; i < blk_count; i++) {
         size_t blk = first_blk + i;
         if (blk >= d->num_blocks) break;
-        if (d->blocks[blk] != NULL) continue;
+        if (d->blocks[blk] != NULL) {
+            if (d->block_lru != NULL) d->block_lru[blk] = ++d->lru_clock;
+            continue;
+        }
         size_t off_in_data = i * REMOTE_BLOCK_SIZE;
         size_t need = block_valid_len(d, blk);
         if (off_in_data >= data_len || need > data_len - off_in_data) break;
+        evict_lru_blocks_locked(d, need, first_blk, last_blk);
         uint8_t *slot = malloc(need);
         if (slot == NULL) break;
         memcpy(slot, data + off_in_data, need);
         d->blocks[blk] = slot;
+        if (d->block_lru != NULL) d->block_lru[blk] = ++d->lru_clock;
+        d->cached_bytes += need;
         added++;
     }
     pthread_mutex_unlock(&d->cache_lock);
@@ -419,6 +472,7 @@ static int get_block_remote(void *param, unsigned long position, unsigned char *
             break;
         }
         memcpy(buf + dst_off, d->blocks[blk] + blk_off, take);
+        if (d->block_lru != NULL) d->block_lru[blk] = ++d->lru_clock;
         pos += take;
         dst_off += take;
         rem -= take;
@@ -452,6 +506,7 @@ static int get_block_remote(void *param, unsigned long position, unsigned char *
             break;
         }
         memcpy(buf + dst_off, d->blocks[blk] + blk_off, take);
+        if (d->block_lru != NULL) d->block_lru[blk] = ++d->lru_clock;
         pos += take;
         dst_off += take;
         rem -= take;
@@ -566,6 +621,12 @@ static void free_remote_resources(JNIEnv *env, PdfDoc *d) {
         d->blocks = NULL;
         d->num_blocks = 0;
     }
+    if (d->block_lru != NULL) {
+        free(d->block_lru);
+        d->block_lru = NULL;
+    }
+    d->cached_bytes = 0;
+    d->lru_clock = 0;
     if (d->cache_lock_init) {
         pthread_mutex_destroy(&d->cache_lock);
         d->cache_lock_init = 0;
@@ -606,7 +667,8 @@ Java_com_inkvault_source_pdf_Pdfium_nativeOpenCallback(JNIEnv *env, jclass clazz
 
     d->num_blocks = (d->file_len + REMOTE_BLOCK_SIZE - 1) / REMOTE_BLOCK_SIZE;
     d->blocks = calloc(d->num_blocks, sizeof(uint8_t *));
-    if (d->blocks == NULL) {
+    d->block_lru = calloc(d->num_blocks, sizeof(uint64_t));
+    if (d->blocks == NULL || d->block_lru == NULL) {
         free_remote_resources(env, d);
         free(d);
         set_open_error(env, jerr, FPDF_ERR_UNKNOWN);
@@ -877,6 +939,18 @@ Java_com_inkvault_source_pdf_Pdfium_nativeRenderTile(JNIEnv *env, jclass clazz, 
 
     AndroidBitmap_unlockPixels(env, bitmap);
     return ok;
+}
+
+/* Pre-stages a remote PDF page's blocks into the bounded LRU cache outside g_pdfium so
+ * upcoming page turns hit memory instead of serial SMB round-trips (#49). */
+JNIEXPORT jboolean JNICALL
+Java_com_inkvault_source_pdf_Pdfium_nativePrefetchPage(JNIEnv *env, jclass clazz,
+                                                       jlong handle, jint pageIndex) {
+    (void) env; (void) clazz;
+    PdfDoc *d = (PdfDoc *) (intptr_t) handle;
+    if (d == NULL || !d->is_remote || d->avail == NULL || pageIndex < 0) return JNI_FALSE;
+    int status = stage_page_avail(d, pageIndex, 1 /* preemptible */);
+    return (status == PDF_DATA_AVAIL) ? JNI_TRUE : JNI_FALSE;
 }
 
 /* Resolves a bookmark to a 0-based page index, or -1 when it points somewhere we cannot

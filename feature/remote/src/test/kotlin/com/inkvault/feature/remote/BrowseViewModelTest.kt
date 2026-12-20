@@ -489,4 +489,38 @@ class BrowseViewModelTest {
         // No start folder rides no path argument at all.
         assertEquals("remote/browse/srv-1", browseRoute("srv-1"))
     }
+
+    @Test fun `tapping a book persists the active subfolder for return restore`() = runBlocking {
+        val browser = FakeBrowser(
+            root = "/",
+            tree = mapOf(
+                "/" to listOf(RemoteEntry("ACG", "/ACG", isDirectory = true, sizeBytes = 0L)),
+                "/ACG" to listOf(RemoteEntry("01.cbz", "/ACG/01.cbz", isDirectory = false, sizeBytes = 42L)),
+            ),
+        )
+        val hist = history("persist_book_tap.preferences_pb")
+        val handle = SavedStateHandle(mapOf("serverId" to "srv-1"))
+        val vm = BrowseViewModel(
+            handle,
+            browser,
+            TransportCoverFetcher { _, _ -> throw IOException("no cover") },
+            hist,
+            thumbs(),
+        )
+        withTimeout(5_000) { vm.state.first { it is BrowseState.Content && it.path == "/" } }
+
+        vm.openDir("/ACG")
+        val content = withTimeout(5_000) {
+            vm.state.first { it is BrowseState.Content && it.path == "/ACG" }
+        } as BrowseState.Content
+        var openedUri: String? = null
+        vm.onEntryTap(content.entries.single(), { openedUri = it })
+        withTimeout(5_000) {
+            while (hist.lastDir("srv-1") != "/ACG") kotlinx.coroutines.delay(10)
+        }
+
+        assertEquals("inkvault-remote://srv-1/ACG/01.cbz", openedUri)
+        assertEquals("/ACG", Uri.decode(handle.get<String>("path")))
+        assertEquals("/ACG", hist.lastDir("srv-1"))
+    }
 }

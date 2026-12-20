@@ -60,6 +60,12 @@ interface RenderedPageSource : Closeable {
         preemptible: Boolean,
     ): Bitmap = renderTile(pageIndex, tile, scale, flags)
 
+    /**
+     * Hints that [pageIndex] will be needed soon so streaming backends (e.g. remote SMB PDFs)
+     * can stage its blocks in the background without blocking visible renders (#49).
+     */
+    fun prefetchPage(pageIndex: Int) = Unit
+
     /** Empty when the document declares no outline. */
     fun outline(): List<PdfOutlineEntry>
 }

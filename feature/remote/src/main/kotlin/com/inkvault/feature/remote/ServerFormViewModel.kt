@@ -101,9 +101,20 @@ class ServerFormViewModel @Inject constructor(
     private var originalKind: RemoteKind? = null
 
     init {
-        savedStateHandle.get<String>("serverId")?.let { id ->
+        val serverId = savedStateHandle.get<String>("serverId")?.takeIf { it.isNotBlank() }
+        if (serverId != null) {
             viewModelScope.launch {
-                servers.current().firstOrNull { it.id == id }?.let { prefill(id, it) }
+                servers.current().firstOrNull { it.id == serverId }?.let { prefill(serverId, it) }
+            }
+        } else {
+            val prefillHost = savedStateHandle.get<String>(FIELD_HOST)?.trim().orEmpty()
+            val prefillLabel = savedStateHandle.get<String>(FIELD_LABEL)?.trim().orEmpty()
+            if (prefillHost.isNotEmpty() || prefillLabel.isNotEmpty()) {
+                _form.value = ServerForm(
+                    kind = RemoteKind.SMB,
+                    host = prefillHost,
+                    label = prefillLabel,
+                )
             }
         }
     }
