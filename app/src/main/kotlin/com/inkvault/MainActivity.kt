@@ -249,6 +249,7 @@ private fun Root(directUri: Uri? = null, vm: ShellViewModel = hiltViewModel()) {
                     onRescan = vm::rescanLocations,
                     onOpenSettings = { settingsOpen = true },
                     onOpenRemote = { nav.navigate(REMOTE_LIST_ROUTE) },
+                    onOpenRemoteFolder = { serverId, path -> nav.navigate(browseRoute(serverId, path)) },
                     paused = bookCovers || settingsCovers,
                 )
             }

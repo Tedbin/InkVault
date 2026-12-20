@@ -35,6 +35,7 @@ object PrefCodec {
     internal const val KEY_ONBOARDED = "onboarded"
     internal const val KEY_COLOR_PALETTE = "color_palette"
     internal const val KEY_SHOW_CONTINUE_READING = "show_continue_reading"
+    internal const val KEY_SHOW_PINNED_FOLDERS = "show_pinned_folders"
     internal const val KEY_WIFI_PREFETCH_NEXT = "wifi_prefetch_next_volume"
     internal const val KEY_AUTO_SYNC_PROGRESS = "auto_sync_progress" 
     internal const val KEY_LOCATIONS = "library_locations"
@@ -99,6 +100,7 @@ object PrefCodec {
             onboarded = bag.boolean(KEY_ONBOARDED) ?: defaults.onboarded,
             colorPalette = bag.enumOr(KEY_COLOR_PALETTE, defaults.colorPalette, ColorPalette.entries),
             showContinueReading = bag.boolean(KEY_SHOW_CONTINUE_READING) ?: defaults.showContinueReading,
+            showPinnedFolders = bag.boolean(KEY_SHOW_PINNED_FOLDERS) ?: defaults.showPinnedFolders,
             wifiPrefetchNextVolume = bag.boolean(KEY_WIFI_PREFETCH_NEXT) ?: defaults.wifiPrefetchNextVolume,
             autoSyncProgress = bag.boolean(KEY_AUTO_SYNC_PROGRESS) ?: defaults.autoSyncProgress,
             locations = bag.stringSet(KEY_LOCATIONS) ?: defaults.locations,
@@ -121,6 +123,7 @@ object PrefCodec {
         bag.putBoolean(KEY_ONBOARDED, prefs.onboarded)
         bag.putString(KEY_COLOR_PALETTE, prefs.colorPalette.name)
         bag.putBoolean(KEY_SHOW_CONTINUE_READING, prefs.showContinueReading)
+        bag.putBoolean(KEY_SHOW_PINNED_FOLDERS, prefs.showPinnedFolders)
         bag.putBoolean(KEY_WIFI_PREFETCH_NEXT, prefs.wifiPrefetchNextVolume)
         bag.putBoolean(KEY_AUTO_SYNC_PROGRESS, prefs.autoSyncProgress)
         // Only when there are any: an empty set would write a key that says nothing. Removing the

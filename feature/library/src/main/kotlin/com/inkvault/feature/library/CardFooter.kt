@@ -23,9 +23,9 @@ internal fun CardFooter(book: LibraryBookUi, compact: Boolean) {
             maxLines = if (compact) 1 else 2,
             overflow = TextOverflow.Ellipsis,
         )
-        // A comic card says how far in you are; a document, how big it is.
+        // Unified library (#54): show reading progress for all formats including PDFs.
         Text(
-            (if (book.isBook) null else book.progressLabel()) ?: book.sizeLabel(),
+            book.progressLabel() ?: book.sizeLabel(),
             style = MaterialTheme.typography.labelMedium.tabular(),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,

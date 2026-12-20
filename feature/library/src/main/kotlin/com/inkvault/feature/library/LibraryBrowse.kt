@@ -86,6 +86,7 @@ internal fun shouldShowContinueStrip(
  * Recent uses compact horizontal list cards (2:3 cover thumbnail + metadata + progress + Continue
  * button) so 5-6 recently read titles fit comfortably on screen without oversized single-card bloat.
  */
+@Suppress("LongMethod", "CyclomaticComplexMethod")
 @Composable
 internal fun LibraryPane(
     state: LibraryUiState,
@@ -94,8 +95,33 @@ internal fun LibraryPane(
     modifier: Modifier = Modifier,
     onSeeAll: () -> Unit = {},
     onOpenSeries: ((String) -> Unit)? = null,
+    onOpenRemoteFolder: (serverId: String, path: String) -> Unit = { _, _ -> },
+    onUnpinFolder: (serverId: String, path: String) -> Unit = { _, _ -> },
+    onRenamePinnedFolder: (serverId: String, path: String, newAlias: String) -> Unit = { _, _, _ -> },
+    onToggleMountPinnedFolder: (serverId: String, path: String, label: String) -> Unit = { _, _, _ -> },
+    onRemoveFavoriteFolder: (serverId: String, path: String) -> Unit = { _, _ -> },
 ) {
-    val books = state.visibleBooks
+    val books = if (state.section == HomeSection.FAVORITES &&
+        state.favoriteTypeFilter == FavoriteTypeFilter.REMOTE_FOLDERS
+    ) {
+        emptyList()
+    } else {
+        state.visibleBooks
+    }
+    val favoriteFolders = if (state.section == HomeSection.FAVORITES &&
+        state.query.isBlank() &&
+        state.favoriteTypeFilter != FavoriteTypeFilter.BOOKS
+    ) {
+        state.favoriteFolders
+    } else {
+        emptyList()
+    }
+    val showPinnedStrip = state.showPinnedFolders &&
+        state.section == HomeSection.COMICS &&
+        state.query.isBlank() &&
+        !state.selectionActive &&
+        onOpenSeries != null &&
+        state.pinnedFolders.isNotEmpty()
     val browsingComics = state.section == HomeSection.COMICS && state.query.isBlank() && onOpenSeries != null
     val showContinue = shouldShowContinueStrip(
         section = state.section,
@@ -142,6 +168,30 @@ internal fun LibraryPane(
             } else {
                 books.map { ShelfEntry.One(it) }
             }
+            if (showPinnedStrip) {
+                item(key = "pinned_folders", span = { GridItemSpan(maxLineSpan) }) {
+                    PinnedFoldersStrip(
+                        folders = state.pinnedFolders,
+                        onOpenFolder = onOpenRemoteFolder,
+                        onUnpin = onUnpinFolder,
+                        onRename = onRenamePinnedFolder,
+                        onToggleMount = onToggleMountPinnedFolder,
+                    )
+                }
+            }
+            if (favoriteFolders.isNotEmpty()) {
+                items(
+                    items = favoriteFolders,
+                    key = { "fav_folder:${it.serverId}:${it.path}" },
+                    span = { GridItemSpan(maxLineSpan) },
+                ) { folder ->
+                    FavoriteRemoteFolderRow(
+                        folder = folder,
+                        onOpen = { onOpenRemoteFolder(folder.serverId, folder.path) },
+                        onRemove = { onRemoveFavoriteFolder(folder.serverId, folder.path) },
+                    )
+                }
+            }
             gridContent(state, entries, context, continueReading, onSeeAll, onOpenSeries ?: {})
         }
     } else {
@@ -150,6 +200,26 @@ internal fun LibraryPane(
             contentPadding = padding,
             verticalArrangement = Arrangement.spacedBy(Space.Gap),
         ) {
+            if (showPinnedStrip) {
+                item(key = "pinned_folders") {
+                    PinnedFoldersStrip(
+                        folders = state.pinnedFolders,
+                        onOpenFolder = onOpenRemoteFolder,
+                        onUnpin = onUnpinFolder,
+                        onRename = onRenamePinnedFolder,
+                        onToggleMount = onToggleMountPinnedFolder,
+                    )
+                }
+            }
+            if (favoriteFolders.isNotEmpty()) {
+                items(favoriteFolders, key = { "fav_folder:${it.serverId}:${it.path}" }) { folder ->
+                    FavoriteRemoteFolderRow(
+                        folder = folder,
+                        onOpen = { onOpenRemoteFolder(folder.serverId, folder.path) },
+                        onRemove = { onRemoveFavoriteFolder(folder.serverId, folder.path) },
+                    )
+                }
+            }
             listContent(state, books, context, continueReading, onSeeAll)
         }
     }
@@ -201,7 +271,7 @@ internal fun CoverCard(book: LibraryBookUi, isSelected: Boolean, context: RowCon
         Column {
             Box {
                 BookCover(book, Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium)
-                if (!book.isBook && book.readState == ReadState.UNREAD) NewBadge(Modifier.align(Alignment.TopStart))
+                if (book.readState == ReadState.UNREAD) NewBadge(Modifier.align(Alignment.TopStart))
                 book.sourceSignal()?.let { signal ->
                     Surface(
                         color = Ink.ScrimSolid,

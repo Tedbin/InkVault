@@ -15,6 +15,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Cloud
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -35,6 +37,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.sp
 import com.inkvault.core.ui.Motion
 import com.inkvault.core.ui.rememberHaptics
@@ -53,6 +57,7 @@ internal fun FloatingNavBar(
     selected: HomeSection,
     onSelect: (HomeSection) -> Unit,
     modifier: Modifier = Modifier,
+    onOpenRemote: () -> Unit = {},
 ) {
     val haptics = rememberHaptics()
     Surface(
@@ -77,7 +82,8 @@ internal fun FloatingNavBar(
                 HomeSection.entries.forEach { section ->
                     val isSelected = section == selected
                     NavBarTab(
-                        section = section,
+                        label = section.label(),
+                        icon = section.icon(isSelected),
                         selected = isSelected,
                         onClick = {
                             if (!isSelected) haptics.select()
@@ -86,6 +92,16 @@ internal fun FloatingNavBar(
                         modifier = Modifier.weight(1f),
                     )
                 }
+                NavBarTab(
+                    label = stringResource(R.string.library_section_remote),
+                    icon = Icons.Outlined.Cloud,
+                    selected = false,
+                    onClick = {
+                        haptics.select()
+                        onOpenRemote()
+                    },
+                    modifier = Modifier.weight(1f),
+                )
             }
         }
     }
@@ -93,7 +109,8 @@ internal fun FloatingNavBar(
 
 @Composable
 private fun NavBarTab(
-    section: HomeSection,
+    label: String,
+    icon: ImageVector,
     selected: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
@@ -119,8 +136,6 @@ private fun NavBarTab(
         animationSpec = tween(durationMillis = Motion.TAB_CROSSFADE_MS),
         label = "navLabelColor",
     )
-    val label = section.label()
-
     Column(
         modifier = modifier
             .height(BarContentHeight)
@@ -130,7 +145,7 @@ private fun NavBarTab(
         verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
     ) {
         NavBarPill(
-            section = section,
+            icon = icon,
             selected = selected,
             indicatorScale = indicatorScale,
             indicatorColor = indicatorColor,
@@ -153,7 +168,7 @@ private fun NavBarTab(
 
 @Composable
 private fun NavBarPill(
-    section: HomeSection,
+    icon: ImageVector,
     selected: Boolean,
     indicatorScale: Float,
     indicatorColor: Color,
@@ -174,7 +189,7 @@ private fun NavBarPill(
                 .background(indicatorColor),
         )
         Icon(
-            imageVector = section.icon(selected),
+            imageVector = icon,
             contentDescription = null,
             tint = contentTint,
             modifier = Modifier.size(IconSize),

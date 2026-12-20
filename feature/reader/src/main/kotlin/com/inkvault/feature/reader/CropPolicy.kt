@@ -18,7 +18,8 @@ import kotlin.math.roundToInt
  * the setting says. Kept as a plain function so the policy is stated once and tested without a
  * composition.
  */
-internal fun cropApplies(preference: Boolean, isPdf: Boolean): Boolean = preference && !isPdf
+@Suppress("UNUSED_PARAMETER")
+internal fun cropApplies(preference: Boolean, isPdf: Boolean): Boolean = preference
 
 /**
  * Computes a conservative symmetric margin crop rectangle for PDF document pages (#44) when the

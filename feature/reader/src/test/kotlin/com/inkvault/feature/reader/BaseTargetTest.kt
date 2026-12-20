@@ -86,10 +86,10 @@ class BaseTargetTest {
         assertTrue(w >= 1 && h >= 1)
     }
 
-    @Test fun `crop policy leaves a pdf uncropped whatever the setting`() {
+    @Test fun `crop policy honours user preference uniformly for comics and pdfs`() {
         assertTrue(cropApplies(preference = true, isPdf = false))
         assertFalse(cropApplies(preference = false, isPdf = false))
-        assertFalse(cropApplies(preference = true, isPdf = true))
+        assertTrue(cropApplies(preference = true, isPdf = true))
         assertFalse(cropApplies(preference = false, isPdf = true))
     }
 

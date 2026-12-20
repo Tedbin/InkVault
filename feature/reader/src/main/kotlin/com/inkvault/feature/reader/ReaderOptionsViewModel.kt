@@ -191,8 +191,8 @@ internal fun rememberFitContext(landscapePage: Boolean): FitContext {
  * quick page-turn animation controls (#22, #23).
  */
 /** Page layouts applicable to the open document type (#34: hide webtoon strip in PDF mode). */
-internal fun availablePageLayouts(isPdf: Boolean): List<PageLayout> =
-    if (isPdf) PageLayout.entries.filter { it != PageLayout.CONTINUOUS_VERTICAL } else PageLayout.entries
+@Suppress("UNUSED_PARAMETER")
+internal fun availablePageLayouts(isPdf: Boolean): List<PageLayout> = PageLayout.entries
 
 @Composable
 internal fun BookOptionsRow(
@@ -235,10 +235,8 @@ internal fun BookOptionsRow(
     }
     Text(stringResource(R.string.reader_section_processing), style = labelStyle, color = labelColor)
     OptionRow {
-        if (!isPdf) {
-            val crop by vm.cropEnabled.collectAsStateWithLifecycle(initialValue = true)
-            OptionButton(stringResource(R.string.reader_crop), crop) { vm.setCrop(!crop) }
-        }
+        val crop by vm.cropEnabled.collectAsStateWithLifecycle(initialValue = true)
+        OptionButton(stringResource(R.string.reader_crop), crop) { vm.setCrop(!crop) }
         OptionButton(stringResource(R.string.reader_dark_pages), prefs.darkPages) { vm.setDarkPages(!prefs.darkPages) }
     }
     Text(stringResource(R.string.reader_section_transition), style = labelStyle, color = labelColor)

@@ -47,8 +47,11 @@ import androidx.compose.material.icons.automirrored.outlined.Sort
 import androidx.compose.material.icons.automirrored.outlined.ViewList
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.LibraryAddCheck
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PushPin
+import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.LibraryAdd
 import androidx.compose.material.icons.outlined.PushPin
@@ -99,10 +102,13 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.inkvault.core.ui.AbsxShimmerPlaceholder
 import com.inkvault.core.ui.Ink
+import com.inkvault.core.ui.InkDefaults
 import com.inkvault.core.ui.Motion
 import com.inkvault.core.ui.tabular
 import com.inkvault.remote.core.encodeRemoteUri
 import com.inkvault.source.NaturalOrder
+import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.Locale
 
 private enum class BrowseSort(val order: BrowseSortOrder, val ascending: Boolean) {
@@ -130,8 +136,10 @@ fun BrowseScreen(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val covers by viewModel.coversByPath.collectAsStateWithLifecycle()
     val pinnedDirs by viewModel.pinnedDirs.collectAsStateWithLifecycle()
+    val favoriteDirs by viewModel.favoriteDirs.collectAsStateWithLifecycle()
     val mountedDirs by viewModel.mountedDirs.collectAsStateWithLifecycle()
     val offlineStates by viewModel.offlineStates.collectAsStateWithLifecycle()
+    val folderItemCounts by viewModel.folderItemCounts.collectAsStateWithLifecycle()
     val upLabel = stringResource(R.string.remote_browse_up)
 
     // UI Spec §4.2: default to compact list view; users can toggle to separated folder + cover grid.
@@ -140,6 +148,7 @@ fun BrowseScreen(
     var searchActive by rememberSaveable { mutableStateOf(false) }
     var searchQuery by rememberSaveable { mutableStateOf("") }
     var sortMenuOpen by remember { mutableStateOf(false) }
+    var overflowMenuOpen by remember { mutableStateOf(false) }
     val listStates = remember { mutableMapOf<String, LazyListState>() }
     val gridStates = remember { mutableMapOf<String, LazyGridState>() }
 
@@ -185,12 +194,7 @@ fun BrowseScreen(
         topBar = {
             Column {
                 TopAppBar(
-                    colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = topBarColor,
-                        titleContentColor = MaterialTheme.colorScheme.onBackground,
-                        navigationIconContentColor = MaterialTheme.colorScheme.onBackground,
-                        actionIconContentColor = MaterialTheme.colorScheme.onBackground,
-                    ),
+                    colors = InkDefaults.topAppBarColors(),
                     title = {
                         if (searchActive) {
                             SearchInputField(
@@ -229,48 +233,10 @@ fun BrowseScreen(
                                 }
                             }
                         } else {
-                            if (currentPath != null) {
-                                val isPinned = currentPath in pinnedDirs
-                                val isMounted = currentPath in mountedDirs
-                                IconButton(onClick = viewModel::togglePinCurrent) {
-                                    Icon(
-                                        imageVector = if (isPinned) Icons.Filled.PushPin else Icons.Outlined.PushPin,
-                                        contentDescription = stringResource(
-                                            if (isPinned) R.string.remote_unpin_folder else R.string.remote_pin_folder,
-                                        ),
-                                        tint = if (isPinned) Ink.Accent else MaterialTheme.colorScheme.onBackground,
-                                    )
-                                }
-                                IconButton(onClick = viewModel::toggleMountCurrent) {
-                                    Icon(
-                                        imageVector = if (isMounted) {
-                                            Icons.Filled.LibraryAddCheck
-                                        } else {
-                                            Icons.Outlined.LibraryAdd
-                                        },
-                                        contentDescription = stringResource(
-                                            if (isMounted) {
-                                                R.string.remote_unmount_folder
-                                            } else {
-                                                R.string.remote_mount_folder
-                                            },
-                                        ),
-                                        tint = if (isMounted) Ink.Accent else MaterialTheme.colorScheme.onBackground,
-                                    )
-                                }
-                            }
                             IconButton(onClick = { searchActive = true }) {
                                 Icon(
                                     Icons.Outlined.Search,
                                     contentDescription = stringResource(R.string.remote_browse_search),
-                                )
-                            }
-                            IconButton(onClick = { gridMode = !gridMode }) {
-                                Icon(
-                                    imageVector = if (gridMode) Icons.AutoMirrored.Outlined.ViewList else Icons.Outlined.GridView,
-                                    contentDescription = stringResource(
-                                        if (gridMode) R.string.remote_browse_view_list else R.string.remote_browse_view_grid,
-                                    ),
                                 )
                             }
                             Box {
@@ -291,6 +257,39 @@ fun BrowseScreen(
                                     onDismiss = { sortMenuOpen = false },
                                 )
                             }
+                            Box {
+                                IconButton(onClick = { overflowMenuOpen = true }) {
+                                    Icon(
+                                        Icons.Filled.MoreVert,
+                                        contentDescription = stringResource(R.string.remote_browse_more),
+                                    )
+                                }
+                                BrowseOverflowMenu(
+                                    expanded = overflowMenuOpen,
+                                    gridMode = gridMode,
+                                    hasCurrentPath = currentPath != null,
+                                    isPinned = currentPath != null && currentPath in pinnedDirs,
+                                    isFavorited = currentPath != null && currentPath in favoriteDirs,
+                                    isMounted = currentPath != null && currentPath in mountedDirs,
+                                    onToggleView = {
+                                        overflowMenuOpen = false
+                                        gridMode = !gridMode
+                                    },
+                                    onTogglePin = {
+                                        overflowMenuOpen = false
+                                        viewModel.togglePinCurrent()
+                                    },
+                                    onToggleFavorite = {
+                                        overflowMenuOpen = false
+                                        viewModel.toggleFavoriteCurrent()
+                                    },
+                                    onToggleMount = {
+                                        overflowMenuOpen = false
+                                        viewModel.toggleMountCurrent()
+                                    },
+                                    onDismiss = { overflowMenuOpen = false },
+                                )
+                            }
                         }
                     },
                 )
@@ -309,6 +308,7 @@ fun BrowseScreen(
                 BreadcrumbBar(
                     path = content.path,
                     rootPath = content.rootPath,
+                    serverTitle = content.serverTitle,
                     onSelectPath = viewModel::openDir,
                 )
                 if (pinnedDirs.isNotEmpty()) {
@@ -364,9 +364,16 @@ fun BrowseScreen(
                     },
                     onRefresh = viewModel::refreshCurrent,
                     onRetry = viewModel::retry,
-                serverId = viewModel.serverId,
-                offlineStates = offlineStates,
-                onDownloadOffline = viewModel::queueOfflineDownload,
+                    serverId = viewModel.serverId,
+                    offlineStates = offlineStates,
+                    pinnedDirs = pinnedDirs,
+                    favoriteDirs = favoriteDirs,
+                    mountedDirs = mountedDirs,
+                    folderItemCounts = folderItemCounts,
+                    onTogglePinFolder = viewModel::togglePinDir,
+                    onToggleFavoriteFolder = { entry -> viewModel.toggleFavoriteDir(entry.path, entry.name) },
+                    onToggleMountFolder = viewModel::toggleMountDir,
+                    onDownloadOffline = viewModel::queueOfflineDownload,
                     modifier = Modifier.fillMaxSize(),
                 )
             }
@@ -434,13 +441,107 @@ private fun SortDropdownMenu(
     }
 }
 
+
+@Suppress("LongMethod")
+@Composable
+private fun BrowseOverflowMenu(
+    expanded: Boolean,
+    gridMode: Boolean,
+    hasCurrentPath: Boolean,
+    isPinned: Boolean,
+    isFavorited: Boolean,
+    isMounted: Boolean,
+    onToggleView: () -> Unit,
+    onTogglePin: () -> Unit,
+    onToggleFavorite: () -> Unit,
+    onToggleMount: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
+        DropdownMenuItem(
+            text = {
+                Text(
+                    stringResource(
+                        if (gridMode) R.string.remote_browse_view_list else R.string.remote_browse_view_grid,
+                    ),
+                )
+            },
+            leadingIcon = {
+                Icon(
+                    imageVector = if (gridMode) Icons.AutoMirrored.Outlined.ViewList else Icons.Outlined.GridView,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                )
+            },
+            onClick = onToggleView,
+        )
+        if (hasCurrentPath) {
+            DropdownMenuItem(
+                text = {
+                    Text(
+                        stringResource(
+                            if (isPinned) R.string.remote_unpin_folder else R.string.remote_pin_folder,
+                        ),
+                    )
+                },
+                leadingIcon = {
+                    Icon(
+                        imageVector = if (isPinned) Icons.Filled.PushPin else Icons.Outlined.PushPin,
+                        contentDescription = null,
+                        tint = if (isPinned) Ink.Accent else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp),
+                    )
+                },
+                onClick = onTogglePin,
+            )
+            DropdownMenuItem(
+                text = {
+                    Text(
+                        stringResource(
+                            if (isFavorited) R.string.remote_unfavorite_folder else R.string.remote_favorite_folder,
+                        ),
+                    )
+                },
+                leadingIcon = {
+                    Icon(
+                        imageVector = if (isFavorited) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
+                        contentDescription = null,
+                        tint = if (isFavorited) Ink.Accent else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp),
+                    )
+                },
+                onClick = onToggleFavorite,
+            )
+            DropdownMenuItem(
+                text = {
+                    Text(
+                        stringResource(
+                            if (isMounted) R.string.remote_unmount_folder else R.string.remote_mount_folder,
+                        ),
+                    )
+                },
+                leadingIcon = {
+                    Icon(
+                        imageVector = if (isMounted) Icons.Filled.LibraryAddCheck else Icons.Outlined.LibraryAdd,
+                        contentDescription = null,
+                        tint = if (isMounted) Ink.Accent else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp),
+                    )
+                },
+                onClick = onToggleMount,
+            )
+        }
+    }
+}
+
 @Composable
 private fun BreadcrumbBar(
     path: String,
     rootPath: String,
+    serverTitle: String = "",
     onSelectPath: (String) -> Unit,
 ) {
-    val rootLabel = stringResource(R.string.remote_browse_root)
+    val rootLabel = serverTitle.ifBlank { stringResource(R.string.remote_browse_root) }
     val crumbs = remember(path, rootPath, rootLabel) { buildBreadcrumbs(path, rootPath, rootLabel) }
     val rowState = rememberLazyListState()
     LaunchedEffect(crumbs.size) {
@@ -557,6 +658,13 @@ private fun BrowseBody(
     onRetry: () -> Unit,
     serverId: String = "",
     offlineStates: Map<String, String> = emptyMap(),
+    pinnedDirs: Set<String> = emptySet(),
+    favoriteDirs: Set<String> = emptySet(),
+    mountedDirs: Set<String> = emptySet(),
+    folderItemCounts: Map<String, Int> = emptyMap(),
+    onTogglePinFolder: (String) -> Unit = {},
+    onToggleFavoriteFolder: (RemoteEntry) -> Unit = {},
+    onToggleMountFolder: (String) -> Unit = {},
     onDownloadOffline: ((RemoteEntry) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
@@ -638,7 +746,14 @@ private fun BrowseBody(
                                     listState = listState,
                                     serverId = serverId,
                                     offlineStates = offlineStates,
+                                    pinnedDirs = pinnedDirs,
+                                    favoriteDirs = favoriteDirs,
+                                    mountedDirs = mountedDirs,
+                                    folderItemCounts = folderItemCounts,
                                     onFolder = onFolder,
+                                    onTogglePinFolder = onTogglePinFolder,
+                                    onToggleFavoriteFolder = onToggleFavoriteFolder,
+                                    onToggleMountFolder = onToggleMountFolder,
                                     onBookTap = { entry -> onBookTap(entry, orderedBooks) },
                                     onDownloadOffline = onDownloadOffline,
                                     modifier = Modifier.weight(1f),
@@ -847,7 +962,14 @@ private fun EntryList(
     listState: LazyListState,
     serverId: String = "",
     offlineStates: Map<String, String> = emptyMap(),
+    pinnedDirs: Set<String> = emptySet(),
+    favoriteDirs: Set<String> = emptySet(),
+    mountedDirs: Set<String> = emptySet(),
+    folderItemCounts: Map<String, Int> = emptyMap(),
     onFolder: (String) -> Unit,
+    onTogglePinFolder: (String) -> Unit = {},
+    onToggleFavoriteFolder: (RemoteEntry) -> Unit = {},
+    onToggleMountFolder: (String) -> Unit = {},
     onBookTap: (RemoteEntry) -> Unit,
     onDownloadOffline: ((RemoteEntry) -> Unit)? = null,
     modifier: Modifier = Modifier,
@@ -860,7 +982,18 @@ private fun EntryList(
     ) {
         items(entries, key = { it.path }) { entry ->
             if (entry.isDirectory) {
-                FolderListRow(entry = entry, onOpen = { onFolder(entry.path) })
+                val cleanPath = if (entry.path == "/") "/" else entry.path.trimEnd('/')
+                FolderListRow(
+                    entry = entry,
+                    cachedItemCount = folderItemCounts[entry.path] ?: folderItemCounts[cleanPath],
+                    isPinned = cleanPath in pinnedDirs || entry.path in pinnedDirs,
+                    isFavorited = cleanPath in favoriteDirs || entry.path in favoriteDirs,
+                    isMounted = cleanPath in mountedDirs || entry.path in mountedDirs,
+                    onOpen = { onFolder(entry.path) },
+                    onTogglePin = { onTogglePinFolder(entry.path) },
+                    onToggleFavorite = { onToggleFavoriteFolder(entry) },
+                    onToggleMount = { onToggleMountFolder(entry.path) },
+                )
             } else {
                 val offlineState = if (serverId.isNotEmpty()) {
                     offlineStates[encodeRemoteUri(serverId, entry.path)]
@@ -998,26 +1131,45 @@ private fun BookGridCard(
     }
 }
 
+@Suppress("LongMethod")
 @Composable
-private fun FolderListRow(entry: RemoteEntry, onOpen: () -> Unit) {
+private fun FolderListRow(
+    entry: RemoteEntry,
+    cachedItemCount: Int? = null,
+    isPinned: Boolean = false,
+    isFavorited: Boolean = false,
+    isMounted: Boolean = false,
+    onOpen: () -> Unit,
+    onTogglePin: () -> Unit = {},
+    onToggleFavorite: () -> Unit = {},
+    onToggleMount: () -> Unit = {},
+) {
     val label = stringResource(R.string.remote_browse_folder, entry.name)
+    var rowMenuOpen by remember { mutableStateOf(false) }
+    val itemCountText = cachedItemCount?.let { stringResource(R.string.remote_folder_items_count, it) }
+    val modifiedText = remember(entry.lastModifiedMs) { formatModifiedDate(entry.lastModifiedMs) }
+    val pinnedBadge = if (isPinned) stringResource(R.string.remote_folder_pinned_badge) else null
+    val favBadge = if (isFavorited) stringResource(R.string.remote_folder_favorite_badge) else null
+    val metadata = listOfNotNull(itemCountText, modifiedText, favBadge, pinnedBadge)
+        .filter { it.isNotBlank() }
+        .joinToString(" · ")
     Surface(
         color = MaterialTheme.colorScheme.surfaceContainerLow,
-        shape = RoundedCornerShape(10.dp),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        shape = RoundedCornerShape(InkDefaults.CompactCardCornerRadius),
+        border = InkDefaults.cardBorder(),
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 60.dp)
+            .heightIn(min = 56.dp)
             .semantics { contentDescription = label }
             .clickable { onOpen() },
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            modifier = Modifier.padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(
                 modifier = Modifier
-                    .size(44.dp)
+                    .size(40.dp)
                     .clip(RoundedCornerShape(8.dp))
                     .background(MaterialTheme.colorScheme.secondaryContainer),
                 contentAlignment = Alignment.Center,
@@ -1026,7 +1178,7 @@ private fun FolderListRow(entry: RemoteEntry, onOpen: () -> Unit) {
                     imageVector = Icons.Rounded.Folder,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                    modifier = Modifier.size(24.dp),
+                    modifier = Modifier.size(22.dp),
                 )
             }
             Spacer(Modifier.width(12.dp))
@@ -1039,19 +1191,106 @@ private fun FolderListRow(entry: RemoteEntry, onOpen: () -> Unit) {
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
-                Text(
-                    text = stringResource(R.string.remote_browse_folder_type),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                if (metadata.isNotEmpty()) {
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = metadata,
+                        style = MaterialTheme.typography.labelSmall.tabular(),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
-            Icon(
-                imageVector = Icons.Rounded.ChevronRight,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            Box {
+                IconButton(onClick = { rowMenuOpen = true }) {
+                    Icon(
+                        imageVector = Icons.Filled.MoreVert,
+                        contentDescription = stringResource(R.string.remote_browse_more),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                DropdownMenu(expanded = rowMenuOpen, onDismissRequest = { rowMenuOpen = false }) {
+                    DropdownMenuItem(
+                        text = {
+                            Text(
+                                stringResource(
+                                    if (isFavorited) {
+                                        R.string.remote_unfavorite_folder
+                                    } else {
+                                        R.string.remote_favorite_folder
+                                    },
+                                ),
+                            )
+                        },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = if (isFavorited) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
+                                contentDescription = null,
+                                tint = if (isFavorited) Ink.Accent else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        },
+                        onClick = {
+                            rowMenuOpen = false
+                            onToggleFavorite()
+                        },
+                    )
+                    DropdownMenuItem(
+                        text = {
+                            Text(
+                                stringResource(
+                                    if (isPinned) R.string.remote_unpin_folder else R.string.remote_pin_folder,
+                                ),
+                            )
+                        },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = if (isPinned) Icons.Filled.PushPin else Icons.Outlined.PushPin,
+                                contentDescription = null,
+                                tint = if (isPinned) Ink.Accent else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        },
+                        onClick = {
+                            rowMenuOpen = false
+                            onTogglePin()
+                        },
+                    )
+                    DropdownMenuItem(
+                        text = {
+                            Text(
+                                stringResource(
+                                    if (isMounted) R.string.remote_unmount_folder else R.string.remote_mount_folder,
+                                ),
+                            )
+                        },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = if (isMounted) {
+                                    Icons.Filled.LibraryAddCheck
+                                } else {
+                                    Icons.Outlined.LibraryAdd
+                                },
+                                contentDescription = null,
+                                tint = if (isMounted) Ink.Accent else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        },
+                        onClick = {
+                            rowMenuOpen = false
+                            onToggleMount()
+                        },
+                    )
+                }
+            }
         }
     }
+}
+
+internal fun formatModifiedDate(epochMs: Long): String? {
+    if (epochMs <= 0L) return null
+    return SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(epochMs))
 }
 
 @Composable

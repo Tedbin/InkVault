@@ -2,8 +2,6 @@ package com.inkvault.feature.library
 
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.filled.History
-import androidx.compose.material.icons.outlined.Description
-import androidx.compose.material.icons.filled.Description
 import androidx.compose.ui.unit.dp
 import androidx.compose.material3.Icon
 import androidx.compose.material3.CircularProgressIndicator
@@ -98,6 +96,7 @@ internal fun LibraryEmptyState(
     onOpenFile: () -> Unit,
     onRescan: () -> Unit,
     onOpenRemote: () -> Unit = {},
+    onBrowseLibrary: () -> Unit = {},
     sourceFilter: LibrarySourceFilter = LibrarySourceFilter.All,
     modifier: Modifier = Modifier,
 ) {
@@ -134,6 +133,7 @@ internal fun LibraryEmptyState(
             sourceFilter = sourceFilter,
             onAddLocation = onAddLocation,
             onOpenRemote = onOpenRemote,
+            onBrowseLibrary = onBrowseLibrary,
             onOpenFile = onOpenFile,
             onRescan = onRescan,
         )
@@ -165,7 +165,6 @@ private fun emptyBody(reason: LibraryEmptyReason, section: HomeSection, query: S
 @Composable
 private fun sectionEmptyBody(section: HomeSection): String = when (section) {
     HomeSection.COMICS -> stringResource(R.string.library_empty_comics_body)
-    HomeSection.DOCUMENTS -> stringResource(R.string.library_empty_documents_body)
     HomeSection.RECENT -> stringResource(R.string.library_empty_recent_body)
     HomeSection.FAVORITES -> stringResource(R.string.library_empty_favorites_body)
 }
@@ -173,7 +172,6 @@ private fun sectionEmptyBody(section: HomeSection): String = when (section) {
 @Composable
 internal fun HomeSection.label(): String = when (this) {
     HomeSection.COMICS -> stringResource(R.string.library_section_comics)
-    HomeSection.DOCUMENTS -> stringResource(R.string.library_section_documents)
     HomeSection.RECENT -> stringResource(R.string.library_section_recent)
     HomeSection.FAVORITES -> stringResource(R.string.library_section_favorites)
 }
@@ -181,7 +179,6 @@ internal fun HomeSection.label(): String = when (this) {
 /** A tab's icon: filled when it is the current section, outlined otherwise, as Material does. */
 internal fun HomeSection.icon(selected: Boolean): ImageVector = when (this) {
     HomeSection.COMICS -> if (selected) Icons.Filled.AutoStories else Icons.Outlined.AutoStories
-    HomeSection.DOCUMENTS -> if (selected) Icons.Filled.Description else Icons.Outlined.Description
     HomeSection.RECENT -> if (selected) Icons.Filled.History else Icons.Outlined.History
     HomeSection.FAVORITES -> if (selected) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder
 }

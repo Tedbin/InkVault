@@ -164,6 +164,8 @@ data class AppPrefs(
     val colorPalette: ColorPalette = ColorPalette.GRAPHITE,
     /** Whether the Continue Reading carousel strip appears above the Comics grid (#41). */
     val showContinueReading: Boolean = true,
+    /** Whether the Pinned SMB Folders quick-access strip appears above the Home grid (#50). */
+    val showPinnedFolders: Boolean = true,
     /** Automatically prefetch the next volume over Wi-Fi when reading reaches the last 20% (#43). */
     val wifiPrefetchNextVolume: Boolean = false,
     /** Automatically sync reading progress, bookmarks and favourites with configured remote server (#45). */

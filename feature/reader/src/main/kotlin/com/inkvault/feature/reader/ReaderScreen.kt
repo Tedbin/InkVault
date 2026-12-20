@@ -200,7 +200,7 @@ fun ReaderScreen(
                 stringResource(R.string.reader_no_pages),
                 color = Color.White,
             )
-            prefs.pageLayout == PageLayout.CONTINUOUS_VERTICAL && !ui.isPdf ->
+            prefs.pageLayout == PageLayout.CONTINUOUS_VERTICAL ->
                 Strip(
                     ui.pageCount, vm.readingPage, ui.bookId, ui.title, prefs, vm, onSettings, onFinished,
                     onPrevBook, onNextBook, chromeState, pageBackgrounds, backgroundPage, rendering.enhanceEnabled,
@@ -285,7 +285,7 @@ private fun Pages(
     // The pager counts screens; everything else (progress, seeking, keys) speaks book pages.
     val layout = prefs.pageLayout.forScreen(
         landscape = LocalConfiguration.current.orientation == ORIENTATION_LANDSCAPE,
-        autoDualInLandscape = prefs.autoDualPageInLandscape && !isPdf,
+        autoDualInLandscape = prefs.autoDualPageInLandscape,
     )
     val spreads = remember(pageCount, layout, prefs.spreadShiftOffset) {
         Spreads.of(pageCount, layout, shiftOffset = prefs.spreadShiftOffset)

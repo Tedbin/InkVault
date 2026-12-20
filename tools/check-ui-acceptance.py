@@ -313,7 +313,7 @@ def check_phase3_issue_invariants(root: Path) -> list[str]:
         for token, msg in (
             ("navigationIcon =", "[#48] ServerFormScreen.kt must include TopAppBar navigationIcon back arrow"),
             ("FlowRow(", "[#48] ServerFormScreen.kt must use wrapping FlowRow for protocol chips"),
-            ("OutlinedTextFieldDefaults.colors(", "[#48] ServerFormScreen.kt must set explicit OLED OutlinedTextFieldDefaults.colors"),
+            ("InkDefaults.outlinedTextFieldColors(", "[#48/#53] ServerFormScreen.kt must use shared OLED InkDefaults.outlinedTextFieldColors"),
             ("bottomBar =", "[#48] ServerFormScreen.kt must pin Test/Save actions in Scaffold bottomBar"),
         ):
             if token not in src:
@@ -326,6 +326,54 @@ def check_phase3_issue_invariants(root: Path) -> list[str]:
             ("REMOTE_CACHE_MAX_BYTES", "[#49] pdfium_jni.c must bound remote block cache with REMOTE_CACHE_MAX_BYTES LRU cap"),
             ("(256u * 1024u)", "[#49] pdfium_jni.c must align REMOTE_BLOCK_SIZE to 256 KiB SMB buffer"),
             ("nativePrefetchPage", "[#49] pdfium_jni.c must export nativePrefetchPage for background remote PDF warming"),
+        ):
+            if token not in src:
+                errors.append(msg)
+
+    # Phase 5 (#50-#54) regression gates
+    lib_models = root / "feature/library/src/main/kotlin/com/inkvault/feature/library/LibraryModels.kt"
+    if lib_models.is_file():
+        src = strip_kotlin_comments(lib_models.read_text(encoding="utf-8"))
+        if "DOCUMENTS" in src:
+            errors.append("[#54] LibraryModels.kt must not define HomeSection.DOCUMENTS")
+
+    pinned_strip = root / "feature/library/src/main/kotlin/com/inkvault/feature/library/PinnedFoldersStrip.kt"
+    if not pinned_strip.is_file():
+        errors.append("[#50/#51] PinnedFoldersStrip.kt must exist for pinned shortcuts and unified Favorites")
+    else:
+        src = strip_kotlin_comments(pinned_strip.read_text(encoding="utf-8"))
+        for token, msg in (
+            ("fun PinnedFoldersStrip(", "[#50] PinnedFoldersStrip must render pinned SMB folder shortcuts"),
+            ("fun FavoriteTypeFilterRow(", "[#51] FavoriteTypeFilterRow must filter unified Favorites"),
+            ("fun FavoriteRemoteFolderRow(", "[#51] FavoriteRemoteFolderRow must render favorited SMB folders"),
+        ):
+            if token not in src:
+                errors.append(msg)
+
+    lib_state = root / "feature/library/src/main/kotlin/com/inkvault/feature/library/LibraryState.kt"
+    if lib_state.is_file():
+        src = strip_kotlin_comments(lib_state.read_text(encoding="utf-8"))
+        for token, msg in (
+            ("val showLibraryControls", "[#51] LibraryUiState must expose showLibraryControls to hide empty Favorites toolbar"),
+            ("val showFavoriteTypeFilterRow", "[#51] LibraryUiState must expose showFavoriteTypeFilterRow"),
+        ):
+            if token not in src:
+                errors.append(msg)
+
+    if browse_screen.is_file():
+        src = strip_kotlin_comments(browse_screen.read_text(encoding="utf-8"))
+        if "remote_browse_folder_type" in src:
+            errors.append("[#52] BrowseScreen.kt must not render redundant generic Folder subtitle")
+        if "BrowseOverflowMenu(" not in src:
+            errors.append("[#52] BrowseScreen.kt must consolidate secondary actions into BrowseOverflowMenu")
+
+    theme_kt = root / "core/ui/src/main/kotlin/com/inkvault/core/ui/Theme.kt"
+    if theme_kt.is_file():
+        src = strip_kotlin_comments(theme_kt.read_text(encoding="utf-8"))
+        for token, msg in (
+            ("object InkDefaults", "[#53] Theme.kt must define shared InkDefaults component tokens"),
+            ("fun cardBorder(", "[#53] InkDefaults must define 1dp hairline cardBorder"),
+            ("fun outlinedTextFieldColors(", "[#53] InkDefaults must define shared outlinedTextFieldColors"),
         ):
             if token not in src:
                 errors.append(msg)

@@ -18,7 +18,7 @@ internal enum class BrowseLayout { SIMPLE_LIST, DETAILED_LIST, GRID }
  * The home tabs, in the order they matter: comics first (this is a comic reader), then what was
  * read lately and favourites, and documents — PDFs and text EPUBs — last (§5.1).
  */
-internal enum class HomeSection { COMICS, RECENT, FAVORITES, DOCUMENTS }
+internal enum class HomeSection { COMICS, RECENT, FAVORITES }
 
 /** Which sort the browse views are under. [com.inkvault.core.scan.SortKey] names the field. */
 internal data class SortSpec(val key: com.inkvault.core.scan.SortKey, val ascending: Boolean)
@@ -129,3 +129,21 @@ internal data class LibraryBookUi(
 
 /** What the batch action bar can ask for over a selection (§5.1). */
 internal enum class BatchAction { MARK_READ, MARK_UNREAD, FAVORITE, UNFAVORITE, DELETE }
+
+/** A pinned remote SMB folder shortcut displayed on the Home screen (#50). */
+internal data class PinnedFolderUi(
+    val serverId: String,
+    val serverLabel: String,
+    val path: String,
+    val displayName: String,
+    val isMounted: Boolean = false,
+)
+
+/** A favorited remote SMB directory displayed in the unified Favorites tab (#51). */
+internal data class FavoriteFolderUi(
+    val serverId: String,
+    val serverLabel: String,
+    val path: String,
+    val displayName: String,
+    val addedAtMs: Long = 0L,
+)

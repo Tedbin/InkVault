@@ -89,10 +89,10 @@ class RealDeviceQaRegressionTest {
         assertTrue(emptyFavorites.sectionBooks.isEmpty())
         assertFalse(emptyFavorites.showSourceFilterRow)
 
-        // Empty Documents tab -> sectionBooks is empty, filter row hidden
-        val emptyDocuments = comicsMixed.copy(section = HomeSection.DOCUMENTS).recomputed()
-        assertTrue(emptyDocuments.sectionBooks.isEmpty())
-        assertFalse(emptyDocuments.showSourceFilterRow)
+        // Empty Recent tab -> sectionBooks is empty, filter row hidden
+        val emptyRecent = comicsMixed.copy(section = HomeSection.RECENT).recomputed()
+        assertTrue(emptyRecent.sectionBooks.isEmpty())
+        assertFalse(emptyRecent.showSourceFilterRow)
 
         // Single-source Comics tab -> auto-hide filter row when All is selected
         val singleSource = LibraryUiState.Initial.copy(

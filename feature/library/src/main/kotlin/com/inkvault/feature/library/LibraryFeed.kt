@@ -67,6 +67,7 @@ internal sealed interface LibraryNotice {
  * it gives the screens a single honest place to say which of §5.1's actions the data layer can
  * currently service.
  */
+@Suppress("TooManyFunctions")
 internal interface LibraryFeed {
 
     val capabilities: LibraryCapabilities
@@ -76,6 +77,20 @@ internal interface LibraryFeed {
 
     /** Whether at least one remote (SMB/NAS) server is configured (#19). */
     fun observeHasRemoteServers(): Flow<Boolean> = flowOf(false)
+
+    /** Pinned SMB folder shortcuts surfaced on the Home screen (#50). */
+    fun observePinnedFolders(): Flow<List<PinnedFolderUi>> = flowOf(emptyList())
+
+    /** Favorited SMB directories surfaced in unified Favorites (#51). */
+    fun observeFavoriteFolders(): Flow<List<FavoriteFolderUi>> = flowOf(emptyList())
+
+    suspend fun unpinRemoteFolder(serverId: String, path: String) = Unit
+
+    suspend fun renamePinnedFolder(serverId: String, path: String, newAlias: String) = Unit
+
+    suspend fun toggleMountRemoteFolder(serverId: String, path: String, label: String): Boolean = false
+
+    suspend fun removeFavoriteFolder(serverId: String, path: String) = Unit
 
     /** Substring match over series, title and filename. A blank query means the whole library. */
     suspend fun search(query: String): List<LibraryBookUi>

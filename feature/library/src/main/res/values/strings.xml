@@ -8,6 +8,21 @@
     <string name="library_section_comics">Comics</string>
     <string name="library_section_documents">Documents</string>
     <string name="library_section_recent">Recent</string>
+    <string name="library_section_remote">Remote</string>
+    <string name="library_pinned_folders_title">Pinned folders</string>
+    <string name="library_pinned_unpin">Unpin</string>
+    <string name="library_pinned_rename">Rename alias</string>
+    <string name="library_pinned_rename_title">Rename shortcut</string>
+    <string name="library_pinned_rename_hint">Display alias</string>
+    <string name="library_pinned_rename_save">Save</string>
+    <string name="library_pinned_rename_cancel">Cancel</string>
+    <string name="library_pinned_mount">Add as library scan source</string>
+    <string name="library_pinned_unmount">Remove library scan source</string>
+    <string name="library_favorites_filter_all">All</string>
+    <string name="library_favorites_filter_books">Books</string>
+    <string name="library_favorites_filter_folders">Remote folders</string>
+    <string name="library_favorites_remove_folder">Remove from favorites</string>
+    <string name="library_empty_browse_library_action">Browse library</string>
     <string name="library_section_favorites">Favourites</string>
 
     <string name="library_search_hint">Search</string>

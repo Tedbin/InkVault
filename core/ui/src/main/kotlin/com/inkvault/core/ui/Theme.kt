@@ -1,10 +1,22 @@
 package com.inkvault.core.ui
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ButtonColors
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CheckboxColors
+import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.ColorScheme
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.SelectableChipColors
 import androidx.compose.material3.Shapes
+import androidx.compose.material3.TextFieldColors
+import androidx.compose.material3.TopAppBarColors
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.dynamicDarkColorScheme
@@ -12,10 +24,12 @@ import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
@@ -102,7 +116,13 @@ internal val InkDarkColorScheme: ColorScheme = darkColorScheme(
 )
 
 /**
- * OLED True Black palette (UI_DESIGN_SPEC §2.1).
+ * OLED True Black palette (UI_DESIGN_SPEC §2.1, Issue #53).
+ *
+ * 4-tier OLED dark surface hierarchy paired with `1dp` hairline borders (`outlineVariant`):
+ * 1. `Canvas` (`background` / `surface` / `surfaceContainerLowest`): `#000000` pure black
+ * 2. `SurfaceContainerLow` (`#0C0D0F`): grouped cards and list containers
+ * 3. `SurfaceContainer` (`#121417`): input fields, chips, and secondary interactive containers
+ * 4. `SurfaceContainerHigh` (`#191C21`): bottom sheets, dialogs, and floating bars
  */
 internal val InkTrueBlackColorScheme: ColorScheme = darkColorScheme(
     primary = Color(0xFF60A5FA),
@@ -122,15 +142,15 @@ internal val InkTrueBlackColorScheme: ColorScheme = darkColorScheme(
     surface = Color(0xFF000000),
     onSurface = Color(0xFFEDEDED),
     surfaceVariant = Color(0xFF17191D),
-    onSurfaceVariant = Color(0xFF8E929C),
+    onSurfaceVariant = Color(0xFF9AA0AA),
     surfaceTint = Color.Transparent,
     surfaceContainerLowest = Color(0xFF000000),
     surfaceContainerLow = Color(0xFF0C0D0F),
     surfaceContainer = Color(0xFF121417),
     surfaceContainerHigh = Color(0xFF191C21),
     surfaceContainerHighest = Color(0xFF22262C),
-    outline = Color(0xFF2E333D),
-    outlineVariant = Color(0xFF1A1D24),
+    outline = Color(0xFF3E4451),
+    outlineVariant = Color(0xFF232730),
     error = Color(0xFFF87171),
     onError = Color(0xFF2B0909),
     errorContainer = Color(0xFF3F0B0B),
@@ -140,6 +160,135 @@ internal val InkTrueBlackColorScheme: ColorScheme = darkColorScheme(
     inversePrimary = Color(0xFF1D4ED8),
     scrim = Color(0xCC000000),
 )
+
+/**
+ * Shared InkVault Material 3 component tokens & surface grammar (Issue #53).
+ *
+ * Centralizes OLED True Black and light-theme styling for form fields, filter chips, filled &
+ * outlined buttons, checkboxes, top bars, and card hairlines so no feature screen falls back to
+ * low-contrast raw M3 defaults on `#000000`.
+ */
+object InkDefaults {
+    val HairlineWidth: Dp = 1.dp
+    val CardCornerRadius: Dp = 16.dp
+    val CompactCardCornerRadius: Dp = 12.dp
+    val SectionHeaderVerticalPadding: Dp = 6.dp
+    val MinTouchTarget: Dp = A11y.MinTouchTarget
+
+    private const val DarkSurfaceLuminanceThreshold = 0.5f
+
+    @Composable
+    fun isDarkSurface(): Boolean =
+        MaterialTheme.colorScheme.background.luminance() < DarkSurfaceLuminanceThreshold
+
+    /** Subtle `1dp` hairline border separating elevated surfaces from `#000000` canvas. */
+    @Composable
+    fun cardBorder(selected: Boolean = false): BorderStroke {
+        val cs = MaterialTheme.colorScheme
+        return BorderStroke(
+            width = HairlineWidth,
+            color = if (selected) cs.primary else cs.outlineVariant,
+        )
+    }
+
+    @OptIn(ExperimentalMaterial3Api::class)
+    @Composable
+    fun topAppBarColors(): TopAppBarColors {
+        val cs = MaterialTheme.colorScheme
+        return TopAppBarDefaults.topAppBarColors(
+            containerColor = cs.surface,
+            scrolledContainerColor = cs.surfaceContainerLow,
+            titleContentColor = cs.onBackground,
+            navigationIconContentColor = cs.onBackground,
+            actionIconContentColor = cs.onBackground,
+        )
+    }
+
+    @Composable
+    fun outlinedTextFieldColors(): TextFieldColors {
+        val cs = MaterialTheme.colorScheme
+        return OutlinedTextFieldDefaults.colors(
+            focusedTextColor = cs.onSurface,
+            unfocusedTextColor = cs.onSurface,
+            disabledTextColor = cs.onSurfaceVariant,
+            focusedContainerColor = cs.surfaceContainer,
+            unfocusedContainerColor = cs.surfaceContainer,
+            disabledContainerColor = cs.surfaceContainerLow,
+            cursorColor = cs.primary,
+            focusedBorderColor = cs.primary,
+            unfocusedBorderColor = cs.outline,
+            disabledBorderColor = cs.outlineVariant,
+            focusedLabelColor = cs.primary,
+            unfocusedLabelColor = cs.onSurfaceVariant,
+            focusedPlaceholderColor = cs.onSurfaceVariant,
+            unfocusedPlaceholderColor = cs.onSurfaceVariant,
+            focusedSupportingTextColor = cs.onSurfaceVariant,
+            unfocusedSupportingTextColor = cs.onSurfaceVariant,
+            focusedTrailingIconColor = cs.onSurfaceVariant,
+            unfocusedTrailingIconColor = cs.onSurfaceVariant,
+            errorBorderColor = cs.error,
+            errorLabelColor = cs.error,
+            errorSupportingTextColor = cs.error,
+        )
+    }
+
+    @Composable
+    fun filterChipColors(): SelectableChipColors {
+        val cs = MaterialTheme.colorScheme
+        return FilterChipDefaults.filterChipColors(
+            containerColor = cs.surfaceContainer,
+            labelColor = cs.onSurface,
+            iconColor = cs.onSurfaceVariant,
+            selectedContainerColor = cs.primaryContainer,
+            selectedLabelColor = cs.onPrimaryContainer,
+            selectedLeadingIconColor = cs.onPrimaryContainer,
+        )
+    }
+
+    @Composable
+    fun filterChipBorder(selected: Boolean): BorderStroke {
+        val cs = MaterialTheme.colorScheme
+        return BorderStroke(
+            width = HairlineWidth,
+            color = if (selected) cs.primary else cs.outline,
+        )
+    }
+
+    @Composable
+    fun filledButtonColors(): ButtonColors {
+        val cs = MaterialTheme.colorScheme
+        return ButtonDefaults.buttonColors(
+            containerColor = cs.primary,
+            contentColor = cs.onPrimary,
+            disabledContainerColor = cs.surfaceContainerHigh,
+            disabledContentColor = cs.onSurfaceVariant,
+        )
+    }
+
+    @Composable
+    fun outlinedButtonColors(): ButtonColors {
+        val cs = MaterialTheme.colorScheme
+        return ButtonDefaults.outlinedButtonColors(
+            containerColor = cs.surfaceContainer,
+            contentColor = cs.onSurface,
+            disabledContentColor = cs.onSurfaceVariant,
+        )
+    }
+
+    @Composable
+    fun outlinedButtonBorder(): BorderStroke =
+        BorderStroke(HairlineWidth, MaterialTheme.colorScheme.outline)
+
+    @Composable
+    fun checkboxColors(): CheckboxColors {
+        val cs = MaterialTheme.colorScheme
+        return CheckboxDefaults.colors(
+            checkedColor = cs.primary,
+            uncheckedColor = cs.onSurfaceVariant,
+            checkmarkColor = cs.onPrimary,
+        )
+    }
+}
 
 /** System sans-serif throughout: native CJK/Latin parity with zero APK font overhead. */
 private val Body = FontFamily.SansSerif

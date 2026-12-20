@@ -19,13 +19,13 @@ class Phase3ReaderPolicyTest {
     }
 
     @Test
-    fun `pdf mode hides continuous vertical strip layout`() {
+    fun `pdf mode exposes all comic page layouts including continuous vertical strip`() {
         val pdfLayouts = availablePageLayouts(isPdf = true)
-        assertFalse(PageLayout.CONTINUOUS_VERTICAL in pdfLayouts)
+        assertTrue(PageLayout.CONTINUOUS_VERTICAL in pdfLayouts)
         assertTrue(PageLayout.SINGLE in pdfLayouts)
 
         val comicLayouts = availablePageLayouts(isPdf = false)
-        assertTrue(PageLayout.CONTINUOUS_VERTICAL in comicLayouts)
+        assertEquals(comicLayouts, pdfLayouts)
     }
 
     @Test

@@ -8,7 +8,10 @@ import com.inkvault.core.data.LibraryRepository
 import com.inkvault.core.data.PageViewDao
 import com.inkvault.core.data.ProgressDao
 import com.inkvault.core.data.ReadingProgress
+import com.inkvault.core.data.RemoteFolderBookmarksStore
 import com.inkvault.core.data.RemoteServerDao
+import com.inkvault.core.data.StorageLocationDao
+import com.inkvault.core.data.StorageLocationEntity
 import com.inkvault.core.data.settings.AppPrefs
 import com.inkvault.core.data.settings.AppPrefsSource
 import com.inkvault.core.scan.LibraryChange
@@ -38,6 +41,7 @@ import javax.inject.Singleton
  * — the same key `ReadingProgress.bookId` now carries, however the book was opened.
  */
 @Singleton
+@Suppress("TooManyFunctions")
 internal class RoomLibraryFeed private constructor(
     private val repository: LibraryRepository,
     private val progressDao: ProgressDao,
@@ -45,6 +49,8 @@ internal class RoomLibraryFeed private constructor(
     private val pageViews: PageViewDao,
     private val appPrefsSource: AppPrefsSource,
     private val remoteServerDao: RemoteServerDao?,
+    private val folderBookmarks: RemoteFolderBookmarksStore?,
+    private val storageLocationDao: StorageLocationDao?,
     @Suppress("UNUSED_PARAMETER") internalTag: Unit,
 ) : LibraryFeed {
 
@@ -55,7 +61,12 @@ internal class RoomLibraryFeed private constructor(
         pageViews: PageViewDao,
         appPrefsSource: AppPrefsSource,
         remoteServerDao: RemoteServerDao,
-    ) : this(repository, progressDao, reading, pageViews, appPrefsSource, remoteServerDao, Unit)
+        folderBookmarks: RemoteFolderBookmarksStore,
+        storageLocationDao: StorageLocationDao,
+    ) : this(
+        repository, progressDao, reading, pageViews, appPrefsSource,
+        remoteServerDao, folderBookmarks, storageLocationDao, Unit,
+    )
 
     internal constructor(
         repository: LibraryRepository,
@@ -63,7 +74,8 @@ internal class RoomLibraryFeed private constructor(
         reading: LibraryReading,
         pageViews: PageViewDao,
         appPrefsSource: AppPrefsSource,
-    ) : this(repository, progressDao, reading, pageViews, appPrefsSource, null, Unit)
+        remoteServerDao: RemoteServerDao? = null,
+    ) : this(repository, progressDao, reading, pageViews, appPrefsSource, remoteServerDao, null, null, Unit)
 
     override val capabilities = LibraryCapabilities(
         canFavorite = true,
@@ -76,6 +88,87 @@ internal class RoomLibraryFeed private constructor(
     override fun observeHasRemoteServers(): Flow<Boolean> =
         remoteServerDao?.observeAll()?.map { it.isNotEmpty() }?.distinctUntilChanged()
             ?: flowOf(false)
+
+    override fun observePinnedFolders(): Flow<List<PinnedFolderUi>> {
+        val store = folderBookmarks ?: return flowOf(emptyList())
+        return combine(
+            store.observeAllPinned(),
+            remoteServerDao?.observeAll() ?: flowOf(emptyList()),
+            storageLocationDao?.observeAll() ?: flowOf(emptyList()),
+        ) { pinned, servers, locations ->
+            val serverLabels = servers.associate { server ->
+                server.id to resolveServerDisplayName(server.label, server.host, server.share)
+            }
+            val mountedIds = locations.map { it.id }.toSet()
+            pinned.map { folder ->
+                val locId = "remote:${folder.serverId}:${folder.path}"
+                PinnedFolderUi(
+                    serverId = folder.serverId,
+                    serverLabel = serverLabels[folder.serverId].orEmpty().ifBlank { folder.serverId },
+                    path = folder.path,
+                    displayName = folder.effectiveLabel,
+                    isMounted = locId in mountedIds,
+                )
+            }
+        }.flowOn(Dispatchers.Default)
+    }
+
+    override fun observeFavoriteFolders(): Flow<List<FavoriteFolderUi>> {
+        val store = folderBookmarks ?: return flowOf(emptyList())
+        return combine(
+            store.observeAllFavorites(),
+            remoteServerDao?.observeAll() ?: flowOf(emptyList()),
+        ) { favs, servers ->
+            val serverLabels = servers.associate { server ->
+                server.id to resolveServerDisplayName(server.label, server.host, server.share)
+            }
+            favs.map { folder ->
+                FavoriteFolderUi(
+                    serverId = folder.serverId,
+                    serverLabel = serverLabels[folder.serverId].orEmpty().ifBlank { folder.serverId },
+                    path = folder.path,
+                    displayName = folder.effectiveLabel,
+                    addedAtMs = folder.addedAtMs,
+                )
+            }
+        }.flowOn(Dispatchers.Default)
+    }
+
+    override suspend fun unpinRemoteFolder(serverId: String, path: String) {
+        folderBookmarks?.unpin(serverId, path)
+    }
+
+    override suspend fun renamePinnedFolder(serverId: String, path: String, newAlias: String) {
+        folderBookmarks?.renamePinnedAlias(serverId, path, newAlias)
+    }
+
+    override suspend fun toggleMountRemoteFolder(serverId: String, path: String, label: String): Boolean {
+        val dao = storageLocationDao ?: return false
+        val locationId = "remote:$serverId:$path"
+        val exists = dao.allOnce().any { it.id == locationId }
+        return if (exists) {
+            dao.deleteById(locationId)
+            false
+        } else {
+            dao.upsert(
+                StorageLocationEntity(
+                    id = locationId,
+                    sourceType = "SMB_MOUNT",
+                    uriOrPath = "inkvault-remote://$serverId$path",
+                    serverId = serverId,
+                    remotePath = path,
+                    label = label.ifBlank { path.trimEnd('/').substringAfterLast('/').ifBlank { serverId } },
+                    enabled = true,
+                    createdAt = System.currentTimeMillis(),
+                ),
+            )
+            true
+        }
+    }
+
+    override suspend fun removeFavoriteFolder(serverId: String, path: String) {
+        folderBookmarks?.removeFavorite(serverId, path)
+    }
 
     override fun observeBooks(): Flow<List<LibraryBookUi>> =
         combine(
@@ -196,8 +289,8 @@ internal class RoomLibraryFeed private constructor(
             currentPage = position?.pageIndex,
             isFavorite = isFavorite,
             format = format,
-            // The privacy switch is for PDFs (identity cards, certificates); a book's cover is a cover.
-            showCover = format != PDF_FORMAT || prefs.documentCovers,
+            // Unified library (#54): PDFs are first-class comic containers and always show covers.
+            showCover = true,
             lastReadAt = position?.let { maxOf(it.updatedAt, lastViews[contentKey] ?: 0) },
             sourceType = sourceType,
             serverId = serverId,
@@ -219,10 +312,6 @@ internal class RoomLibraryFeed private constructor(
         fun displayNameOf(book: LibraryBook, useOriginalFilename: Boolean): String {
             val file = book.fileName.ifEmpty { BookPath.nameOf(book.path) }
             if (useOriginalFilename) return file
-            // A document is titled by its file name, extension dropped. The comic parser read a PDF
-            // named "2025-08-09 22-52-06" as issue #2025 of a series called "08-09 22-52-06".
-            // A text EPUB's parsed name is already its title; only a PDF is named like a file.
-            if (book.format == PDF_FORMAT && book.fileName.isNotEmpty()) return file.substringBeforeLast('.')
             val parsed = ParsedName(
                 series = book.series,
                 issue = book.issue?.let { value -> IssueNumber(value, book.issueRaw ?: value.toString()) },

@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AutoStories
 import androidx.compose.material.icons.outlined.Cloud
 import androidx.compose.material.icons.outlined.CreateNewFolder
 import androidx.compose.material.icons.outlined.FileOpen
@@ -19,6 +20,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import com.inkvault.core.ui.InkDefaults
 
 /**
  * The buttons under an empty state: what would actually change it, and nothing else.
@@ -27,6 +29,7 @@ import androidx.compose.ui.unit.dp
  * Folders that yielded nothing, or could not be read: rescan, or add another.
  * Empty Documents tab or empty Local source filter: direct add-folder and open-file CTAs.
  */
+@Suppress("LongMethod")
 @Composable
 internal fun EmptyActions(
     reason: LibraryEmptyReason,
@@ -34,6 +37,7 @@ internal fun EmptyActions(
     sourceFilter: LibrarySourceFilter = LibrarySourceFilter.All,
     onAddLocation: () -> Unit,
     onOpenRemote: () -> Unit = {},
+    onBrowseLibrary: () -> Unit = {},
     onOpenFile: () -> Unit,
     onRescan: () -> Unit,
 ) {
@@ -75,7 +79,20 @@ internal fun EmptyActions(
             )
         }
         LibraryEmptyReason.SECTION_EMPTY -> {
-            if (section == HomeSection.DOCUMENTS || sourceFilter == LibrarySourceFilter.Local) {
+            if (section == HomeSection.FAVORITES) {
+                EmptyButton(
+                    stringResource(R.string.library_empty_browse_library_action),
+                    Icons.Outlined.AutoStories,
+                    style = EmptyButtonStyle.PRIMARY,
+                    onClick = onBrowseLibrary,
+                )
+                EmptyButton(
+                    stringResource(R.string.library_empty_connect_remote_action),
+                    Icons.Outlined.Cloud,
+                    style = EmptyButtonStyle.OUTLINED,
+                    onClick = onOpenRemote,
+                )
+            } else if (sourceFilter == LibrarySourceFilter.Local) {
                 EmptyButton(
                     addFolder,
                     Icons.Outlined.CreateNewFolder,
@@ -111,8 +128,19 @@ private fun EmptyButton(
         Text(label)
     }
     when (style) {
-        EmptyButtonStyle.PRIMARY -> Button(onClick, modifier, contentPadding = padding) { content() }
-        EmptyButtonStyle.OUTLINED -> OutlinedButton(onClick, modifier, contentPadding = padding) { content() }
+        EmptyButtonStyle.PRIMARY -> Button(
+            onClick = onClick,
+            modifier = modifier,
+            colors = InkDefaults.filledButtonColors(),
+            contentPadding = padding,
+        ) { content() }
+        EmptyButtonStyle.OUTLINED -> OutlinedButton(
+            onClick = onClick,
+            modifier = modifier,
+            colors = InkDefaults.outlinedButtonColors(),
+            border = InkDefaults.outlinedButtonBorder(),
+            contentPadding = padding,
+        ) { content() }
         EmptyButtonStyle.TEXT -> TextButton(onClick, modifier) { content() }
     }
 }

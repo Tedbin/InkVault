@@ -27,6 +27,7 @@ data class SettingsActions(
     val onDocumentCovers: (Boolean) -> Unit = {},
     val onColorPalette: (ColorPalette) -> Unit = {},
     val onShowContinueReading: (Boolean) -> Unit = {},
+    val onShowPinnedFolders: (Boolean) -> Unit = {},
     val onWifiPrefetchNextVolume: (Boolean) -> Unit = {},
     val onAutoSyncProgress: (Boolean) -> Unit = {},
 )

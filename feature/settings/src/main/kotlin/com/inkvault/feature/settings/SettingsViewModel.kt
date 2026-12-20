@@ -75,6 +75,11 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch { writer.updateApp { it.copy(showContinueReading = show) } }
     }
 
+    /** Toggle visibility of the Pinned SMB Folders strip on the Home screen (#50). */
+    fun setShowPinnedFolders(show: Boolean) {
+        viewModelScope.launch { writer.updateApp { it.copy(showPinnedFolders = show) } }
+    }
+
     /** Toggle automatic Wi-Fi prefetching of the next volume at the last 20% (#43). */
     fun setWifiPrefetchNextVolume(enabled: Boolean) {
         viewModelScope.launch { writer.updateApp { it.copy(wifiPrefetchNextVolume = enabled) } }

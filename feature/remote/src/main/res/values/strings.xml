@@ -88,6 +88,12 @@
     <string name="remote_field_label_hint">e.g. Home NAS</string>
     <string name="remote_field_share_optional">Share (optional)</string>
     <string name="remote_field_path_optional">Default path (optional)</string>
+    <string name="remote_browse_more">More options</string>
+    <string name="remote_favorite_folder">Favorite folder</string>
+    <string name="remote_unfavorite_folder">Remove from favorites</string>
+    <string name="remote_folder_items_count">%1$d items</string>
+    <string name="remote_folder_pinned_badge">Pinned</string>
+    <string name="remote_folder_favorite_badge">Favorited</string>
     <string name="remote_pin_folder">Pin quick folder</string>
     <string name="remote_unpin_folder">Unpin quick folder</string>
     <string name="remote_mount_folder">Mount to library</string>

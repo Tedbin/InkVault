@@ -47,13 +47,9 @@ class SectionFilterTest {
     private val folder = b("/x/pages", format = "folder")
     private val unscanned = b("/x/old", format = "")
 
-    @Test fun `comics are everything that is not a pdf`() {
+    @Test fun `comics unify archives, folders and pdfs`() {
         val comics = (all + pdf + epub + folder + unscanned).inSection(HomeSection.COMICS)
-        assertEquals(all + epub + folder + unscanned, comics)
-    }
-
-    @Test fun `documents are the pdfs`() {
-        assertEquals(listOf(pdf), (all + pdf + epub).inSection(HomeSection.DOCUMENTS))
+        assertEquals(all + pdf + epub + folder + unscanned, comics)
     }
 
     @Test fun `recent is anything opened, finished or not`() {

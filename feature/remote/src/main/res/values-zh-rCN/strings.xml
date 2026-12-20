@@ -88,6 +88,12 @@
     <string name="remote_field_label_hint">例如：家中 NAS 漫画库</string>
     <string name="remote_field_share_optional">默认共享名（选填）</string>
     <string name="remote_field_path_optional">默认子路径（选填）</string>
+    <string name="remote_browse_more">更多操作</string>
+    <string name="remote_favorite_folder">收藏此目录</string>
+    <string name="remote_unfavorite_folder">取消收藏目录</string>
+    <string name="remote_folder_items_count">%1$d 项</string>
+    <string name="remote_folder_pinned_badge">已固定</string>
+    <string name="remote_folder_favorite_badge">已收藏</string>
     <string name="remote_pin_folder">固定为快捷目录</string>
     <string name="remote_unpin_folder">取消固定快捷目录</string>
     <string name="remote_mount_folder">加入书库扫描源</string>

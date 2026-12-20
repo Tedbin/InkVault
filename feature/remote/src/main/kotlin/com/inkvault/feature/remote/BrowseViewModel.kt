@@ -7,6 +7,7 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.inkvault.core.data.OfflineCopyDao
+import com.inkvault.core.data.RemoteFolderBookmarksStore
 import com.inkvault.core.data.OfflineCopyEntity
 import com.inkvault.core.data.StorageLocationDao
 import com.inkvault.core.data.StorageLocationEntity
@@ -85,6 +86,7 @@ class BrowseViewModel private constructor(
     private val thumbnails: ThumbnailPipeline,
     private val storageLocations: StorageLocationDao?,
     private val offlineCopies: OfflineCopyDao?,
+    private val folderBookmarks: RemoteFolderBookmarksStore?,
     @Suppress("UNUSED_PARAMETER") unusedMarker: Unit,
 ) : ViewModel() {
 
@@ -96,7 +98,11 @@ class BrowseViewModel private constructor(
         thumbnails: ThumbnailPipeline,
         storageLocations: StorageLocationDao,
         offlineCopies: OfflineCopyDao,
-    ) : this(savedStateHandle, browser, covers, history, thumbnails, storageLocations, offlineCopies, Unit)
+        folderBookmarks: RemoteFolderBookmarksStore,
+    ) : this(
+        savedStateHandle, browser, covers, history, thumbnails,
+        storageLocations, offlineCopies, folderBookmarks, Unit,
+    )
 
     internal constructor(
         savedStateHandle: SavedStateHandle,
@@ -104,7 +110,8 @@ class BrowseViewModel private constructor(
         covers: TransportCoverFetcher,
         history: BrowseHistoryStore,
         thumbnails: ThumbnailPipeline,
-    ) : this(savedStateHandle, browser, covers, history, thumbnails, null, null, Unit)
+        folderBookmarks: RemoteFolderBookmarksStore? = null,
+    ) : this(savedStateHandle, browser, covers, history, thumbnails, null, null, folderBookmarks, Unit)
 
     val serverId: String = requireNotNull(savedStateHandle[KEY_SERVER_ID]) {
         "browse needs a server id"
@@ -117,9 +124,17 @@ class BrowseViewModel private constructor(
     val coversByPath: StateFlow<Map<String, CoverState>> = _covers
 
     val pinnedDirs: StateFlow<Set<String>> by lazy {
-        history.observePinnedDirs(serverId)
+        (folderBookmarks?.observePinnedForServer(serverId) ?: history.observePinnedDirs(serverId))
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
     }
+
+    val favoriteDirs: StateFlow<Set<String>> by lazy {
+        (folderBookmarks?.observeFavoritesForServer(serverId) ?: MutableStateFlow(emptySet()))
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
+    }
+
+    private val _folderItemCounts = MutableStateFlow<Map<String, Int>>(emptyMap())
+    val folderItemCounts: StateFlow<Map<String, Int>> = _folderItemCounts
 
     val mountedDirs: StateFlow<Set<String>> by lazy {
         history.observeMountedDirs(serverId)
@@ -243,12 +258,40 @@ class BrowseViewModel private constructor(
     /** Pins or unpins the currently open remote directory as a quick-jump shortcut (#36). */
     fun togglePinCurrent() {
         val path = currentPath() ?: return
-        viewModelScope.launch { history.togglePinnedDir(serverId, path) }
+        togglePinDir(path)
+    }
+
+    /** Pins or unpins any remote directory as a Home-screen shortcut (#50). */
+    fun togglePinDir(path: String) {
+        viewModelScope.launch {
+            if (folderBookmarks != null) {
+                folderBookmarks.togglePinned(serverId, path)
+            } else {
+                history.togglePinnedDir(serverId, path)
+            }
+        }
+    }
+
+    /** Stars or unstars the currently open remote directory in unified Favorites (#51). */
+    fun toggleFavoriteCurrent() {
+        val path = currentPath() ?: return
+        toggleFavoriteDir(path)
+    }
+
+    /** Stars or unstars any remote directory in unified Favorites (#51). */
+    fun toggleFavoriteDir(path: String, displayName: String = "") {
+        val store = folderBookmarks ?: return
+        viewModelScope.launch { store.toggleFavorite(serverId, path, displayName) }
     }
 
     /** Mounts or unmounts the currently open remote directory as a library scan source (#36). */
     fun toggleMountCurrent() {
         val path = currentPath() ?: return
+        toggleMountDir(path)
+    }
+
+    /** Mounts or unmounts any remote directory as a library scan source (#50, #52). */
+    fun toggleMountDir(path: String) {
         viewModelScope.launch {
             val mounted = history.toggleMountedDir(serverId, path)
             val locationId = "remote:$serverId:$path"
@@ -352,6 +395,7 @@ class BrowseViewModel private constructor(
 
     private fun cacheDir(path: String, entries: List<RemoteEntry>) {
         dirCache[path] = entries
+        _folderItemCounts.update { it + (path to entries.size) }
         if (dirCache.size > MAX_DIR_CACHE) {
             val eldest = dirCache.entries.iterator().next().key
             dirCache.remove(eldest)

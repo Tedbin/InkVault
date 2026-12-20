@@ -112,6 +112,7 @@ fun SettingsScreen(
                 onDocumentCovers = locationsVm::setDocumentCovers,
                 onColorPalette = vm::setColorPalette,
                 onShowContinueReading = vm::setShowContinueReading,
+            onShowPinnedFolders = vm::setShowPinnedFolders,
                 onWifiPrefetchNextVolume = vm::setWifiPrefetchNextVolume,
                 onAutoSyncProgress = vm::setAutoSyncProgress,
             ),
@@ -393,6 +394,12 @@ private fun LibraryGroup(app: AppPrefs, actions: SettingsActions) {
             descriptionRes = R.string.settings_show_continue_reading_desc,
         )
         SwitchSettingRow(
+            titleRes = R.string.settings_show_pinned_folders,
+            checked = app.showPinnedFolders,
+            onChange = actions.onShowPinnedFolders,
+            descriptionRes = R.string.settings_show_pinned_folders_desc,
+        )
+        SwitchSettingRow(
             titleRes = R.string.settings_generic_archives,
             checked = app.openGenericArchives,
             onChange = actions.onOpenGenericArchives,
@@ -403,12 +410,6 @@ private fun LibraryGroup(app: AppPrefs, actions: SettingsActions) {
             checked = app.openImageFolders,
             onChange = actions.onOpenImageFolders,
             descriptionRes = R.string.settings_image_folders_desc,
-        )
-        SwitchSettingRow(
-            titleRes = R.string.settings_document_covers,
-            checked = app.documentCovers,
-            onChange = actions.onDocumentCovers,
-            descriptionRes = R.string.settings_document_covers_desc,
         )
     }
 }

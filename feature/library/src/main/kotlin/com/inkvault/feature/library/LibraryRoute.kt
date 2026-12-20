@@ -71,6 +71,7 @@ fun LibraryRoute(
     onAddLocation: () -> Unit,
     onOpenSettings: () -> Unit = {},
     onOpenRemote: () -> Unit = {},
+    onOpenRemoteFolder: (serverId: String, path: String) -> Unit = { _, _ -> },
     onOpenFile: () -> Unit = {},
     onRescan: () -> Unit = {},
     modifier: Modifier = Modifier,
@@ -92,6 +93,7 @@ fun LibraryRoute(
         onAddLocation = onAddLocation,
         onOpenSettings = onOpenSettings,
         onOpenRemote = onOpenRemote,
+        onOpenRemoteFolder = onOpenRemoteFolder,
         onOpenFile = onOpenFile,
         onRescan = onRescan,
         modifier = modifier,
@@ -112,6 +114,11 @@ internal data class LibraryActions(
     val onSelectAll: () -> Unit,
     val onBatch: (BatchAction) -> Unit,
     val onMessageShown: () -> Unit,
+    val onFavoriteTypeFilterChange: (FavoriteTypeFilter) -> Unit = {},
+    val onUnpinFolder: (serverId: String, path: String) -> Unit = { _, _ -> },
+    val onRenamePinnedFolder: (serverId: String, path: String, newAlias: String) -> Unit = { _, _, _ -> },
+    val onToggleMountPinnedFolder: (serverId: String, path: String, label: String) -> Unit = { _, _, _ -> },
+    val onRemoveFavoriteFolder: (serverId: String, path: String) -> Unit = { _, _ -> },
 )
 
 internal fun LibraryViewModel.actions() = LibraryActions(
@@ -127,8 +134,14 @@ internal fun LibraryViewModel.actions() = LibraryActions(
     onSelectAll = ::onSelectAllVisible,
     onBatch = ::onBatch,
     onMessageShown = ::onMessageShown,
+    onFavoriteTypeFilterChange = ::onFavoriteTypeFilterChange,
+    onUnpinFolder = ::onUnpinFolder,
+    onRenamePinnedFolder = ::onRenamePinnedFolder,
+    onToggleMountPinnedFolder = ::onToggleMountPinnedFolder,
+    onRemoveFavoriteFolder = ::onRemoveFavoriteFolder,
 )
 
+@Suppress("LongMethod")
 @Composable
 internal fun LibraryScreen(
     state: LibraryUiState,
@@ -137,6 +150,7 @@ internal fun LibraryScreen(
     onAddLocation: () -> Unit,
     onOpenSettings: () -> Unit = {},
     onOpenRemote: () -> Unit = {},
+    onOpenRemoteFolder: (serverId: String, path: String) -> Unit = { _, _ -> },
     onOpenFile: () -> Unit = {},
     onRescan: () -> Unit = {},
     modifier: Modifier = Modifier,
@@ -169,6 +183,15 @@ internal fun LibraryScreen(
                         label = { Text(section.label()) },
                     )
                 }
+                item(
+                    selected = false,
+                    onClick = {
+                        haptics.select()
+                        onOpenRemote()
+                    },
+                    icon = { Icon(Icons.Outlined.Cloud, contentDescription = null) },
+                    label = { Text(stringResource(R.string.library_section_remote)) },
+                )
             },
         ) {
             CompositionLocalProvider(LocalFloatingBarClearance provides if (floating) FloatingBarClearance else 0.dp) {
@@ -179,13 +202,19 @@ internal fun LibraryScreen(
                     onAddLocation = onAddLocation,
                     onOpenSettings = onOpenSettings,
                     onOpenRemote = onOpenRemote,
+                    onOpenRemoteFolder = onOpenRemoteFolder,
                     onOpenFile = onOpenFile,
                     onRescan = onRescan,
                 )
             }
         }
         if (floating) {
-            FloatingNavBar(state.section, actions.onSectionChange, Modifier.align(Alignment.BottomCenter))
+            FloatingNavBar(
+                selected = state.section,
+                onSelect = actions.onSectionChange,
+                modifier = Modifier.align(Alignment.BottomCenter),
+                onOpenRemote = onOpenRemote,
+            )
         }
     }
 }
@@ -199,6 +228,7 @@ private fun LibraryBody(
     onAddLocation: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenRemote: () -> Unit,
+    onOpenRemoteFolder: (serverId: String, path: String) -> Unit,
     onOpenFile: () -> Unit,
     onRescan: () -> Unit,
 ) {
@@ -228,7 +258,7 @@ private fun LibraryBody(
                     }
                 }
                 AnimatedVisibility(
-                    visible = !state.selectionActive,
+                    visible = state.showLibraryControls,
                     enter = expandVertically(Motion.enter()) + fadeIn(Motion.enter()),
                     exit = shrinkVertically(Motion.exit()) + fadeOut(Motion.exit()),
                 ) {
@@ -239,10 +269,18 @@ private fun LibraryBody(
         snackbarHost = { SnackbarHost(snackbar) },
     ) { padding ->
         Column(Modifier.padding(padding).fillMaxSize()) {
+            if (state.showFavoriteTypeFilterRow) {
+                FavoriteTypeFilterRow(
+                    selected = state.favoriteTypeFilter,
+                    onSelect = actions.onFavoriteTypeFilterChange,
+                )
+            }
             if (state.showSourceFilterRow) {
                 SourceFilterRow(state = state, onSelect = actions.onSourceFilterChange)
             }
-            LibraryContent(state, actions, onOpenBook, onAddLocation, onOpenRemote, onOpenFile, onRescan)
+            LibraryContent(
+                state, actions, onOpenBook, onAddLocation, onOpenRemote, onOpenRemoteFolder, onOpenFile, onRescan,
+            )
         }
     }
 }
@@ -307,6 +345,7 @@ private fun LibraryContent(
     onOpenBook: (String) -> Unit,
     onAddLocation: () -> Unit,
     onOpenRemote: () -> Unit,
+    onOpenRemoteFolder: (serverId: String, path: String) -> Unit,
     onOpenFile: () -> Unit,
     onRescan: () -> Unit,
 ) {
@@ -325,6 +364,7 @@ private fun LibraryContent(
             onOpenFile = onOpenFile,
             onRescan = onRescan,
             onOpenRemote = onOpenRemote,
+            onBrowseLibrary = { actions.onSectionChange(HomeSection.COMICS) },
             sourceFilter = state.sourceFilter,
         )
         return
@@ -344,7 +384,14 @@ private fun LibraryContent(
         modifier = Modifier.fillMaxSize(),
         label = "tab",
     ) { shown ->
-        SeriesOrShelf(shown, context, landscape, onSeeAll = { actions.onSectionChange(HomeSection.RECENT) })
+        SeriesOrShelf(
+            shown,
+            context,
+            landscape,
+            actions = actions,
+            onSeeAll = { actions.onSectionChange(HomeSection.RECENT) },
+            onOpenRemoteFolder = onOpenRemoteFolder,
+        )
     }
 }
 
@@ -353,7 +400,9 @@ private fun SeriesOrShelf(
     state: LibraryUiState,
     context: RowContext,
     landscape: Boolean,
+    actions: LibraryActions,
     onSeeAll: () -> Unit,
+    onOpenRemoteFolder: (serverId: String, path: String) -> Unit,
 ) {
     var openSeries by rememberSaveable(state.section) { mutableStateOf<String?>(null) }
     val series = openSeries
@@ -367,7 +416,18 @@ private fun SeriesOrShelf(
                 if (state.section == HomeSection.RECENT && state.query.isBlank()) {
                     ReadingStatsRow(Modifier.padding(bottom = Space.Gap))
                 }
-                LibraryPane(state, context, landscape, onSeeAll = onSeeAll, onOpenSeries = { openSeries = it })
+                LibraryPane(
+                    state,
+                    context,
+                    landscape,
+                    onSeeAll = onSeeAll,
+                    onOpenSeries = { openSeries = it },
+                    onOpenRemoteFolder = onOpenRemoteFolder,
+                    onUnpinFolder = actions.onUnpinFolder,
+                    onRenamePinnedFolder = actions.onRenamePinnedFolder,
+                    onToggleMountPinnedFolder = actions.onToggleMountPinnedFolder,
+                    onRemoveFavoriteFolder = actions.onRemoveFavoriteFolder,
+                )
             }
         } else {
             BackHandler(enabled = openSeries != null) { openSeries = null }

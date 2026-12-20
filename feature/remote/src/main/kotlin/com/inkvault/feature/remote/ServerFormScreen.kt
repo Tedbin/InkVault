@@ -44,7 +44,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -73,6 +72,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.inkvault.core.ui.AbsxSignalDot
 import com.inkvault.core.ui.AbsxSignalKind
 import com.inkvault.core.ui.Ink
+import com.inkvault.core.ui.InkDefaults
 import com.inkvault.remote.sync.ConnectionResult
 import com.inkvault.remote.sync.RemoteKind
 
@@ -115,11 +115,7 @@ fun ServerFormScreen(
         topBar = {
             Column {
                 TopAppBar(
-                    colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = topBarColor,
-                        titleContentColor = if (isDark) Ink.Paper else MaterialTheme.colorScheme.onBackground,
-                        navigationIconContentColor = if (isDark) Ink.Paper else MaterialTheme.colorScheme.onBackground,
-                    ),
+                    colors = InkDefaults.topAppBarColors(),
                     navigationIcon = {
                         IconButton(
                             onClick = onDone,
@@ -186,7 +182,7 @@ fun ServerFormScreen(
 @Composable
 private fun FormSectionCard(
     title: String,
-    isDark: Boolean,
+    @Suppress("UnusedParameter") isDark: Boolean,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val panelColor = if (isDark) Ink.Panel else MaterialTheme.colorScheme.surfaceContainerLow
@@ -538,6 +534,7 @@ private fun KindChip(
     )
 }
 
+@Suppress("UnusedParameter")
 @Composable
 private fun FormField(
     labelRes: Int,
@@ -551,28 +548,7 @@ private fun FormField(
     onValue: (String) -> Unit,
 ) {
     val invalid = status.invalidFields.contains(field)
-    val colors = if (isDark) {
-        OutlinedTextFieldDefaults.colors(
-            focusedContainerColor = Ink.Black,
-            unfocusedContainerColor = Ink.Black,
-            errorContainerColor = Ink.Black,
-            focusedTextColor = Ink.Paper,
-            unfocusedTextColor = Ink.Paper,
-            errorTextColor = Ink.Paper,
-            focusedLabelColor = MaterialTheme.colorScheme.primary,
-            unfocusedLabelColor = OledFieldLabel,
-            errorLabelColor = Ink.Alarm,
-            focusedPlaceholderColor = OledFieldPlaceholder,
-            unfocusedPlaceholderColor = OledFieldPlaceholder,
-            focusedBorderColor = MaterialTheme.colorScheme.primary,
-            unfocusedBorderColor = OledFieldBorder,
-            errorBorderColor = Ink.Alarm,
-            cursorColor = MaterialTheme.colorScheme.primary,
-            errorSupportingTextColor = Ink.Alarm,
-        )
-    } else {
-        OutlinedTextFieldDefaults.colors()
-    }
+    val colors = InkDefaults.outlinedTextFieldColors()
     OutlinedTextField(
         value = value,
         onValueChange = onValue,

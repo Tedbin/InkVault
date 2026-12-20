@@ -97,8 +97,19 @@ internal class LibraryViewModel @Inject constructor(
             }
         }
         viewModelScope.launch {
-            prefs.appPrefs.map { it.showContinueReading }.distinctUntilChanged().collect { show ->
-                _ui.update { it.copy(showContinueReading = show) }
+            prefs.appPrefs.map { it.showContinueReading to it.showPinnedFolders }.distinctUntilChanged()
+                .collect { (showContinue, showPinned) ->
+                    _ui.update { it.copy(showContinueReading = showContinue, showPinnedFolders = showPinned) }
+                }
+        }
+        viewModelScope.launch {
+            feed.observePinnedFolders().collect { pinned ->
+                _ui.update { it.copy(pinnedFolders = pinned) }
+            }
+        }
+        viewModelScope.launch {
+            feed.observeFavoriteFolders().collect { favFolders ->
+                _ui.update { it.copy(favoriteFolders = favFolders) }
             }
         }
         viewModelScope.launch {
@@ -203,6 +214,27 @@ internal class LibraryViewModel @Inject constructor(
     fun onSelectAllVisible() = _ui.update { it.selectAllVisible() }
 
     fun onMessageShown() = _ui.update { it.copy(message = null) }
+
+    fun onFavoriteTypeFilterChange(filter: FavoriteTypeFilter) =
+        _ui.update { it.copy(favoriteTypeFilter = filter) }
+
+    fun onUnpinFolder(serverId: String, path: String) {
+        viewModelScope.launch { runCatchingCancellable { feed.unpinRemoteFolder(serverId, path) } }
+    }
+
+    fun onRenamePinnedFolder(serverId: String, path: String, newAlias: String) {
+        viewModelScope.launch { runCatchingCancellable { feed.renamePinnedFolder(serverId, path, newAlias) } }
+    }
+
+    fun onToggleMountPinnedFolder(serverId: String, path: String, label: String) {
+        viewModelScope.launch {
+            runCatchingCancellable { feed.toggleMountRemoteFolder(serverId, path, label) }
+        }
+    }
+
+    fun onRemoveFavoriteFolder(serverId: String, path: String) {
+        viewModelScope.launch { runCatchingCancellable { feed.removeFavoriteFolder(serverId, path) } }
+    }
 
     /**
      * Runs a batch action over the selection and reports what actually happened.

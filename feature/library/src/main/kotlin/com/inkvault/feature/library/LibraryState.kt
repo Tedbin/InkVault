@@ -13,6 +13,9 @@ import com.inkvault.source.NaturalOrder
 /** Reading-progress filter chip for library browsing (#41). */
 internal enum class ReadStatusFilter { ALL, UNREAD, READING, FINISHED }
 
+/** Item-type filter chips inside unified Favorites (#51). */
+internal enum class FavoriteTypeFilter { ALL, BOOKS, REMOTE_FOLDERS }
+
 internal enum class LibraryEmptyReason {
     NONE,
 
@@ -81,11 +84,33 @@ internal data class LibraryUiState(
     val readStatusFilter: ReadStatusFilter = ReadStatusFilter.ALL,
     /** User preference for showing the Continue Reading strip above Comics (#41). */
     val showContinueReading: Boolean = true,
+    /** User preference for showing the Pinned SMB Folders strip above Comics (#50). */
+    val showPinnedFolders: Boolean = true,
+    /** Pinned SMB directory shortcuts surfaced on Home (#50). */
+    val pinnedFolders: List<PinnedFolderUi> = emptyList(),
+    /** Favorited SMB directories surfaced in unified Favorites (#51). */
+    val favoriteFolders: List<FavoriteFolderUi> = emptyList(),
+    /** Active type filter chip in unified Favorites (#51). */
+    val favoriteTypeFilter: FavoriteTypeFilter = FavoriteTypeFilter.ALL,
 ) {
 
     val selectionActive: Boolean get() = selected.isNotEmpty()
 
     val selectedCount: Int get() = selected.size
+
+    /** True when Favorites has neither favorited books nor favorited SMB directories (#51). */
+    val isFavoritesEmpty: Boolean
+        get() = section == HomeSection.FAVORITES && query.isBlank() &&
+            sectionBooks.isEmpty() && favoriteFolders.isEmpty()
+
+    /** Show search/sort/layout controls except while selecting or when Favorites is empty (#51). */
+    val showLibraryControls: Boolean
+        get() = !selectionActive && !isFavoritesEmpty
+
+    /** Show lightweight All / Books / Remote folders filter chips only when both item types exist (#51). */
+    val showFavoriteTypeFilterRow: Boolean
+        get() = section == HomeSection.FAVORITES && query.isBlank() && !selectionActive &&
+            sectionBooks.isNotEmpty() && favoriteFolders.isNotEmpty()
 
     /**
      * Whether the source filter chip bar should be displayed.
@@ -112,6 +137,8 @@ internal data class LibraryUiState(
             // A read failure is its own message; saying "no folders yet" over it would be a lie.
             loading || error != null -> LibraryEmptyReason.NONE
             visibleBooks.isNotEmpty() -> LibraryEmptyReason.NONE
+            section == HomeSection.FAVORITES && query.isBlank() && favoriteFolders.isNotEmpty() ->
+                LibraryEmptyReason.NONE
             // SMB-only users or users who opened a single/remote book have books or servers even
             // with zero local folders configured (#19).
             !(hasLocations || hasRemoteServers || allBooks.isNotEmpty()) -> LibraryEmptyReason.NO_LOCATIONS
@@ -194,8 +221,8 @@ internal fun SortSpec.select(key: SortKey): SortSpec =
 /** The subset a home section shows: comics and books split by format, recent is anything opened. */
 internal fun List<LibraryBookUi>.inSection(section: HomeSection): List<LibraryBookUi> =
     when (section) {
-        HomeSection.COMICS -> filter { !it.isBook }
-        HomeSection.DOCUMENTS -> filter { it.isBook }
+        // Unified library (#54): PDFs and archives live together in the main Comics shelf.
+        HomeSection.COMICS -> this
         HomeSection.RECENT -> filter { it.readState != ReadState.UNREAD }
         HomeSection.FAVORITES -> filter { it.isFavorite }
     }

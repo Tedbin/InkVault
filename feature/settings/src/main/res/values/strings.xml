@@ -150,6 +150,8 @@
     <string name="settings_cat_backup_about">Backup &amp; About</string>
     <string name="settings_cat_backup_about_desc">Import/export library backup, version and licences</string>
     <string name="settings_show_continue_reading">Show Continue Reading strip</string>
+    <string name="settings_show_pinned_folders">Show pinned folders</string>
+    <string name="settings_show_pinned_folders_desc">Display pinned SMB folder shortcuts above the Home library grid.</string>
     <string name="settings_show_continue_reading_desc">Display the horizontal Continue Reading shelf above the Comics grid.</string>
     <string name="settings_wifi_prefetch_next">Auto-prefetch next volume on Wi-Fi</string>
     <string name="settings_wifi_prefetch_next_desc">Download the next volume in the background when you reach the last 20 percent of a book on Wi-Fi.</string>

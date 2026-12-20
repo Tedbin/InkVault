@@ -143,6 +143,8 @@
     <string name="settings_cat_backup_about">备份与关于</string>
     <string name="settings_cat_backup_about_desc">导入导出备份、应用版本与开源许可</string>
     <string name="settings_show_continue_reading">显示「继续阅读」横滑区</string>
+    <string name="settings_show_pinned_folders">显示快捷目录</string>
+    <string name="settings_show_pinned_folders_desc">在首页书库上方展示已固定的 SMB 远程快捷目录条。</string>
     <string name="settings_show_continue_reading_desc">在漫画书架网格上方展示「继续阅读」快捷横滑栏。</string>
     <string name="settings_wifi_prefetch_next">Wi-Fi 下自动预缓存下一卷</string>
     <string name="settings_wifi_prefetch_next_desc">阅读至当前卷最后 20% 时，在 Wi-Fi 环境下后台预下载下一卷。</string>

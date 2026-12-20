@@ -2,6 +2,8 @@ package com.inkvault.core.data
 
 import android.app.ActivityManager
 import android.content.Context
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
 import androidx.room.Room
 import dagger.Module
 import dagger.Provides
@@ -60,6 +62,12 @@ object DataModule {
 
     @Provides
     fun offlineCopyDao(db: InkVaultDatabase): OfflineCopyDao = db.offlineCopyDao()
+
+    @Provides
+    @Singleton
+    @RemoteFolderBookmarksDataStore
+    fun remoteFolderBookmarksDataStore(@ApplicationContext context: Context): DataStore<Preferences> =
+        context.remoteFolderBookmarksDataStore
 
     /** Total device RAM, the input to the cache ceiling (see MemoryBudget). */
     @Provides

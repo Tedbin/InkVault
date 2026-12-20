@@ -8,6 +8,21 @@
     <string name="library_section_comics">漫画</string>
     <string name="library_section_documents">文档</string>
     <string name="library_section_recent">最近</string>
+    <string name="library_section_remote">远程</string>
+    <string name="library_pinned_folders_title">快捷目录</string>
+    <string name="library_pinned_unpin">取消固定</string>
+    <string name="library_pinned_rename">重命名别名</string>
+    <string name="library_pinned_rename_title">重命名快捷目录</string>
+    <string name="library_pinned_rename_hint">显示别名</string>
+    <string name="library_pinned_rename_save">保存</string>
+    <string name="library_pinned_rename_cancel">取消</string>
+    <string name="library_pinned_mount">加入书库扫描源</string>
+    <string name="library_pinned_unmount">取消书库扫描源</string>
+    <string name="library_favorites_filter_all">全部</string>
+    <string name="library_favorites_filter_books">作品</string>
+    <string name="library_favorites_filter_folders">远程目录</string>
+    <string name="library_favorites_remove_folder">取消收藏</string>
+    <string name="library_empty_browse_library_action">浏览书库</string>
     <string name="library_section_favorites">收藏</string>
 
     <string name="library_search_hint">搜索</string>
