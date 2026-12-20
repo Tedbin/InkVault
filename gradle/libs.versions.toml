@@ -70,7 +70,7 @@ commonsNet           = "3.13.0"
 # own POM, not guessed): ftplet-api 1.2.1 (same release), mina-core 2.2.4, slf4j-api 1.7.36.
 ftpserverCore        = "1.2.1"
 minaCore             = "2.2.4"
-slf4jApiFtpTest      = "1.7.36"
+slf4jApiFtpTest      = "2.0.20"
 # mockwebserver3: test-only, a real in-process HTTP server so sync wiring tests speak the
 # actual Komga/Kavita endpoints (a fake HttpCall can't reproduce a genuine 401/5xx or a
 # truncated chunked body). Verified 2026-09-16:
