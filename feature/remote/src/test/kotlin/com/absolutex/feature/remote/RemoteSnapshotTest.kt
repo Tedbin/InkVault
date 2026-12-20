@@ -253,9 +253,7 @@ class RemoteSnapshotTest {
             }
         }
         compose.waitForIdle()
-        // ponytail: legacy ServerFormScreen CheckRow ('Allow unsigned guest share') is 232x24dp (< 48dp);
-        // re-enable checkTouchTargets = true when M3b refactors ServerFormScreen.
-        compose.assertUiHealth(checkTouchTargets = false)
+        compose.assertUiHealth(checkTouchTargets = true)
         compose.onRoot().captureRoboImage(roborazziOptions = STRICT_ROBORAZZI_OPTIONS)
     }
 
@@ -275,9 +273,7 @@ class RemoteSnapshotTest {
             }
         }
         compose.waitForIdle()
-        // ponytail: legacy ServerFormScreen CheckRow is 322x34dp (< 48dp) at 1.5x font;
-        // re-enable checkTouchTargets = true when M3b refactors ServerFormScreen.
-        compose.assertUiHealth(checkTouchTargets = false)
+        compose.assertUiHealth(checkTouchTargets = true)
         compose.onRoot().captureRoboImage(roborazziOptions = STRICT_ROBORAZZI_OPTIONS)
     }
 
@@ -309,9 +305,7 @@ class RemoteSnapshotTest {
         }
         compose.waitUntil(5_000) { vm.state.value is BrowseState.Content }
         compose.waitForIdle()
-        // ponytail: legacy BrowseScreen BreadcrumbBar segment ('comics') is 63x24dp (< 48dp);
-        // re-enable checkTouchTargets = true when M3b replaces BreadcrumbBar.
-        compose.assertUiHealth(checkTouchTargets = false)
+        compose.assertUiHealth(checkTouchTargets = true)
         compose.onRoot().captureRoboImage(roborazziOptions = STRICT_ROBORAZZI_OPTIONS)
     }
 
@@ -332,9 +326,7 @@ class RemoteSnapshotTest {
         }
         compose.waitUntil(5_000) { vm.state.value is BrowseState.Content }
         compose.waitForIdle()
-        // ponytail: legacy BrowseScreen BreadcrumbBar segment is < 48dp tall;
-        // re-enable checkTouchTargets = true when M3b replaces BreadcrumbBar.
-        compose.assertUiHealth(checkTouchTargets = false)
+        compose.assertUiHealth(checkTouchTargets = true)
         compose.onRoot().captureRoboImage(roborazziOptions = STRICT_ROBORAZZI_OPTIONS)
     }
 
@@ -349,9 +341,7 @@ class RemoteSnapshotTest {
         }
         compose.waitUntil(5_000) { vm.state.value is BrowseState.Content }
         compose.waitForIdle()
-        // ponytail: legacy BrowseScreen BreadcrumbBar segment ('comics') is 63x24dp (< 48dp);
-        // re-enable checkTouchTargets = true when M3b replaces BreadcrumbBar.
-        compose.assertUiHealth(checkTouchTargets = false)
+        compose.assertUiHealth(checkTouchTargets = true)
         compose.onRoot().captureRoboImage(roborazziOptions = STRICT_ROBORAZZI_OPTIONS)
     }
 

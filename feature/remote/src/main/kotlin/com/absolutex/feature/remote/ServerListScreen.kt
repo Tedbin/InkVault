@@ -1,48 +1,70 @@
 package com.absolutex.feature.remote
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.ArrowBack
-import androidx.compose.material.icons.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.outlined.Radar
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.ListItem
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.absolutex.core.ui.AbsxShimmerPlaceholder
+import com.absolutex.core.ui.AbsxSignalDot
+import com.absolutex.core.ui.AbsxSignalKind
+import com.absolutex.core.ui.Ink
+import com.absolutex.core.ui.tabular
 import com.absolutex.remote.sync.FtpServer
 import com.absolutex.remote.sync.KavitaServer
 import com.absolutex.remote.sync.KomgaServer
@@ -51,11 +73,8 @@ import com.absolutex.remote.sync.RemoteServer
 import com.absolutex.remote.sync.SmbServer
 
 /**
- * Server list: loading, empty, error and content states, pull-to-refresh that syncs,
- * and delete with confirmation (secrets die with the record). Add/edit navigate out
- * through the callbacks the app graph supplies; tapping a file server (SMB/FTP) opens
- * its folder browser, while sync servers (Komga/Kavita hold no files) still open the
- * form for editing.
+ * Server list styled with Ink Editorial OLED v2: flat tonal panels, `1dp` hairlines,
+ * restrained semantic status dots, tabular numerals, and an on-demand LAN discovery section.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -69,34 +88,64 @@ fun ServerListScreen(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val refreshing by viewModel.refreshing.collectAsStateWithLifecycle()
     var pendingDelete by remember { mutableStateOf<RemoteServer?>(null) }
+    var scanning by remember { mutableStateOf(false) }
+    var discovered by remember { mutableStateOf<List<DiscoveredSmbServer>>(emptyList()) }
+
+    val context = LocalContext.current
+    val discoverer = remember(context) { LanSmbDiscovery(context.applicationContext) }
+    LaunchedEffect(scanning) {
+        if (!scanning) return@LaunchedEffect
+        discovered = emptyList()
+        discoverer.discover().collect { servers ->
+            discovered = servers
+        }
+    }
+
     val refreshLabel = stringResource(R.string.remote_refresh)
     val addLabel = stringResource(R.string.remote_add_server)
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val canvasColor = if (isDark) Ink.Black else MaterialTheme.colorScheme.background
+    val topBarColor = if (isDark) Ink.ScrimSolid else MaterialTheme.colorScheme.surface
+    val hairlineColor = if (isDark) Ink.Hairline else MaterialTheme.colorScheme.outlineVariant
 
     Scaffold(
+        containerColor = canvasColor,
         topBar = {
-            TopAppBar(
-                title = { Text(stringResource(R.string.remote_title)) },
-                navigationIcon = {
-                    if (onBack != null) {
-                        IconButton(onClick = onBack) {
-                            Icon(Icons.Filled.ArrowBack, contentDescription = null)
+            Column {
+                TopAppBar(
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = topBarColor,
+                        titleContentColor = MaterialTheme.colorScheme.onBackground,
+                        navigationIconContentColor = MaterialTheme.colorScheme.onBackground,
+                        actionIconContentColor = MaterialTheme.colorScheme.onBackground,
+                    ),
+                    title = { Text(stringResource(R.string.remote_title)) },
+                    navigationIcon = {
+                        if (onBack != null) {
+                            IconButton(onClick = onBack) {
+                                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null)
+                            }
                         }
-                    }
-                },
-                actions = {
-                    IconButton(
-                        onClick = viewModel::refresh,
-                        enabled = !refreshing,
-                        modifier = Modifier.semantics { contentDescription = refreshLabel },
-                    ) {
-                        Icon(Icons.Filled.Refresh, contentDescription = null)
-                    }
-                },
-            )
+                    },
+                    actions = {
+                        IconButton(
+                            onClick = viewModel::refresh,
+                            enabled = !refreshing,
+                            modifier = Modifier.semantics { contentDescription = refreshLabel },
+                        ) {
+                            Icon(Icons.Filled.Refresh, contentDescription = null)
+                        }
+                    },
+                )
+                HorizontalDivider(thickness = 1.dp, color = hairlineColor)
+            }
         },
         floatingActionButton = {
             FloatingActionButton(
                 onClick = onAddServer,
+                containerColor = if (isDark) Ink.PanelHigh else MaterialTheme.colorScheme.primary,
+                contentColor = if (isDark) Ink.Paper else MaterialTheme.colorScheme.onPrimary,
+                shape = RoundedCornerShape(14.dp),
                 modifier = Modifier.semantics { contentDescription = addLabel },
             ) {
                 Icon(Icons.Filled.Add, contentDescription = null)
@@ -106,12 +155,19 @@ fun ServerListScreen(
         RefreshableContent(
             refreshing = refreshing,
             state = state,
+            isDark = isDark,
+            scanning = scanning,
+            discovered = discovered,
+            onToggleScan = { scanning = !scanning },
+            onAddDiscovered = { onAddServer() },
             onRefresh = viewModel::refresh,
             onRetry = viewModel::retry,
             onEditServer = onEditServer,
             onOpenServer = onOpenServer,
             onDelete = { pendingDelete = it },
-            modifier = Modifier.padding(padding),
+            modifier = Modifier
+                .background(canvasColor)
+                .padding(padding),
         )
     }
 
@@ -131,6 +187,11 @@ fun ServerListScreen(
 private fun RefreshableContent(
     refreshing: Boolean,
     state: ServerListState,
+    isDark: Boolean,
+    scanning: Boolean,
+    discovered: List<DiscoveredSmbServer>,
+    onToggleScan: () -> Unit,
+    onAddDiscovered: (DiscoveredSmbServer) -> Unit,
     onRefresh: () -> Unit,
     onRetry: () -> Unit,
     onEditServer: (String) -> Unit,
@@ -149,16 +210,17 @@ private fun RefreshableContent(
             ServerListState.Loading -> LoadingPane()
             ServerListState.Failed -> FailedPane(onRetry = onRetry)
             is ServerListState.Ready -> {
-                if (state.servers.isEmpty()) {
-                    EmptyPane()
-                } else {
-                    ServerRows(
-                        servers = state.servers,
-                        onEdit = onEditServer,
-                        onOpen = onOpenServer,
-                        onDelete = onDelete,
-                    )
-                }
+                ServerRows(
+                    servers = state.servers,
+                    isDark = isDark,
+                    scanning = scanning,
+                    discovered = discovered,
+                    onToggleScan = onToggleScan,
+                    onAddDiscovered = onAddDiscovered,
+                    onEdit = onEditServer,
+                    onOpen = onOpenServer,
+                    onDelete = onDelete,
+                )
             }
         }
     }
@@ -167,20 +229,20 @@ private fun RefreshableContent(
 @Composable
 private fun LoadingPane() {
     val label = stringResource(R.string.remote_loading)
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        CircularProgressIndicator(
-            Modifier.semantics { contentDescription = label },
-        )
-    }
-}
-
-@Composable
-private fun EmptyPane() {
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        Text(
-            text = stringResource(R.string.remote_empty),
-            modifier = Modifier.padding(24.dp),
-        )
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(16.dp)
+            .semantics { contentDescription = label },
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        repeat(4) {
+            AbsxShimmerPlaceholder(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(68.dp),
+            )
+        }
     }
 }
 
@@ -188,16 +250,24 @@ private fun EmptyPane() {
 private fun FailedPane(onRetry: () -> Unit) {
     val label = stringResource(R.string.remote_retry)
     Column(
-        Modifier.fillMaxSize().padding(24.dp),
+        Modifier
+            .fillMaxSize()
+            .padding(24.dp),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Text(stringResource(R.string.remote_load_failed))
+        Text(
+            text = stringResource(R.string.remote_load_failed),
+            color = MaterialTheme.colorScheme.onBackground,
+        )
+        Spacer(Modifier.height(8.dp))
         TextButton(
             onClick = onRetry,
-            modifier = Modifier.semantics { contentDescription = label },
+            modifier = Modifier
+                .heightIn(min = 48.dp)
+                .semantics { contentDescription = label },
         ) {
-            Text(stringResource(R.string.remote_retry))
+            Text(label)
         }
     }
 }
@@ -205,52 +275,241 @@ private fun FailedPane(onRetry: () -> Unit) {
 @Composable
 private fun ServerRows(
     servers: List<RemoteServer>,
+    isDark: Boolean,
+    scanning: Boolean,
+    discovered: List<DiscoveredSmbServer>,
+    onToggleScan: () -> Unit,
+    onAddDiscovered: (DiscoveredSmbServer) -> Unit,
     onEdit: (String) -> Unit,
     onOpen: (String) -> Unit,
     onDelete: (RemoteServer) -> Unit,
 ) {
     val deleteLabel = stringResource(R.string.remote_delete)
     val editLabel = stringResource(R.string.remote_edit)
-    LazyColumn(Modifier.fillMaxSize()) {
-        items(servers, key = { it.id }) { server ->
-            val label = serverLabel(server)
-            val subtitle = serverSubtitle(server)
-            // File servers open their browser on tap; sync servers hold no files, so a
-            // tap edits instead and the browser never meets an unlistable server.
-            val open = {
-                if (server.kind == RemoteKind.SMB || server.kind == RemoteKind.FTP) {
-                    onOpen(server.id)
-                } else {
-                    onEdit(server.id)
+    val panelColor = if (isDark) Ink.Panel else MaterialTheme.colorScheme.surfaceContainer
+    val hairlineColor = if (isDark) Ink.Hairline else MaterialTheme.colorScheme.outlineVariant
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        if (servers.isEmpty()) {
+            item(key = "empty") {
+                Surface(
+                    color = panelColor,
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, hairlineColor),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
+                        text = stringResource(R.string.remote_empty),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(20.dp),
+                    )
                 }
             }
-            ListItem(
-                headlineContent = { Text(label) },
-                supportingContent = { Text(subtitle) },
-                trailingContent = {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+        } else {
+            items(servers, key = { it.id }) { server ->
+                val label = serverLabel(server)
+                val subtitle = serverSubtitle(server)
+                val signal = when (server) {
+                    is SmbServer -> if (server.isGuest) AbsxSignalKind.WARNING else AbsxSignalKind.ONLINE
+                    is FtpServer -> if (server.useTls) AbsxSignalKind.ONLINE else AbsxSignalKind.WARNING
+                    is KomgaServer, is KavitaServer -> AbsxSignalKind.OFFLINE_READY
+                }
+                val open = {
+                    if (server.kind == RemoteKind.SMB || server.kind == RemoteKind.FTP) {
+                        onOpen(server.id)
+                    } else {
+                        onEdit(server.id)
+                    }
+                }
+                Surface(
+                    color = panelColor,
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, hairlineColor),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 64.dp)
+                        .clickable(role = Role.Button) { open() },
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 14.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                AbsxSignalDot(kind = signal)
+                                Text(
+                                    text = label,
+                                    style = MaterialTheme.typography.bodyLarge.tabular(),
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            Spacer(Modifier.height(2.dp))
+                            Text(
+                                text = subtitle,
+                                style = MaterialTheme.typography.labelSmall.tabular(),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                         IconButton(
                             onClick = { onEdit(server.id) },
                             modifier = Modifier.semantics { contentDescription = editLabel },
                         ) {
-                            Icon(Icons.Filled.Edit, contentDescription = null)
+                            Icon(
+                                Icons.Filled.Edit,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
                         }
                         IconButton(
                             onClick = { onDelete(server) },
                             modifier = Modifier.semantics { contentDescription = deleteLabel },
                         ) {
-                            Icon(Icons.Filled.Delete, contentDescription = null)
+                            Icon(
+                                Icons.Filled.Delete,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
                         }
                         if (server.kind == RemoteKind.SMB || server.kind == RemoteKind.FTP) {
-                            Icon(Icons.Filled.KeyboardArrowRight, contentDescription = null)
+                            Icon(
+                                Icons.Filled.KeyboardArrowRight,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(end = 6.dp),
+                            )
                         }
                     }
-                },
-                // No contentDescription on the row: it replaced the headline and subtitle, so
-                // TalkBack heard the server name and never its kind or user (audit B1). The
-                // clickable merges both texts, and the role says the row does something.
-                modifier = Modifier.clickable(role = Role.Button) { open() },
+                }
+            }
+        }
+
+        item(key = "lan-discovery") {
+            LanDiscoveryCard(
+                isDark = isDark,
+                scanning = scanning,
+                discovered = discovered,
+                onToggleScan = onToggleScan,
+                onAdd = onAddDiscovered,
             )
+        }
+    }
+}
+
+@Composable
+private fun LanDiscoveryCard(
+    isDark: Boolean,
+    scanning: Boolean,
+    discovered: List<DiscoveredSmbServer>,
+    onToggleScan: () -> Unit,
+    onAdd: (DiscoveredSmbServer) -> Unit,
+) {
+    val panelColor = if (isDark) Ink.Panel else MaterialTheme.colorScheme.surfaceContainer
+    val hairlineColor = if (isDark) Ink.Hairline else MaterialTheme.colorScheme.outlineVariant
+    val actionLabel = stringResource(
+        if (scanning) R.string.remote_discovery_stop else R.string.remote_discovery_scan,
+    )
+
+    Surface(
+        color = panelColor,
+        shape = RoundedCornerShape(12.dp),
+        border = BorderStroke(1.dp, hairlineColor),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 6.dp),
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Radar,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(18.dp),
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = stringResource(R.string.remote_discovery_title),
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.weight(1f),
+                )
+                TextButton(
+                    onClick = onToggleScan,
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .semantics { contentDescription = actionLabel },
+                ) {
+                    Text(actionLabel)
+                }
+            }
+
+            if (scanning && discovered.isEmpty()) {
+                Text(
+                    text = stringResource(R.string.remote_discovery_scanning),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            } else if (!scanning && discovered.isEmpty()) {
+                Text(
+                    text = stringResource(R.string.remote_discovery_empty),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            } else {
+                discovered.forEach { host ->
+                    val addText = stringResource(R.string.remote_discovery_add)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .clickable { onAdd(host) },
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        AbsxSignalDot(kind = AbsxSignalKind.ONLINE)
+                        Spacer(Modifier.width(8.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = host.name,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = stringResource(R.string.remote_host_port, host.host, host.port),
+                                style = MaterialTheme.typography.labelSmall.tabular(),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                            )
+                        }
+                        Text(
+                            text = addText,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.padding(horizontal = 8.dp),
+                        )
+                    }
+                }
+            }
         }
     }
 }
@@ -284,6 +543,9 @@ private fun serverSubtitle(server: RemoteServer): String {
         RemoteKind.FTP -> stringResource(R.string.remote_kind_ftp)
         RemoteKind.KOMGA -> stringResource(R.string.remote_kind_komga)
         RemoteKind.KAVITA -> stringResource(R.string.remote_kind_kavita)
+    }
+    if (server is SmbServer && server.isGuest) {
+        return "$kind · ${stringResource(R.string.remote_server_status_guest)}"
     }
     val user = when (server) {
         is SmbServer -> server.username

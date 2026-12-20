@@ -66,4 +66,18 @@
     <string name="remote_browse_summary_both">%1$d folders · %2$d books</string>
     <string name="remote_browse_summary_folders">%1$d folders</string>
     <string name="remote_browse_summary_books">%1$d books</string>
+    <string name="remote_browse_sort_mtime_desc">Modified (Newest)</string>
+    <string name="remote_browse_sort_mtime_asc">Modified (Oldest)</string>
+    <string name="remote_browse_scatter_banner">Detected %1$d images · Open as comic</string>
+    <string name="remote_browse_scatter_action">Read</string>
+    <string name="remote_guest_login">Sign in as guest</string>
+    <string name="remote_smb_security_note">SMB 3.1.1 hardware encryption is enabled by default. Use unsigned compatibility mode only on trusted LANs.</string>
+    <string name="remote_discovery_title">LAN discovery</string>
+    <string name="remote_discovery_scan">Scan LAN</string>
+    <string name="remote_discovery_stop">Stop</string>
+    <string name="remote_discovery_scanning">Scanning local network…</string>
+    <string name="remote_discovery_empty">No SMB devices found yet.</string>
+    <string name="remote_discovery_add">Add</string>
+    <string name="remote_server_status_guest">Guest</string>
+    <string name="remote_host_port">%1$s:%2$d</string>
 </resources>

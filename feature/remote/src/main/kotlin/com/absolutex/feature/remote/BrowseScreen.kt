@@ -2,8 +2,10 @@ package com.absolutex.feature.remote
 
 import android.graphics.Bitmap
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -15,9 +17,11 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -37,12 +41,11 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.Collections
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.MenuBook
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -53,6 +56,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -68,6 +72,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -77,15 +82,25 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.absolutex.core.ui.AbsxShimmerPlaceholder
+import com.absolutex.core.ui.Ink
+import com.absolutex.core.ui.tabular
 import com.absolutex.source.NaturalOrder
 import java.util.Locale
 
-private enum class BrowseSort { NAME_ASC, NAME_DESC, SIZE_DESC, SIZE_ASC }
+private enum class BrowseSort(val order: BrowseSortOrder, val ascending: Boolean) {
+    NAME_ASC(BrowseSortOrder.NAME, true),
+    NAME_DESC(BrowseSortOrder.NAME, false),
+    MTIME_DESC(BrowseSortOrder.LAST_MODIFIED, false),
+    MTIME_ASC(BrowseSortOrder.LAST_MODIFIED, true),
+    SIZE_DESC(BrowseSortOrder.SIZE, false),
+    SIZE_ASC(BrowseSortOrder.SIZE, true),
+}
 
 /**
- * Folder browser modeled after Mihon / Kotatsu / Material Files:
- * interactive breadcrumb path bar, inline search, natural-order & size sorting,
- * grid/list mode switch, pull-to-refresh, format badges, and file sizes.
+ * Folder browser styled with Ink Editorial OLED v2:
+ * solid true-black sticky breadcrumb bar (`#E6000000` + `1dp` hairline, zero blur),
+ * `>= 48dp` touch targets, name/mtime/size sorting, scatter-image banner, and shimmer loading.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -103,6 +118,11 @@ fun BrowseScreen(
     var searchActive by rememberSaveable { mutableStateOf(false) }
     var searchQuery by rememberSaveable { mutableStateOf("") }
     var sortMenuOpen by remember { mutableStateOf(false) }
+
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val canvasColor = if (isDark) Ink.Black else MaterialTheme.colorScheme.background
+    val topBarColor = if (isDark) Ink.ScrimSolid else MaterialTheme.colorScheme.surface
+    val hairlineColor = if (isDark) Ink.Hairline else MaterialTheme.colorScheme.outlineVariant
 
     val currentPath = when (val s = state) {
         is BrowseState.Content -> s.path
@@ -126,85 +146,97 @@ fun BrowseScreen(
     }
 
     Scaffold(
+        containerColor = canvasColor,
         topBar = {
-            TopAppBar(
-                title = {
-                    if (searchActive) {
-                        SearchInputField(
-                            query = searchQuery,
-                            onQueryChange = { searchQuery = it },
-                            placeholder = stringResource(R.string.remote_browse_search_hint),
-                        )
-                    } else {
-                        Text(
-                            text = titleFor(state),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                },
-                navigationIcon = {
-                    IconButton(
-                        onClick = {
-                            if (searchActive) {
-                                searchQuery = ""
-                                searchActive = false
-                            } else if (!viewModel.goUp()) {
-                                onBack()
-                            }
-                        },
-                        modifier = Modifier.semantics { contentDescription = upLabel },
-                    ) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null)
-                    }
-                },
-                actions = {
-                    if (searchActive) {
-                        if (searchQuery.isNotEmpty()) {
-                            IconButton(onClick = { searchQuery = "" }) {
-                                Icon(Icons.Filled.Close, contentDescription = null)
-                            }
-                        }
-                    } else {
-                        IconButton(onClick = { searchActive = true }) {
-                            Icon(
-                                Icons.Outlined.Search,
-                                contentDescription = stringResource(R.string.remote_browse_search),
+            Column {
+                TopAppBar(
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = topBarColor,
+                        titleContentColor = MaterialTheme.colorScheme.onBackground,
+                        navigationIconContentColor = MaterialTheme.colorScheme.onBackground,
+                        actionIconContentColor = MaterialTheme.colorScheme.onBackground,
+                    ),
+                    title = {
+                        if (searchActive) {
+                            SearchInputField(
+                                query = searchQuery,
+                                onQueryChange = { searchQuery = it },
+                                placeholder = stringResource(R.string.remote_browse_search_hint),
+                            )
+                        } else {
+                            Text(
+                                text = titleFor(state),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         }
-                        IconButton(onClick = { gridMode = !gridMode }) {
-                            Icon(
-                                imageVector = if (gridMode) Icons.AutoMirrored.Outlined.ViewList else Icons.Outlined.GridView,
-                                contentDescription = stringResource(
-                                    if (gridMode) R.string.remote_browse_view_list else R.string.remote_browse_view_grid,
-                                ),
-                            )
+                    },
+                    navigationIcon = {
+                        IconButton(
+                            onClick = {
+                                if (searchActive) {
+                                    searchQuery = ""
+                                    searchActive = false
+                                } else if (!viewModel.goUp()) {
+                                    onBack()
+                                }
+                            },
+                            modifier = Modifier.semantics { contentDescription = upLabel },
+                        ) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null)
                         }
-                        Box {
-                            IconButton(onClick = { sortMenuOpen = true }) {
+                    },
+                    actions = {
+                        if (searchActive) {
+                            if (searchQuery.isNotEmpty()) {
+                                IconButton(onClick = { searchQuery = "" }) {
+                                    Icon(Icons.Filled.Close, contentDescription = null)
+                                }
+                            }
+                        } else {
+                            IconButton(onClick = { searchActive = true }) {
                                 Icon(
-                                    Icons.AutoMirrored.Outlined.Sort,
-                                    contentDescription = stringResource(R.string.remote_browse_sort),
+                                    Icons.Outlined.Search,
+                                    contentDescription = stringResource(R.string.remote_browse_search),
                                 )
                             }
-                            SortDropdownMenu(
-                                expanded = sortMenuOpen,
-                                current = sortMode,
-                                onSelect = {
-                                    sortMode = it
-                                    sortMenuOpen = false
-                                },
-                                onDismiss = { sortMenuOpen = false },
-                            )
+                            IconButton(onClick = { gridMode = !gridMode }) {
+                                Icon(
+                                    imageVector = if (gridMode) Icons.AutoMirrored.Outlined.ViewList else Icons.Outlined.GridView,
+                                    contentDescription = stringResource(
+                                        if (gridMode) R.string.remote_browse_view_list else R.string.remote_browse_view_grid,
+                                    ),
+                                )
+                            }
+                            Box {
+                                IconButton(onClick = { sortMenuOpen = true }) {
+                                    Icon(
+                                        Icons.AutoMirrored.Outlined.Sort,
+                                        contentDescription = stringResource(R.string.remote_browse_sort),
+                                    )
+                                }
+                                SortDropdownMenu(
+                                    expanded = sortMenuOpen,
+                                    current = sortMode,
+                                    onSelect = { selected ->
+                                        sortMode = selected
+                                        sortMenuOpen = false
+                                        viewModel.setSortOrder(selected.order, selected.ascending)
+                                    },
+                                    onDismiss = { sortMenuOpen = false },
+                                )
+                            }
                         }
-                    }
-                },
-            )
+                    },
+                )
+                HorizontalDivider(thickness = 1.dp, color = hairlineColor)
+            }
         },
     ) { padding ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .background(canvasColor)
                 .padding(padding),
         ) {
             if (state is BrowseState.Content) {
@@ -212,16 +244,27 @@ fun BrowseScreen(
                 BreadcrumbBar(
                     path = content.path,
                     rootPath = content.rootPath,
+                    isDark = isDark,
                     onSelectPath = viewModel::openDir,
                 )
             }
             BrowseBody(
                 state = state,
                 covers = covers,
+                isDark = isDark,
                 gridMode = gridMode,
                 sortMode = sortMode,
                 searchQuery = searchQuery,
                 onFolder = viewModel::openDir,
+                onOpenScatterFolder = { path ->
+                    val folderEntry = RemoteEntry(
+                        name = path.substringAfterLast('/').ifEmpty { path },
+                        path = path,
+                        isDirectory = false,
+                        sizeBytes = 0L,
+                    )
+                    onOpenBook(viewModel.readerUriFor(folderEntry))
+                },
                 onBookTap = { entry, orderedBooks ->
                     viewModel.onEntryTap(entry, onOpenBook, orderedBooks)
                 },
@@ -274,6 +317,8 @@ private fun SortDropdownMenu(
         val options = listOf(
             BrowseSort.NAME_ASC to R.string.remote_browse_sort_name_asc,
             BrowseSort.NAME_DESC to R.string.remote_browse_sort_name_desc,
+            BrowseSort.MTIME_DESC to R.string.remote_browse_sort_mtime_desc,
+            BrowseSort.MTIME_ASC to R.string.remote_browse_sort_mtime_asc,
             BrowseSort.SIZE_DESC to R.string.remote_browse_sort_size_desc,
             BrowseSort.SIZE_ASC to R.string.remote_browse_sort_size_asc,
         )
@@ -295,6 +340,7 @@ private fun SortDropdownMenu(
 private fun BreadcrumbBar(
     path: String,
     rootPath: String,
+    isDark: Boolean,
     onSelectPath: (String) -> Unit,
 ) {
     val rootLabel = stringResource(R.string.remote_browse_root)
@@ -303,39 +349,53 @@ private fun BreadcrumbBar(
     LaunchedEffect(crumbs.size) {
         if (crumbs.isNotEmpty()) rowState.animateScrollToItem(crumbs.lastIndex)
     }
-    Column {
+    val barColor = if (isDark) Ink.ScrimSolid else MaterialTheme.colorScheme.surface
+    val hairlineColor = if (isDark) Ink.Hairline else MaterialTheme.colorScheme.outlineVariant
+
+    Column(modifier = Modifier.background(barColor)) {
         LazyRow(
             state = rowState,
-            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+            contentPadding = PaddingValues(horizontal = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(2.dp),
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp),
         ) {
             itemsIndexed(crumbs) { index, crumb ->
                 val isLast = index == crumbs.lastIndex
+                val chipBg = when {
+                    isLast && isDark -> Ink.PanelHigh
+                    isLast -> MaterialTheme.colorScheme.secondaryContainer
+                    else -> Color.Transparent
+                }
+                val chipBorder = if (isLast && isDark) BorderStroke(1.dp, Ink.Hairline) else null
                 Surface(
                     shape = RoundedCornerShape(8.dp),
-                    color = if (isLast) {
-                        MaterialTheme.colorScheme.secondaryContainer
-                    } else {
-                        Color.Transparent
-                    },
+                    color = chipBg,
+                    border = chipBorder,
                     modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .widthIn(min = 48.dp)
                         .clip(RoundedCornerShape(8.dp))
                         .clickable(enabled = !isLast) { onSelectPath(crumb.path) },
                 ) {
-                    Text(
-                        text = crumb.label,
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = if (isLast) FontWeight.SemiBold else FontWeight.Normal,
-                        color = if (isLast) {
-                            MaterialTheme.colorScheme.onSecondaryContainer
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        },
-                        maxLines = 1,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                    )
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier.padding(horizontal = 10.dp),
+                    ) {
+                        Text(
+                            text = crumb.label,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = if (isLast) FontWeight.SemiBold else FontWeight.Normal,
+                            color = if (isLast) {
+                                MaterialTheme.colorScheme.onBackground
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                            maxLines = 1,
+                        )
+                    }
                 }
                 if (!isLast) {
                     Icon(
@@ -347,7 +407,7 @@ private fun BreadcrumbBar(
                 }
             }
         }
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+        HorizontalDivider(thickness = 1.dp, color = hairlineColor)
     }
 }
 
@@ -386,10 +446,12 @@ private fun titleFor(state: BrowseState): String {
 private fun BrowseBody(
     state: BrowseState,
     covers: Map<String, CoverState>,
+    isDark: Boolean,
     gridMode: Boolean,
     sortMode: BrowseSort,
     searchQuery: String,
     onFolder: (String) -> Unit,
+    onOpenScatterFolder: (String) -> Unit,
     onBookTap: (RemoteEntry, List<RemoteEntry>) -> Unit,
     onRefresh: () -> Unit,
     onRetry: () -> Unit,
@@ -411,6 +473,12 @@ private fun BrowseBody(
                         .thenBy(NaturalOrder) { it.name }
                     BrowseSort.NAME_DESC -> compareBy<RemoteEntry> { !it.isDirectory }
                         .thenByDescending(NaturalOrder) { it.name }
+                    BrowseSort.MTIME_DESC -> compareBy<RemoteEntry> { !it.isDirectory }
+                        .thenByDescending { it.lastModifiedMs }
+                        .thenBy(NaturalOrder) { it.name }
+                    BrowseSort.MTIME_ASC -> compareBy<RemoteEntry> { !it.isDirectory }
+                        .thenBy { it.lastModifiedMs }
+                        .thenBy(NaturalOrder) { it.name }
                     BrowseSort.SIZE_DESC -> compareBy<RemoteEntry> { !it.isDirectory }
                         .thenByDescending<RemoteEntry> { it.sizeBytes }
                         .thenBy(NaturalOrder) { it.name }
@@ -429,7 +497,7 @@ private fun BrowseBody(
                 onRefresh = onRefresh,
                 modifier = modifier.fillMaxSize(),
             ) {
-                if (displayed.isEmpty()) {
+                if (displayed.isEmpty() && !state.hasScatterImages) {
                     EmptyPane(
                         message = stringResource(
                             if (searchQuery.isNotBlank()) R.string.remote_browse_no_matches else R.string.remote_browse_empty,
@@ -437,26 +505,85 @@ private fun BrowseBody(
                     )
                 } else {
                     Column(Modifier.fillMaxSize()) {
-                        DirectorySummaryBar(folderCount = folderCount, bookCount = bookCount)
-                        if (gridMode) {
-                            EntryGrid(
-                                entries = displayed,
-                                covers = covers,
-                                onFolder = onFolder,
-                                onBookTap = { entry -> onBookTap(entry, orderedBooks) },
-                                modifier = Modifier.weight(1f),
+                        if (state.hasScatterImages) {
+                            ScatterImageBanner(
+                                count = state.imageEntryCount,
+                                isDark = isDark,
+                                onOpenAsComic = { onOpenScatterFolder(state.path) },
                             )
-                        } else {
-                            EntryList(
-                                entries = displayed,
-                                covers = covers,
-                                onFolder = onFolder,
-                                onBookTap = { entry -> onBookTap(entry, orderedBooks) },
-                                modifier = Modifier.weight(1f),
-                            )
+                        }
+                        if (displayed.isNotEmpty()) {
+                            DirectorySummaryBar(folderCount = folderCount, bookCount = bookCount)
+                            if (gridMode) {
+                                EntryGrid(
+                                    entries = displayed,
+                                    covers = covers,
+                                    isDark = isDark,
+                                    onFolder = onFolder,
+                                    onBookTap = { entry -> onBookTap(entry, orderedBooks) },
+                                    modifier = Modifier.weight(1f),
+                                )
+                            } else {
+                                EntryList(
+                                    entries = displayed,
+                                    covers = covers,
+                                    isDark = isDark,
+                                    onFolder = onFolder,
+                                    onBookTap = { entry -> onBookTap(entry, orderedBooks) },
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ScatterImageBanner(
+    count: Int,
+    isDark: Boolean,
+    onOpenAsComic: () -> Unit,
+) {
+    val actionLabel = stringResource(R.string.remote_browse_scatter_action)
+    Surface(
+        color = if (isDark) Ink.Panel else MaterialTheme.colorScheme.surfaceContainer,
+        shape = RoundedCornerShape(10.dp),
+        border = BorderStroke(1.dp, if (isDark) Ink.Hairline else MaterialTheme.colorScheme.outlineVariant),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 12.dp, end = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Collections,
+                contentDescription = null,
+                tint = Ink.SignalCaching,
+                modifier = Modifier.size(18.dp),
+            )
+            Spacer(Modifier.width(8.dp))
+            Text(
+                text = stringResource(R.string.remote_browse_scatter_banner, count),
+                style = MaterialTheme.typography.labelMedium.tabular(),
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            TextButton(
+                onClick = onOpenAsComic,
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .semantics { contentDescription = actionLabel },
+            ) {
+                Text(actionLabel)
             }
         }
     }
@@ -471,7 +598,7 @@ private fun DirectorySummaryBar(folderCount: Int, bookCount: Int) {
     }
     Text(
         text = text,
-        style = MaterialTheme.typography.labelMedium,
+        style = MaterialTheme.typography.labelMedium.tabular(),
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
     )
@@ -480,10 +607,34 @@ private fun DirectorySummaryBar(folderCount: Int, bookCount: Int) {
 @Composable
 private fun LoadingPane(modifier: Modifier = Modifier) {
     val label = stringResource(R.string.remote_browse_loading)
-    Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        CircularProgressIndicator(
-            Modifier.semantics { contentDescription = label },
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .padding(horizontal = 12.dp, vertical = 12.dp)
+            .semantics { contentDescription = label },
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        AbsxShimmerPlaceholder(
+            modifier = Modifier
+                .width(140.dp)
+                .height(14.dp)
+                .clip(RoundedCornerShape(4.dp)),
         )
+        repeat(2) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                repeat(3) {
+                    AbsxShimmerPlaceholder(
+                        modifier = Modifier
+                            .weight(1f)
+                            .aspectRatio(COVER_ASPECT)
+                            .clip(RoundedCornerShape(10.dp)),
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -503,17 +654,24 @@ private fun EmptyPane(message: String, modifier: Modifier = Modifier) {
 private fun FailedPane(onRetry: () -> Unit, modifier: Modifier = Modifier) {
     val label = stringResource(R.string.remote_retry)
     Column(
-        modifier.fillMaxSize().padding(24.dp),
+        modifier
+            .fillMaxSize()
+            .padding(24.dp),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Text(stringResource(R.string.remote_browse_failed))
+        Text(
+            text = stringResource(R.string.remote_browse_failed),
+            color = MaterialTheme.colorScheme.onBackground,
+        )
         Spacer(Modifier.height(8.dp))
         TextButton(
             onClick = onRetry,
-            modifier = Modifier.semantics { contentDescription = label },
+            modifier = Modifier
+                .heightIn(min = 48.dp)
+                .semantics { contentDescription = label },
         ) {
-            Text(stringResource(R.string.remote_retry))
+            Text(label)
         }
     }
 }
@@ -522,6 +680,7 @@ private fun FailedPane(onRetry: () -> Unit, modifier: Modifier = Modifier) {
 private fun EntryGrid(
     entries: List<RemoteEntry>,
     covers: Map<String, CoverState>,
+    isDark: Boolean,
     onFolder: (String) -> Unit,
     onBookTap: (RemoteEntry) -> Unit,
     modifier: Modifier = Modifier,
@@ -535,11 +694,12 @@ private fun EntryGrid(
     ) {
         items(entries, key = { it.path }) { entry ->
             if (entry.isDirectory) {
-                FolderGridCard(entry = entry, onOpen = { onFolder(entry.path) })
+                FolderGridCard(entry = entry, isDark = isDark, onOpen = { onFolder(entry.path) })
             } else {
                 BookGridCard(
                     entry = entry,
                     cover = covers[entry.path],
+                    isDark = isDark,
                     onOpen = { onBookTap(entry) },
                 )
             }
@@ -551,21 +711,24 @@ private fun EntryGrid(
 private fun EntryList(
     entries: List<RemoteEntry>,
     covers: Map<String, CoverState>,
+    isDark: Boolean,
     onFolder: (String) -> Unit,
     onBookTap: (RemoteEntry) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     LazyColumn(
-        contentPadding = PaddingValues(vertical = 4.dp),
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
         modifier = modifier.fillMaxSize(),
     ) {
         items(entries, key = { it.path }) { entry ->
             if (entry.isDirectory) {
-                FolderListRow(entry = entry, onOpen = { onFolder(entry.path) })
+                FolderListRow(entry = entry, isDark = isDark, onOpen = { onFolder(entry.path) })
             } else {
                 BookListRow(
                     entry = entry,
                     cover = covers[entry.path],
+                    isDark = isDark,
                     onOpen = { onBookTap(entry) },
                 )
             }
@@ -574,53 +737,46 @@ private fun EntryList(
 }
 
 @Composable
-private fun FolderGridCard(entry: RemoteEntry, onOpen: () -> Unit) {
+private fun FolderGridCard(entry: RemoteEntry, isDark: Boolean, onOpen: () -> Unit) {
     val label = stringResource(R.string.remote_browse_folder, entry.name)
+    val panelColor = if (isDark) Ink.Panel else MaterialTheme.colorScheme.surfaceContainer
+    val hairlineColor = if (isDark) Ink.Hairline else MaterialTheme.colorScheme.outlineVariant
+
     Column(
         Modifier
             .fillMaxWidth()
             .semantics { contentDescription = label }
-            .clip(RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(10.dp))
             .clickable { onOpen() },
     ) {
-        ElevatedCard(
-            shape = RoundedCornerShape(12.dp),
-            modifier = Modifier
+        Box(
+            Modifier
                 .fillMaxWidth()
-                .aspectRatio(COVER_ASPECT),
+                .aspectRatio(COVER_ASPECT)
+                .clip(RoundedCornerShape(10.dp))
+                .background(panelColor)
+                .border(1.dp, hairlineColor, RoundedCornerShape(10.dp)),
+            contentAlignment = Alignment.Center,
         ) {
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .background(
-                        Brush.verticalGradient(
-                            colors = listOf(
-                                MaterialTheme.colorScheme.secondaryContainer,
-                                MaterialTheme.colorScheme.primaryContainer,
-                            ),
-                        ),
-                    ),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Folder,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                    modifier = Modifier.size(48.dp),
-                )
-                FormatBadge(
-                    text = stringResource(R.string.remote_browse_folder_type),
-                    modifier = Modifier
-                        .align(Alignment.BottomStart)
-                        .padding(8.dp),
-                )
-            }
+            Icon(
+                imageVector = Icons.Rounded.Folder,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(44.dp),
+            )
+            FormatBadge(
+                text = stringResource(R.string.remote_browse_folder_type),
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(6.dp),
+            )
         }
         Spacer(Modifier.height(6.dp))
         Text(
             text = entry.name,
             style = MaterialTheme.typography.bodyMedium,
             fontWeight = FontWeight.Medium,
+            color = MaterialTheme.colorScheme.onBackground,
             maxLines = CELL_LABEL_LINES,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(horizontal = 2.dp),
@@ -629,57 +785,64 @@ private fun FolderGridCard(entry: RemoteEntry, onOpen: () -> Unit) {
 }
 
 @Composable
-private fun BookGridCard(entry: RemoteEntry, cover: CoverState?, onOpen: () -> Unit) {
+private fun BookGridCard(
+    entry: RemoteEntry,
+    cover: CoverState?,
+    isDark: Boolean,
+    onOpen: () -> Unit,
+) {
     val ext = remember(entry.name) { fileExtensionBadge(entry.name) }
     val sizeText = remember(entry.sizeBytes) { formatBytes(entry.sizeBytes) }
+    val hairlineColor = if (isDark) Ink.Hairline else MaterialTheme.colorScheme.outlineVariant
+
     Column(
         Modifier
             .fillMaxWidth()
             .semantics { contentDescription = entry.name }
-            .clip(RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(10.dp))
             .clickable { onOpen() },
     ) {
-        ElevatedCard(
-            shape = RoundedCornerShape(12.dp),
-            modifier = Modifier
+        Box(
+            Modifier
                 .fillMaxWidth()
-                .aspectRatio(COVER_ASPECT),
+                .aspectRatio(COVER_ASPECT)
+                .clip(RoundedCornerShape(10.dp))
+                .background(if (isDark) Ink.Panel else MaterialTheme.colorScheme.surfaceContainer)
+                .border(1.dp, hairlineColor, RoundedCornerShape(10.dp)),
         ) {
-            Box(Modifier.fillMaxSize()) {
-                when (cover) {
-                    is CoverState.Ready -> CoverImage(bitmap = cover.bitmap, name = entry.name)
-                    else -> FallbackTile(name = entry.name)
-                }
-                Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .height(48.dp)
-                        .align(Alignment.BottomCenter)
-                        .background(
-                            Brush.verticalGradient(
-                                colors = listOf(Color.Transparent, Color.Black.copy(alpha = 0.72f)),
-                            ),
+            when (cover) {
+                is CoverState.Ready -> CoverImage(bitmap = cover.bitmap, name = entry.name)
+                else -> FallbackTile(name = entry.name, isDark = isDark)
+            }
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(44.dp)
+                    .align(Alignment.BottomCenter)
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(Color.Transparent, Ink.ScrimSolid),
                         ),
-                )
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .align(Alignment.BottomCenter)
-                        .padding(horizontal = 6.dp, vertical = 6.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    if (ext.isNotEmpty()) {
-                        FormatBadge(text = ext)
-                    }
-                    if (sizeText.isNotEmpty()) {
-                        Text(
-                            text = sizeText,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = Color.White.copy(alpha = 0.92f),
-                            maxLines = 1,
-                        )
-                    }
+                    ),
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .align(Alignment.BottomCenter)
+                    .padding(horizontal = 6.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (ext.isNotEmpty()) {
+                    FormatBadge(text = ext)
+                }
+                if (sizeText.isNotEmpty()) {
+                    Text(
+                        text = sizeText,
+                        style = MaterialTheme.typography.labelSmall.tabular(),
+                        color = Ink.Paper,
+                        maxLines = 1,
+                    )
                 }
             }
         }
@@ -687,6 +850,7 @@ private fun BookGridCard(entry: RemoteEntry, cover: CoverState?, onOpen: () -> U
         Text(
             text = entry.name.substringBeforeLast('.'),
             style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onBackground,
             maxLines = CELL_LABEL_LINES,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(horizontal = 2.dp),
@@ -695,91 +859,113 @@ private fun BookGridCard(entry: RemoteEntry, cover: CoverState?, onOpen: () -> U
 }
 
 @Composable
-private fun FolderListRow(entry: RemoteEntry, onOpen: () -> Unit) {
+private fun FolderListRow(entry: RemoteEntry, isDark: Boolean, onOpen: () -> Unit) {
     val label = stringResource(R.string.remote_browse_folder, entry.name)
-    Row(
+    Surface(
+        color = if (isDark) Ink.Panel else MaterialTheme.colorScheme.surfaceContainer,
+        shape = RoundedCornerShape(10.dp),
+        border = BorderStroke(1.dp, if (isDark) Ink.Hairline else MaterialTheme.colorScheme.outlineVariant),
         modifier = Modifier
             .fillMaxWidth()
+            .heightIn(min = 60.dp)
             .semantics { contentDescription = label }
-            .clickable { onOpen() }
-            .padding(horizontal = 16.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
+            .clickable { onOpen() },
     ) {
-        Box(
-            modifier = Modifier
-                .size(48.dp)
-                .clip(RoundedCornerShape(10.dp))
-                .background(MaterialTheme.colorScheme.secondaryContainer),
-            contentAlignment = Alignment.Center,
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(if (isDark) Ink.PanelRaised else MaterialTheme.colorScheme.secondaryContainer),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Folder,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(24.dp),
+                )
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = entry.name,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = stringResource(R.string.remote_browse_folder_type),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
             Icon(
-                imageVector = Icons.Rounded.Folder,
+                imageVector = Icons.Rounded.ChevronRight,
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                modifier = Modifier.size(26.dp),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        Spacer(Modifier.width(14.dp))
-        Column(Modifier.weight(1f)) {
-            Text(
-                text = entry.name,
-                style = MaterialTheme.typography.bodyLarge,
-                fontWeight = FontWeight.Medium,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text = stringResource(R.string.remote_browse_folder_type),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        Icon(
-            imageVector = Icons.Rounded.ChevronRight,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
     }
 }
 
 @Composable
-private fun BookListRow(entry: RemoteEntry, cover: CoverState?, onOpen: () -> Unit) {
+private fun BookListRow(
+    entry: RemoteEntry,
+    cover: CoverState?,
+    isDark: Boolean,
+    onOpen: () -> Unit,
+) {
     val ext = remember(entry.name) { fileExtensionBadge(entry.name) }
     val sizeText = remember(entry.sizeBytes) { formatBytes(entry.sizeBytes) }
     val meta = listOf(ext, sizeText).filter { it.isNotEmpty() }.joinToString(" · ")
-    Row(
+    Surface(
+        color = if (isDark) Ink.Panel else MaterialTheme.colorScheme.surfaceContainer,
+        shape = RoundedCornerShape(10.dp),
+        border = BorderStroke(1.dp, if (isDark) Ink.Hairline else MaterialTheme.colorScheme.outlineVariant),
         modifier = Modifier
             .fillMaxWidth()
+            .heightIn(min = 68.dp)
             .semantics { contentDescription = entry.name }
-            .clickable { onOpen() }
-            .padding(horizontal = 16.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
+            .clickable { onOpen() },
     ) {
-        Box(
-            modifier = Modifier
-                .size(width = 48.dp, height = 64.dp)
-                .clip(RoundedCornerShape(8.dp)),
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            when (cover) {
-                is CoverState.Ready -> CoverImage(bitmap = cover.bitmap, name = entry.name)
-                else -> FallbackTile(name = entry.name, compact = true)
+            Box(
+                modifier = Modifier
+                    .size(width = 44.dp, height = 60.dp)
+                    .clip(RoundedCornerShape(6.dp))
+                    .border(1.dp, if (isDark) Ink.Hairline else MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(6.dp)),
+            ) {
+                when (cover) {
+                    is CoverState.Ready -> CoverImage(bitmap = cover.bitmap, name = entry.name)
+                    else -> FallbackTile(name = entry.name, isDark = isDark, compact = true)
+                }
             }
-        }
-        Spacer(Modifier.width(14.dp))
-        Column(Modifier.weight(1f)) {
-            Text(
-                text = entry.name.substringBeforeLast('.'),
-                style = MaterialTheme.typography.bodyLarge,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-            if (meta.isNotEmpty()) {
-                Spacer(Modifier.height(2.dp))
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
                 Text(
-                    text = meta,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    text = entry.name.substringBeforeLast('.'),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
                 )
+                if (meta.isNotEmpty()) {
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = meta,
+                        style = MaterialTheme.typography.labelSmall.tabular(),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
         }
     }
@@ -788,15 +974,16 @@ private fun BookListRow(entry: RemoteEntry, cover: CoverState?, onOpen: () -> Un
 @Composable
 private fun FormatBadge(text: String, modifier: Modifier = Modifier) {
     Surface(
-        color = Color.Black.copy(alpha = 0.65f),
+        color = Ink.ScrimSolid,
         shape = RoundedCornerShape(6.dp),
+        border = BorderStroke(1.dp, Ink.Hairline),
         modifier = modifier,
     ) {
         Text(
             text = text,
-            style = MaterialTheme.typography.labelSmall,
+            style = MaterialTheme.typography.labelSmall.tabular(),
             fontWeight = FontWeight.SemiBold,
-            color = Color.White,
+            color = Ink.Paper,
             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
         )
     }
@@ -813,12 +1000,12 @@ private fun CoverImage(bitmap: Bitmap, name: String) {
 }
 
 @Composable
-private fun FallbackTile(name: String, compact: Boolean = false) {
+private fun FallbackTile(name: String, isDark: Boolean, compact: Boolean = false) {
     val label = stringResource(R.string.remote_browse_no_cover, name)
     Box(
         Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.surfaceVariant)
+            .background(if (isDark) Ink.PanelRaised else MaterialTheme.colorScheme.surfaceVariant)
             .semantics { contentDescription = label },
         contentAlignment = Alignment.Center,
     ) {
@@ -826,7 +1013,7 @@ private fun FallbackTile(name: String, compact: Boolean = false) {
             imageVector = Icons.Rounded.MenuBook,
             contentDescription = null,
             tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-            modifier = Modifier.size(if (compact) 22.dp else 36.dp),
+            modifier = Modifier.size(if (compact) 20.dp else 34.dp),
         )
     }
 }

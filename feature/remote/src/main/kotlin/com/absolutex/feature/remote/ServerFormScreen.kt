@@ -1,13 +1,21 @@
 package com.absolutex.feature.remote
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
@@ -15,16 +23,21 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -35,16 +48,17 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.absolutex.core.ui.AbsxSignalDot
+import com.absolutex.core.ui.AbsxSignalKind
+import com.absolutex.core.ui.Ink
 import com.absolutex.remote.sync.ConnectionResult
 import com.absolutex.remote.sync.RemoteKind
 
-private const val SMB_PORT_DEFAULT = "445"
 private const val FTP_PORT_DEFAULT = "21"
 
 /**
- * Add-and-edit form: kind picker, per-kind fields with inline errors, a live connection
- * test, and save. SMB shows a pending note instead of a test button — its transport has
- * no in-process server and has not merged yet.
+ * Add-and-edit form styled with Ink Editorial OLED v2: flat tonal panels, `1dp` hairlines,
+ * guaranteed `>= 48dp` toggle rows, SMB guest login toggle, and default SMB 3.1.1 encryption note.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -59,34 +73,57 @@ fun ServerFormScreen(
         LaunchedEffect(Unit) { onDone() }
     }
 
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val canvasColor = if (isDark) Ink.Black else MaterialTheme.colorScheme.background
+    val topBarColor = if (isDark) Ink.ScrimSolid else MaterialTheme.colorScheme.surface
+    val hairlineColor = if (isDark) Ink.Hairline else MaterialTheme.colorScheme.outlineVariant
+
     Scaffold(
-        topBar = { TopAppBar(title = { Text(stringResource(R.string.remote_add_server)) }) },
+        containerColor = canvasColor,
+        topBar = {
+            Column {
+                TopAppBar(
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = topBarColor,
+                        titleContentColor = MaterialTheme.colorScheme.onBackground,
+                    ),
+                    title = { Text(stringResource(R.string.remote_add_server)) },
+                )
+                HorizontalDivider(thickness = 1.dp, color = hairlineColor)
+            }
+        },
     ) { padding ->
         Column(
             Modifier
                 .fillMaxSize()
+                .background(canvasColor)
                 .padding(padding)
                 .padding(16.dp)
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            // Kind is fixed while editing: changing it would carry the prefilled secret
-            // into the new kind's slot, so that means deleting and adding instead.
             KindPicker(
                 kind = form.kind,
                 enabled = form.serverId == null,
                 onKind = { viewModel.update(form.copy(kind = it)) },
             )
-            FormFields(form = form, status = status, onUpdate = viewModel::update)
+            FormFields(form = form, status = status, isDark = isDark, onUpdate = viewModel::update)
             TestButton(testing = status.testing, onTest = viewModel::testConnection)
             status.testResult?.let { TestResultLine(result = it) }
             if (status.saveBlocked) {
-                Text(status.saveError ?: stringResource(R.string.remote_invalid_details))
+                Text(
+                    text = status.saveError ?: stringResource(R.string.remote_invalid_details),
+                    color = Ink.Alarm,
+                    style = MaterialTheme.typography.bodySmall,
+                )
             }
             val saveLabel = stringResource(R.string.remote_save)
             Button(
                 onClick = viewModel::save,
-                modifier = Modifier.semantics { contentDescription = saveLabel },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .semantics { contentDescription = saveLabel },
             ) {
                 Text(saveLabel)
             }
@@ -98,10 +135,11 @@ fun ServerFormScreen(
 private fun FormFields(
     form: ServerForm,
     status: ServerFormStatus,
+    isDark: Boolean,
     onUpdate: (ServerForm) -> Unit,
 ) {
     when (form.kind) {
-        RemoteKind.SMB -> SmbFields(form, status, onUpdate)
+        RemoteKind.SMB -> SmbFields(form, status, isDark, onUpdate)
         RemoteKind.FTP -> FtpFields(form, status, onUpdate)
         RemoteKind.KOMGA, RemoteKind.KAVITA -> SyncFields(form, status, onUpdate)
     }
@@ -111,22 +149,53 @@ private fun FormFields(
 private fun SmbFields(
     form: ServerForm,
     status: ServerFormStatus,
+    isDark: Boolean,
     onUpdate: (ServerForm) -> Unit,
 ) {
     FormField(R.string.remote_field_host, form.host, ServerFormViewModel.FIELD_HOST, status) {
         onUpdate(form.copy(host = it))
     }
-    FormField(R.string.remote_field_username, form.username, ServerFormViewModel.FIELD_USERNAME, status) {
-        onUpdate(form.copy(username = it))
+    CheckRow(R.string.remote_guest_login, form.isGuest) {
+        onUpdate(form.copy(isGuest = it))
     }
-    FormField(
-        R.string.remote_field_password, form.password, ServerFormViewModel.FIELD_PASSWORD, status,
-        secret = true,
-    ) {
-        onUpdate(form.copy(password = it))
+    if (!form.isGuest) {
+        FormField(R.string.remote_field_username, form.username, ServerFormViewModel.FIELD_USERNAME, status) {
+            onUpdate(form.copy(username = it))
+        }
+        FormField(
+            R.string.remote_field_password,
+            form.password,
+            ServerFormViewModel.FIELD_PASSWORD,
+            status,
+            secret = true,
+        ) {
+            onUpdate(form.copy(password = it))
+        }
     }
     CheckRow(R.string.remote_allow_unsigned, form.allowUnsigned) {
         onUpdate(form.copy(allowUnsigned = it))
+    }
+    Surface(
+        color = if (isDark) Ink.Panel else MaterialTheme.colorScheme.surfaceContainer,
+        shape = RoundedCornerShape(10.dp),
+        border = BorderStroke(1.dp, if (isDark) Ink.Hairline else MaterialTheme.colorScheme.outlineVariant),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(
+            modifier = Modifier.padding(12.dp),
+            verticalAlignment = Alignment.Top,
+        ) {
+            AbsxSignalDot(
+                kind = if (form.allowUnsigned) AbsxSignalKind.WARNING else AbsxSignalKind.ONLINE,
+                modifier = Modifier.padding(top = 5.dp),
+            )
+            Spacer(Modifier.width(8.dp))
+            Text(
+                text = stringResource(R.string.remote_smb_security_note),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
     }
 }
 
@@ -140,8 +209,12 @@ private fun FtpFields(
         onUpdate(form.copy(host = it))
     }
     FormField(
-        R.string.remote_field_port, form.port, ServerFormViewModel.FIELD_PORT, status,
-        placeholder = FTP_PORT_DEFAULT, keyboardType = KeyboardType.Number,
+        R.string.remote_field_port,
+        form.port,
+        ServerFormViewModel.FIELD_PORT,
+        status,
+        placeholder = FTP_PORT_DEFAULT,
+        keyboardType = KeyboardType.Number,
     ) {
         onUpdate(form.copy(port = it))
     }
@@ -152,7 +225,10 @@ private fun FtpFields(
         onUpdate(form.copy(username = it))
     }
     FormField(
-        R.string.remote_field_password, form.password, ServerFormViewModel.FIELD_PASSWORD, status,
+        R.string.remote_field_password,
+        form.password,
+        ServerFormViewModel.FIELD_PASSWORD,
+        status,
         secret = true,
     ) {
         onUpdate(form.copy(password = it))
@@ -172,7 +248,10 @@ private fun SyncFields(
     onUpdate: (ServerForm) -> Unit,
 ) {
     FormField(
-        R.string.remote_field_base_url, form.baseUrl, ServerFormViewModel.FIELD_BASE_URL, status,
+        R.string.remote_field_base_url,
+        form.baseUrl,
+        ServerFormViewModel.FIELD_BASE_URL,
+        status,
         keyboardType = KeyboardType.Uri,
     ) {
         onUpdate(form.copy(baseUrl = it))
@@ -182,7 +261,10 @@ private fun SyncFields(
     }
     if (form.useApiKey) {
         FormField(
-            R.string.remote_field_api_key, form.apiKey, ServerFormViewModel.FIELD_API_KEY, status,
+            R.string.remote_field_api_key,
+            form.apiKey,
+            ServerFormViewModel.FIELD_API_KEY,
+            status,
             secret = true,
         ) {
             onUpdate(form.copy(apiKey = it))
@@ -192,7 +274,10 @@ private fun SyncFields(
             onUpdate(form.copy(username = it))
         }
         FormField(
-            R.string.remote_field_password, form.password, ServerFormViewModel.FIELD_PASSWORD, status,
+            R.string.remote_field_password,
+            form.password,
+            ServerFormViewModel.FIELD_PASSWORD,
+            status,
             secret = true,
         ) {
             onUpdate(form.copy(password = it))
@@ -205,7 +290,12 @@ private fun SyncFields(
 
 @Composable
 private fun KindPicker(kind: RemoteKind, enabled: Boolean, onKind: (RemoteKind) -> Unit) {
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
         for (value in selectableKinds(kind)) {
             KindChip(value, kindLabelRes(value), kind, enabled, onKind)
         }
@@ -224,6 +314,7 @@ private fun KindChip(
         selected = selected == value,
         enabled = enabled,
         onClick = { onKind(value) },
+        modifier = Modifier.heightIn(min = 48.dp),
         label = { Text(stringResource(labelRes)) },
     )
 }
@@ -263,14 +354,23 @@ private fun CheckRow(labelRes: Int, checked: Boolean, onChecked: (Boolean) -> Un
     val label = stringResource(labelRes)
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier.toggleable(
-            value = checked,
-            role = Role.Checkbox,
-            onValueChange = onChecked,
-        ),
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .toggleable(
+                value = checked,
+                role = Role.Checkbox,
+                onValueChange = onChecked,
+            )
+            .padding(horizontal = 4.dp),
     ) {
         Checkbox(checked = checked, onCheckedChange = null)
-        Text(label, modifier = Modifier.semantics { contentDescription = label })
+        Spacer(Modifier.width(8.dp))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.semantics { contentDescription = label },
+        )
     }
 }
 
@@ -280,11 +380,16 @@ private fun TestButton(testing: Boolean, onTest: () -> Unit) {
     TextButton(
         onClick = onTest,
         enabled = !testing,
-        modifier = Modifier.semantics { contentDescription = label },
+        modifier = Modifier
+            .heightIn(min = 48.dp)
+            .semantics { contentDescription = label },
     ) {
         if (testing) {
             CircularProgressIndicator(
-                Modifier.semantics { contentDescription = label },
+                modifier = Modifier
+                    .size(20.dp)
+                    .semantics { contentDescription = label },
+                strokeWidth = 2.dp,
             )
         } else {
             Text(label)
@@ -301,5 +406,9 @@ private fun TestResultLine(result: ConnectionResult) {
         ConnectionResult.SecurityRefused -> stringResource(R.string.remote_result_security_refused)
         ConnectionResult.NotFound -> stringResource(R.string.remote_result_not_found)
     }
-    Text(text)
+    Text(
+        text = text,
+        style = MaterialTheme.typography.bodySmall,
+        color = if (result == ConnectionResult.Ok) Ink.SignalOnline else Ink.Alarm,
+    )
 }
