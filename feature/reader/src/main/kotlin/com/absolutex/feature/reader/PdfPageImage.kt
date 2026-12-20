@@ -2,27 +2,33 @@ package com.absolutex.feature.reader
 
 import android.graphics.Bitmap
 import android.graphics.Rect
+import com.absolutex.core.decode.MemoryBudget
 import com.absolutex.core.decode.PageImage
 import com.absolutex.core.decode.Tile
-import com.absolutex.source.pdf.PdfDocument
+import com.absolutex.source.pdf.RenderedPageSource
 import kotlin.math.ceil
+import kotlin.math.sqrt
 
 /**
  * A PDF page as the reader's [PageImage]: drawn by PDFium on demand instead of decoded from bytes.
  *
- * A PDF page has no pixels of its own, so it is given some: the page is treated as a scan at
- * [SOURCE_DPI]. The tile grid, sample sizes, base-layer sizing and zoom limits then work exactly
- * as they do for a comic archive, and PageCanvas cannot tell the two apart.
- *
- * ponytail: tiles never render finer than SOURCE_DPI, so text is soft past about 4x zoom on a
- * phone. Render tiles at the on-screen scale instead when PDF text at deep zoom matters.
+ * A PDF page has no pixels of its own, so it is given a high virtual raster grid at [SOURCE_DPI]
+ * (covering 8x-16x deep vector zoom). The tile grid and sample sizes work identically to a comic
+ * archive, while [estimatedResidentBytes] bills only the screen-sized base layer so the high DPI
+ * virtual canvas never starves [com.absolutex.core.decode.PrefetchEngine].
  */
 internal class PdfPageImage private constructor(
-    private val document: PdfDocument,
+    private val document: RenderedPageSource,
     private val pageIndex: Int,
     override val width: Int,
     override val height: Int,
 ) : PageImage {
+
+    override val estimatedResidentBytes: Long
+        get() {
+            val (baseW, baseH) = PageImage.fitInside(width, height, BASE_BUDGET_WIDTH, BASE_BUDGET_HEIGHT)
+            return MemoryBudget.bytesForPage(baseW, baseH)
+        }
 
     override fun decodeBase(targetWidth: Int, targetHeight: Int): Bitmap {
         val (w, h) = PageImage.fitInside(width, height, targetWidth, targetHeight)
@@ -30,9 +36,26 @@ internal class PdfPageImage private constructor(
     }
 
     override fun decodeTile(tile: Tile): Bitmap? {
-        val n = tile.sampleSize
-        val region = Rect(tile.left / n, tile.top / n, ceilDiv(tile.right, n), ceilDiv(tile.bottom, n))
-        return runCatching { document.renderTile(pageIndex, region, SCALE / n).uploadForDraw() }.getOrNull()
+        val n = tile.sampleSize.coerceAtLeast(1)
+        val rawLeft = tile.left / n
+        val rawTop = tile.top / n
+        val rawRight = ceilDiv(tile.right, n)
+        val rawBottom = ceilDiv(tile.bottom, n)
+        val rawW = (rawRight - rawLeft).coerceAtLeast(1)
+        val rawH = (rawBottom - rawTop).coerceAtLeast(1)
+        val baseScale = SCALE / n
+        val area = rawW.toLong() * rawH.toLong()
+        val (region, renderScale) = if (area > MAX_TILE_PIXELS) {
+            val factor = sqrt(MAX_TILE_PIXELS.toDouble() / area.toDouble()).toFloat()
+            val cappedLeft = (rawLeft * factor).toInt()
+            val cappedTop = (rawTop * factor).toInt()
+            val cappedW = (rawW * factor).toInt().coerceAtLeast(1)
+            val cappedH = (rawH * factor).toInt().coerceAtLeast(1)
+            Rect(cappedLeft, cappedTop, cappedLeft + cappedW, cappedTop + cappedH) to (baseScale * factor)
+        } else {
+            Rect(rawLeft, rawTop, rawRight, rawBottom) to baseScale
+        }
+        return runCatching { document.renderTile(pageIndex, region, renderScale).uploadForDraw() }.getOrNull()
     }
 
     /** Crop-detection thumbnail: PDFium renders to a software bitmap, so no readback stall. */
@@ -48,13 +71,20 @@ internal class PdfPageImage private constructor(
     override fun close() = Unit
 
     companion object {
-        /** Print resolution: an A4 page is 2480 px wide, twice a phone screen at fit width. */
-        private const val SOURCE_DPI = 300f
-        private const val POINTS_PER_INCH = 72f
-        private const val SCALE = SOURCE_DPI / POINTS_PER_INCH
+        /** High virtual vector resolution: crisp text through 8x-16x deep zoom on phones. */
+        internal const val SOURCE_DPI = 1200f
+        internal const val POINTS_PER_INCH = 72f
+        internal const val SCALE = SOURCE_DPI / POINTS_PER_INCH
+
+        /** Screen-sized base layer box used for [estimatedResidentBytes] prefetch billing. */
+        internal const val BASE_BUDGET_WIDTH = 1440
+        internal const val BASE_BUDGET_HEIGHT = 2560
+
+        /** Hard per-tile pixel ceiling (1 MP = 4 MB ARGB_8888) to prevent OOM on oversized tiles. */
+        internal const val MAX_TILE_PIXELS = 1024L * 1024L
 
         /** Reads the page size, which is the only work opening a page does. Throws for a bad page. */
-        fun open(document: PdfDocument, pageIndex: Int): PdfPageImage {
+        fun open(document: RenderedPageSource, pageIndex: Int): PdfPageImage {
             val size = document.pageSize(pageIndex)
             return PdfPageImage(
                 document, pageIndex, ceil(size.width * SCALE).toInt(), ceil(size.height * SCALE).toInt(),

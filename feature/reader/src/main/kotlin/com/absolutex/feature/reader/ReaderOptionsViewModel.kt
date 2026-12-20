@@ -1,5 +1,9 @@
 package com.absolutex.feature.reader
 
+import com.absolutex.core.data.settings.MAX_READER_BRIGHTNESS
+import com.absolutex.core.data.settings.MAX_READER_EXTRA_DIM
+import com.absolutex.core.data.settings.MIN_READER_BRIGHTNESS
+import com.absolutex.core.data.settings.MIN_READER_EXTRA_DIM
 import com.absolutex.core.data.settings.RotationLock
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.Arrangement
@@ -72,6 +76,34 @@ class ReaderOptionsViewModel @Inject constructor(
     /** App-wide, like rotation: dark pages suit the room the reader is in, not one book. */
     fun setDarkPages(on: Boolean) {
         viewModelScope.launch { writer.updateReader { it.copy(darkPages = on) } }
+    }
+
+    /** Custom window brightness override (null follows system), persisted app-wide. */
+    fun setCustomBrightness(brightness: Float?) {
+        viewModelScope.launch {
+            writer.updateReader {
+                it.copy(
+                    readerCustomBrightness = brightness?.coerceIn(
+                        MIN_READER_BRIGHTNESS,
+                        MAX_READER_BRIGHTNESS,
+                    ),
+                )
+            }
+        }
+    }
+
+    /** OLED extra-dim black overlay alpha (0..0.7), persisted app-wide. */
+    fun setExtraDim(alpha: Float) {
+        viewModelScope.launch {
+            writer.updateReader {
+                it.copy(readerExtraDim = alpha.coerceIn(MIN_READER_EXTRA_DIM, MAX_READER_EXTRA_DIM))
+            }
+        }
+    }
+
+    /** Always-on minimal reading HUD pill visibility, persisted app-wide. */
+    fun setShowHud(show: Boolean) {
+        viewModelScope.launch { writer.updateReader { it.copy(readerShowHud = show) } }
     }
 
     private fun editBook(bookId: String, edit: (BookPrefs) -> BookPrefs) {

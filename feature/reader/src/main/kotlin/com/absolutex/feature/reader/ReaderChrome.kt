@@ -75,6 +75,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import com.absolutex.core.data.settings.DEFAULT_READER_BRIGHTNESS
 import com.absolutex.core.data.settings.ReaderPrefs
 import com.absolutex.core.data.settings.RotationLock
 import com.absolutex.core.ui.Motion
@@ -116,13 +117,20 @@ internal fun ReaderChrome(
     onPrevBook: (() -> Unit)? = null,
     onNextBook: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
+    optionsVm: ReaderOptionsViewModel = hiltViewModel(),
 ) {
     if (pageCount <= 0) return
 
-    var hudVisible by rememberSaveable { mutableStateOf(true) }
-    var customBrightnessEnabled by rememberSaveable { mutableStateOf(false) }
-    var customBrightness by rememberSaveable { mutableFloatStateOf(0.5f) }
-    var extraDim by rememberSaveable { mutableFloatStateOf(0f) }
+    val hudVisible = prefs.readerShowHud
+    val customBrightnessEnabled = prefs.readerCustomBrightness != null
+    var lastCustomBrightness by rememberSaveable {
+        mutableFloatStateOf(prefs.readerCustomBrightness ?: DEFAULT_READER_BRIGHTNESS)
+    }
+    LaunchedEffect(prefs.readerCustomBrightness) {
+        prefs.readerCustomBrightness?.let { lastCustomBrightness = it }
+    }
+    val customBrightness = prefs.readerCustomBrightness ?: lastCustomBrightness
+    val extraDim = prefs.readerExtraDim
     var activePanel by rememberSaveable { mutableStateOf(ReaderPanel.NONE) }
     var dragging by remember { mutableStateOf<Float?>(null) }
 
@@ -201,15 +209,21 @@ internal fun ReaderChrome(
                     activePanel = if (activePanel == panel) ReaderPanel.NONE else panel
                 },
                 customBrightnessEnabled = customBrightnessEnabled,
-                onCustomBrightnessEnabledChange = { customBrightnessEnabled = it },
+                onCustomBrightnessEnabledChange = { enabled ->
+                    optionsVm.setCustomBrightness(if (enabled) lastCustomBrightness else null)
+                },
                 customBrightness = customBrightness,
-                onCustomBrightnessChange = { customBrightness = it },
+                onCustomBrightnessChange = { value ->
+                    lastCustomBrightness = value
+                    optionsVm.setCustomBrightness(value)
+                },
                 extraDim = extraDim,
-                onExtraDimChange = { extraDim = it },
+                onExtraDimChange = optionsVm::setExtraDim,
                 hudVisible = hudVisible,
-                onHudVisibleChange = { hudVisible = it },
+                onHudVisibleChange = optionsVm::setShowHud,
                 onPrevBook = onPrevBook,
                 onNextBook = onNextBook,
+                optionsVm = optionsVm,
             )
         }
 

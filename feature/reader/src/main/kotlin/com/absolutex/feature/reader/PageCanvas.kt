@@ -65,7 +65,7 @@ import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 
-private const val MAX_SCALE = 8f
+private const val MAX_SCALE = 16f
 private const val MIN_SCALE = 1f
 /** Below this, the base layer already exceeds display density and tiles would add nothing. */
 private const val TILE_THRESHOLD = 1.2f

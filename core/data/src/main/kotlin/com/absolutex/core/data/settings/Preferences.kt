@@ -68,6 +68,12 @@ data class ReaderPrefs(
     val nextBookScope: NextBookScope = NextBookScope.WHOLE_LIBRARY,
     /** How the books in that scope are ordered, to find which one comes next. */
     val nextBookOrder: NextBookOrder = NextBookOrder.PARSED_NUMBER,
+    /** Custom window brightness override while reading (0.01..1.0), or null to follow system. */
+    val readerCustomBrightness: Float? = null,
+    /** OLED extra-dim black overlay alpha (0..0.7). */
+    val readerExtraDim: Float = 0f,
+    /** Always-on minimal page & clock HUD pill when reader chrome is hidden. */
+    val readerShowHud: Boolean = true,
 )
 
 /**
@@ -94,6 +100,15 @@ const val DEFAULT_PAGE_TURN_MS = 300
 const val MIN_SCROLL_STEP_PERCENT = 50
 const val MAX_SCROLL_STEP_PERCENT = 100
 const val DEFAULT_SCROLL_STEP_PERCENT = 90
+
+/** Window brightness override range inside the reader. */
+const val MIN_READER_BRIGHTNESS = 0.01f
+const val MAX_READER_BRIGHTNESS = 1f
+const val DEFAULT_READER_BRIGHTNESS = 0.5f
+
+/** OLED extra-dim overlay alpha range inside the reader. */
+const val MIN_READER_EXTRA_DIM = 0f
+const val MAX_READER_EXTRA_DIM = 0.7f
 
 /** How the reader holds its orientation. */
 enum class RotationLock { SYSTEM, PORTRAIT, LANDSCAPE }

@@ -48,6 +48,9 @@ object PrefCodec {
     internal const val KEY_AUTO_ADVANCE = "auto_advance"
     internal const val KEY_NEXT_BOOK_SCOPE = "next_book_scope"
     internal const val KEY_NEXT_BOOK_ORDER = "next_book_order"
+    internal const val KEY_READER_CUSTOM_BRIGHTNESS = "reader_custom_brightness"
+    internal const val KEY_READER_EXTRA_DIM = "reader_extra_dim"
+    internal const val KEY_READER_SHOW_HUD = "reader_show_hud"
 
     /**
      * Fits chosen per screen-and-page shape, as "SCREEN:PAGE=MODE" strings. One key holding the
@@ -131,6 +134,15 @@ object PrefCodec {
             autoAdvance = bag.boolean(KEY_AUTO_ADVANCE) ?: defaults.autoAdvance,
             nextBookScope = bag.enumOr(KEY_NEXT_BOOK_SCOPE, defaults.nextBookScope, NextBookScope.entries),
             nextBookOrder = bag.enumOr(KEY_NEXT_BOOK_ORDER, defaults.nextBookOrder, NextBookOrder.entries),
+            readerCustomBrightness = bag.gradedFloat(
+                KEY_READER_CUSTOM_BRIGHTNESS,
+                MIN_READER_BRIGHTNESS..MAX_READER_BRIGHTNESS,
+            ),
+            readerExtraDim = bag.gradedFloat(
+                KEY_READER_EXTRA_DIM,
+                MIN_READER_EXTRA_DIM..MAX_READER_EXTRA_DIM,
+            ) ?: defaults.readerExtraDim,
+            readerShowHud = bag.boolean(KEY_READER_SHOW_HUD) ?: defaults.readerShowHud,
             fitMemory = FitModeMemory.fromPairs(
                 bag.stringSet(KEY_FIT_BY_CONTEXT).orEmpty()
                     .mapNotNull { entry ->
@@ -157,6 +169,20 @@ object PrefCodec {
         bag.putBoolean(KEY_AUTO_ADVANCE, prefs.autoAdvance)
         bag.putString(KEY_NEXT_BOOK_SCOPE, prefs.nextBookScope.name)
         bag.putString(KEY_NEXT_BOOK_ORDER, prefs.nextBookOrder.name)
+        val brightness = prefs.readerCustomBrightness
+        if (brightness == null) {
+            bag.remove(KEY_READER_CUSTOM_BRIGHTNESS)
+        } else {
+            bag.putFloat(
+                KEY_READER_CUSTOM_BRIGHTNESS,
+                brightness.coerceIn(MIN_READER_BRIGHTNESS, MAX_READER_BRIGHTNESS),
+            )
+        }
+        bag.putFloat(
+            KEY_READER_EXTRA_DIM,
+            prefs.readerExtraDim.coerceIn(MIN_READER_EXTRA_DIM, MAX_READER_EXTRA_DIM),
+        )
+        bag.putBoolean(KEY_READER_SHOW_HUD, prefs.readerShowHud)
         val fits = prefs.fitMemory.asPairs()
         if (fits.isNotEmpty()) bag.putStringSet(KEY_FIT_BY_CONTEXT, fits.map { "${it.key}=${it.value}" }.toSet())
     }

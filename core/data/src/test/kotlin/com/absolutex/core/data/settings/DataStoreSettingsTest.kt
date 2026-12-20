@@ -303,4 +303,33 @@ class DataStoreSettingsTest {
         assertEquals(ColourParams.CONTRAST_RANGE.endInclusive, colour.contrast)
         settingsJob.cancelAndJoin()
     }
+
+    @Test fun `reader brightness extra dim and hud toggle survive reopen and clear cleanly`() = runBlocking {
+        val f = file()
+        val (first, firstJob) = open(f)
+        first.updateReader {
+            it.copy(
+                readerCustomBrightness = 0.25f,
+                readerExtraDim = 0.4f,
+                readerShowHud = false,
+            )
+        }
+        firstJob.cancelAndJoin()
+
+        val (reopened, reopenedJob) = open(f)
+        val prefs = reopened.currentReaderPrefs()
+        assertEquals(0.25f, prefs.readerCustomBrightness)
+        assertEquals(0.4f, prefs.readerExtraDim)
+        assertFalse(prefs.readerShowHud)
+
+        reopened.updateReader { it.copy(readerCustomBrightness = null, readerExtraDim = 0f, readerShowHud = true) }
+        reopenedJob.cancelAndJoin()
+
+        val (cleared, clearedJob) = open(f)
+        val after = cleared.currentReaderPrefs()
+        assertEquals(null, after.readerCustomBrightness)
+        assertEquals(0f, after.readerExtraDim)
+        assertTrue(after.readerShowHud)
+        clearedJob.cancelAndJoin()
+    }
 }

@@ -230,6 +230,8 @@ class PrefCodecTest {
                 PrefCodec.KEY_AUTO_ADVANCE,
                 PrefCodec.KEY_NEXT_BOOK_SCOPE,
                 PrefCodec.KEY_NEXT_BOOK_ORDER,
+                PrefCodec.KEY_READER_EXTRA_DIM,
+                PrefCodec.KEY_READER_SHOW_HUD,
                 PrefCodec.KEY_COLOUR_BRIGHTNESS,
                 PrefCodec.KEY_COLOUR_CONTRAST,
                 PrefCodec.KEY_COLOUR_SATURATION,
@@ -380,6 +382,9 @@ class PrefCodecTest {
         assertEquals("auto_advance", PrefCodec.KEY_AUTO_ADVANCE)
         assertEquals("next_book_scope", PrefCodec.KEY_NEXT_BOOK_SCOPE)
         assertEquals("next_book_order", PrefCodec.KEY_NEXT_BOOK_ORDER)
+        assertEquals("reader_custom_brightness", PrefCodec.KEY_READER_CUSTOM_BRIGHTNESS)
+        assertEquals("reader_extra_dim", PrefCodec.KEY_READER_EXTRA_DIM)
+        assertEquals("reader_show_hud", PrefCodec.KEY_READER_SHOW_HUD)
     }
 
     @Test
@@ -641,5 +646,41 @@ class PrefCodecTest {
         val bag = MapPrefBag()
         PrefCodec.encodeRendering(RenderingPrefs(cropEnabled = false), bag)
         assertEquals(false, bag.snapshot()["crop_enabled"])
+    }
+
+    @Test
+    fun `reader display prefs default, round-trip, clear brightness, and clamp`() {
+        val defaults = PrefCodec.decodeReader(MapPrefBag())
+        assertNull(defaults.readerCustomBrightness)
+        assertEquals(0f, defaults.readerExtraDim)
+        assertTrue(defaults.readerShowHud)
+
+        val bag = MapPrefBag()
+        val custom = ReaderPrefs(
+            readerCustomBrightness = 0.35f,
+            readerExtraDim = 0.45f,
+            readerShowHud = false,
+        )
+        PrefCodec.encodeReader(custom, bag)
+        assertEquals(custom, PrefCodec.decodeReader(bag))
+
+        // Clearing custom brightness removes the key from the store.
+        PrefCodec.encodeReader(custom.copy(readerCustomBrightness = null), bag)
+        assertNull(PrefCodec.decodeReader(bag).readerCustomBrightness)
+        assertTrue(PrefCodec.KEY_READER_CUSTOM_BRIGHTNESS !in bag.snapshot().keys)
+
+        // Out-of-range values clamp; wrongly typed values fall back cleanly.
+        val clamped = PrefCodec.decodeReader(
+            MapPrefBag(
+                mapOf(
+                    PrefCodec.KEY_READER_CUSTOM_BRIGHTNESS to 5f,
+                    PrefCodec.KEY_READER_EXTRA_DIM to 2f,
+                    PrefCodec.KEY_READER_SHOW_HUD to "no",
+                ),
+            ),
+        )
+        assertEquals(MAX_READER_BRIGHTNESS, clamped.readerCustomBrightness)
+        assertEquals(MAX_READER_EXTRA_DIM, clamped.readerExtraDim)
+        assertTrue(clamped.readerShowHud)
     }
 }

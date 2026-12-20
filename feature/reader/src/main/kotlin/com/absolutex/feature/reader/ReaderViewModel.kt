@@ -225,7 +225,7 @@ class ReaderViewModel internal constructor(
         pageBytesEstimate = { maxPageBytes.get() },
         onDecoded = { _, estimated, image ->
             maxPageBytes.accumulateAndGet(
-                MemoryBudget.bytesForPage(image.width, image.height),
+                image.estimatedResidentBytes,
             ) { cur, next -> maxOf(cur, next) }
             estimated
         },
