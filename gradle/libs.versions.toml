@@ -81,6 +81,7 @@ mockwebserver3       = "5.5.0"
 
 # SDK levels — see plan §2. minSdk 33 is the AGSL floor; costs ~0% inside our hardware class.
 compileSdk           = "37"
+compileSdkMinor      = "2"
 targetSdk            = "36"             # 37 removes the orientation-lock opt-out; deadline Aug 2027
 minSdk               = "33"
 ndk                  = "28.2.13676358"  # AGP 9.4.0's own default
@@ -156,7 +157,6 @@ smbj                           = { module = "com.hierynomus:smbj", version.ref =
 android-application = { id = "com.android.application", version.ref = "agp" }
 android-library     = { id = "com.android.library", version.ref = "agp" }
 android-test        = { id = "com.android.test", version.ref = "agp" }
-kotlin-android      = { id = "org.jetbrains.kotlin.android", version.ref = "kotlin" }
 kotlin-jvm          = { id = "org.jetbrains.kotlin.jvm", version.ref = "kotlin" }
 kotlin-compose      = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
 ksp                 = { id = "com.google.devtools.ksp", version.ref = "ksp" }

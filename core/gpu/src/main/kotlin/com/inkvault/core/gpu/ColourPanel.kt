@@ -1,6 +1,5 @@
 package com.inkvault.core.gpu
 
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -9,7 +8,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -217,7 +215,6 @@ internal sealed interface SliderEvent {
  *
  * Store emissions update an idle thumb, but never move it underneath a held pointer.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun GradeRow(
     @StringRes label: Int,
@@ -249,8 +246,6 @@ private fun GradeRow(
             modifier = Modifier.weight(LABEL_WEIGHT),
         )
         Slider(
-            // No stop-indicator dot at the track's end: it marks nothing here.
-            track = { SliderDefaults.Track(it, drawStopIndicator = null) },
             value = drag.value,
             onValueChange = { drag.change(it, liveUpdates, onChange) },
             onValueChangeFinished = { drag.finish(onChange) },

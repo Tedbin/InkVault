@@ -119,8 +119,11 @@ class ProgressiveArchiveListing(
                     if (allPages.size >= initialBatchSize && initialEmitted.compareAndSet(false, true)) {
                         val snapshot = buildInitialSnapshot(allPages, reachedEnd = false)
                         initialRef.set(snapshot)
-                        initialLatch.countDown()
-                        onInitialReady?.invoke(snapshot)
+                        try {
+                            onInitialReady?.invoke(snapshot)
+                        } finally {
+                            initialLatch.countDown()
+                        }
                     }
                 }
                 !cancelled.get()
@@ -137,8 +140,11 @@ class ProgressiveArchiveListing(
         if (initialEmitted.compareAndSet(false, true)) {
             val snapshot = buildInitialSnapshot(allPages, reachedEnd = isComplete)
             initialRef.set(snapshot)
-            initialLatch.countDown()
-            onInitialReady?.invoke(snapshot)
+            try {
+                onInitialReady?.invoke(snapshot)
+            } finally {
+                initialLatch.countDown()
+            }
         }
 
         val sorted = allPages.sortedWith(compareBy(NaturalOrder) { it.second })
