@@ -91,6 +91,8 @@ data class ReaderUiState(
     /** Scopes cached tiles to this book. Empty until a book is open. */
     val bookId: String = "",
     val error: String? = null,
+    /** Graded category for remote open failures; null for local or non-error states. */
+    val remoteErrorKind: RemoteErrorKind? = null,
     /** Payload recovery report, never used as the pager/progress count. */
     val recoveryNotice: String? = null,
     /**
@@ -875,7 +877,8 @@ private suspend fun openAttempt(
         // Generic UI string: t.message can embed the raw Uri or an archive entry name.
         // The detail goes to logcat only.
         Log.e(TAG, "open failed", t)
-        OpenAttempt.Show(generic)
+        val kind = if (remote) classifyRemoteError(t) else null
+        OpenAttempt.Show(generic.copy(remoteErrorKind = kind))
     }
 }
 

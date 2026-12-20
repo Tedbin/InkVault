@@ -127,6 +127,8 @@ fun ReaderScreen(
     onFinished: (() -> Unit)? = null,
     onPrevBook: (() -> Unit)? = null,
     onNextBook: (() -> Unit)? = null,
+    /** Optional callback triggered by the auth-expired remote error card ("Sign in again"). */
+    onRemoteReauth: (() -> Unit)? = null,
     vm: ReaderViewModel = hiltViewModel(),
 ) {
     val ui by vm.ui.collectAsStateWithLifecycle()
@@ -166,6 +168,11 @@ fun ReaderScreen(
             ui.loading -> CircularProgressIndicator()
             ui.textEpub -> TextEpubReader(uri, ui.title, onSettings)
             // Generic string from the ViewModel — never a raw Uri or entry name.
+            ui.error != null && ui.remoteErrorKind != null -> RemoteReaderErrorView(
+                kind = ui.remoteErrorKind!!,
+                onRetry = { vm.open(uri) },
+                onReauth = onRemoteReauth,
+            )
             ui.error != null -> Column(
                 modifier = Modifier.padding(24.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,

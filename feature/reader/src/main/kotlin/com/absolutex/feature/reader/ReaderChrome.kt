@@ -9,13 +9,17 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -23,6 +27,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -54,6 +60,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -61,7 +68,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -78,8 +87,13 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import com.absolutex.core.data.settings.DEFAULT_READER_BRIGHTNESS
 import com.absolutex.core.data.settings.ReaderPrefs
 import com.absolutex.core.data.settings.RotationLock
+import com.absolutex.core.ui.AbsxNetworkRatePill
+import com.absolutex.core.ui.AbsxShimmerPlaceholder
+import com.absolutex.core.ui.AbsxSignalKind
+import com.absolutex.core.ui.Ink
 import com.absolutex.core.ui.Motion
 import com.absolutex.core.ui.rememberHaptics
+import com.absolutex.core.ui.tabular
 import com.absolutex.model.FitContext
 import com.absolutex.model.ReadingFlow
 import com.absolutex.model.TocEntry
@@ -91,11 +105,44 @@ import kotlin.math.roundToInt
 
 private enum class ReaderPanel { NONE, MODE, LIGHT, PAGES, DISPLAY }
 
+/** Live network transfer snapshot used by the reader's buffering rate pill. */
+internal data class ReaderTransferStatus(
+    val bytesPerSecond: Long = 0L,
+    val bufferedPages: Int = 0,
+    val targetBufferPages: Int = 0,
+)
+
+private const val BYTES_PER_KB = 1024.0
+private const val BYTES_PER_MB = 1024.0 * 1024.0
+private const val SEEK_PREVIEW_THUMB_WIDTH_PX = 160
+
+/**
+ * Formats a compact tabular transfer speed + prefetch buffer label for [AbsxNetworkRatePill].
+ * Returns `null` when buffering is complete (`bufferedPages >= targetBufferPages`) or inactive
+ * (`targetBufferPages <= 0`), so the pill auto-hides and never occludes the reading surface.
+ */
+internal fun formatTransferRatePill(
+    bytesPerSecond: Long,
+    bufferedPages: Int,
+    targetBufferPages: Int,
+): String? {
+    if (targetBufferPages <= 0 || bufferedPages >= targetBufferPages) return null
+    val clampedBuffered = bufferedPages.coerceAtLeast(0)
+    val rate = when {
+        bytesPerSecond <= 0L -> "—"
+        bytesPerSecond < BYTES_PER_KB -> "$bytesPerSecond B/s"
+        bytesPerSecond < BYTES_PER_MB -> "${String.format(Locale.US, "%.0f", bytesPerSecond / BYTES_PER_KB)} KB/s"
+        else -> "${String.format(Locale.US, "%.1f", bytesPerSecond / BYTES_PER_MB)} MB/s"
+    }
+    return "$rate · $clampedBuffered/$targetBufferPages"
+}
+
 /**
  * Mihon / Kotatsu-inspired reader chrome:
  * - Always-on minimal page & clock HUD pill when chrome is hidden (toggleable)
  * - In-reader custom brightness + extra-dim OLED night overlay
- * - Floating translucent top bar + detached RTL-aware seek pill with prev/next book controls
+ * - Buffering transfer-rate pill (auto-hides when prefetch buffer is full)
+ * - Floating translucent top bar + detached RTL-aware seek pill with drag preview card
  * - Compact 5-button quick dock (Mode / Rotate / Light / Pages / Display)
  */
 @Composable
@@ -116,6 +163,7 @@ internal fun ReaderChrome(
     enhanceEnabled: Boolean = false,
     onPrevBook: (() -> Unit)? = null,
     onNextBook: (() -> Unit)? = null,
+    transferStatus: ReaderTransferStatus? = null,
     modifier: Modifier = Modifier,
     optionsVm: ReaderOptionsViewModel = hiltViewModel(),
 ) {
@@ -165,6 +213,25 @@ internal fun ReaderChrome(
                 .padding(bottom = 10.dp),
         ) {
             MinimalReadingHud(page = shown, pageCount = pageCount, percent = percent)
+        }
+
+        // Real-time transfer-rate micro-pill while prefetching; auto-hides once buffer is full.
+        val ratePillLabel = transferStatus?.let {
+            formatTransferRatePill(it.bytesPerSecond, it.bufferedPages, it.targetBufferPages)
+        }
+        AnimatedVisibility(
+            visible = ratePillLabel != null,
+            enter = fadeIn(Motion.enter()),
+            exit = fadeOut(Motion.exit()),
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .statusBarsPadding()
+                .padding(top = if (visible) 72.dp else 10.dp, end = 12.dp),
+        ) {
+            AbsxNetworkRatePill(
+                label = ratePillLabel.orEmpty(),
+                signal = AbsxSignalKind.CACHING,
+            )
         }
 
         // Top bar
@@ -266,10 +333,65 @@ private fun MinimalReadingHud(page: Int, pageCount: Int, percent: Int) {
     ) {
         Text(
             text = stringResource(R.string.reader_hud_status, page, pageCount, percent, clock),
-            style = MaterialTheme.typography.labelSmall,
+            style = MaterialTheme.typography.labelSmall.tabular(),
             color = Color.White.copy(alpha = 0.9f),
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
         )
+    }
+}
+
+@Composable
+private fun SeekPreviewCard(
+    targetIndex: Int,
+    pageCount: Int,
+    strip: (suspend (index: Int, width: Int) -> Bitmap?)?,
+) {
+    val thumb by produceState<Bitmap?>(initialValue = null, key1 = targetIndex, key2 = strip) {
+        value = strip?.invoke(targetIndex, SEEK_PREVIEW_THUMB_WIDTH_PX)
+    }
+    Surface(
+        color = Ink.ScrimSolid,
+        shape = RoundedCornerShape(12.dp),
+        border = BorderStroke(1.dp, Ink.Hairline),
+    ) {
+        Column(
+            modifier = Modifier.padding(8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            if (strip != null) {
+                Box(
+                    modifier = Modifier
+                        .width(72.dp)
+                        .aspectRatio(2f / 3f)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(Ink.Panel)
+                        .border(1.dp, Ink.Hairline, RoundedCornerShape(8.dp)),
+                ) {
+                    val bitmap = thumb
+                    if (bitmap != null && !bitmap.isRecycled) {
+                        Image(
+                            bitmap = bitmap.asImageBitmap(),
+                            contentDescription = stringResource(
+                                R.string.reader_page_indicator_desc,
+                                targetIndex + 1,
+                                pageCount,
+                            ),
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    } else {
+                        AbsxShimmerPlaceholder(modifier = Modifier.fillMaxSize())
+                    }
+                }
+            }
+            Text(
+                text = stringResource(R.string.reader_page_indicator, targetIndex + 1, pageCount),
+                style = MaterialTheme.typography.labelLarge.tabular(),
+                color = Ink.Paper,
+                maxLines = 1,
+            )
+        }
     }
 }
 
@@ -360,6 +482,21 @@ private fun BottomReaderChrome(
                     }
                 }
             }
+        }
+
+        // Drag preview card directly above the seek pill while scrubbing pages.
+        AnimatedVisibility(
+            visible = dragging != null,
+            enter = fadeIn(Motion.enter()),
+            exit = fadeOut(Motion.exit()),
+            modifier = Modifier.align(Alignment.CenterHorizontally),
+        ) {
+            val targetIndex = (dragging?.roundToInt() ?: page).coerceIn(0, (pageCount - 1).coerceAtLeast(0))
+            SeekPreviewCard(
+                targetIndex = targetIndex,
+                pageCount = pageCount,
+                strip = strip,
+            )
         }
 
         // Detached Mihon-style floating seek pill
