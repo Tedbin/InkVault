@@ -58,6 +58,18 @@ data class LibraryBook(
      */
     @ColumnInfo(defaultValue = "")
     val fileName: String = "",
+    /** `LOCAL` or `SMB`. */
+    @ColumnInfo(defaultValue = "'LOCAL'")
+    val sourceType: String = "LOCAL",
+    @ColumnInfo(defaultValue = "NULL")
+    val locationId: String? = null,
+    @ColumnInfo(defaultValue = "NULL")
+    val serverId: String? = null,
+    @ColumnInfo(defaultValue = "NULL")
+    val remotePath: String? = null,
+    /** `NONE`, `DOWNLOADING`, or `READY`. */
+    @ColumnInfo(defaultValue = "'NONE'")
+    val offlineStatus: String = "NONE",
 )
 
 /** [LibraryBook.format] for an image folder, which has no extension of its own. */

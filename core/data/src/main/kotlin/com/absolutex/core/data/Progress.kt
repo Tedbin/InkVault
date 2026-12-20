@@ -82,9 +82,10 @@ interface ProgressDao {
 @Database(
     entities = [
         ReadingProgress::class, LibraryBook::class, Bookmark::class, BookPrefs::class,
-        PageView::class,
+        PageView::class, RemoteServerEntity::class, StorageLocationEntity::class,
+        RemoteDirSnapshotEntity::class, OfflineCopyEntity::class,
     ],
-    version = 9,
+    version = 10,
     exportSchema = true,
     autoMigrations = [
         AutoMigration(from = 1, to = 2),
@@ -94,6 +95,7 @@ interface ProgressDao {
         AutoMigration(from = 5, to = 6),
         AutoMigration(from = 6, to = 7),
         AutoMigration(from = 7, to = 8),
+        AutoMigration(from = 9, to = 10),
     ],
 )
 abstract class AbsolutexDatabase : RoomDatabase() {
@@ -105,4 +107,8 @@ abstract class AbsolutexDatabase : RoomDatabase() {
     abstract fun bookmarkDao(): BookmarkDao
     abstract fun bookPrefsDao(): BookPrefsDao
     abstract fun pageViewDao(): PageViewDao
+    abstract fun remoteServerDao(): RemoteServerDao
+    abstract fun storageLocationDao(): StorageLocationDao
+    abstract fun remoteDirSnapshotDao(): RemoteDirSnapshotDao
+    abstract fun offlineCopyDao(): OfflineCopyDao
 }

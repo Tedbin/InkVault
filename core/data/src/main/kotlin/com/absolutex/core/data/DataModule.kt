@@ -49,6 +49,18 @@ object DataModule {
     @Provides
     fun bookPrefsDao(db: AbsolutexDatabase): BookPrefsDao = db.bookPrefsDao()
 
+    @Provides
+    fun remoteServerDao(db: AbsolutexDatabase): RemoteServerDao = db.remoteServerDao()
+
+    @Provides
+    fun storageLocationDao(db: AbsolutexDatabase): StorageLocationDao = db.storageLocationDao()
+
+    @Provides
+    fun remoteDirSnapshotDao(db: AbsolutexDatabase): RemoteDirSnapshotDao = db.remoteDirSnapshotDao()
+
+    @Provides
+    fun offlineCopyDao(db: AbsolutexDatabase): OfflineCopyDao = db.offlineCopyDao()
+
     /** Total device RAM, the input to the cache ceiling (see MemoryBudget). */
     @Provides
     @Singleton
