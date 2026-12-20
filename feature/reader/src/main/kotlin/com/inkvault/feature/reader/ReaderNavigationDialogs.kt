@@ -236,7 +236,7 @@ private fun ThumbnailGridCell(
         if (bitmap != null && !bitmap.isRecycled) {
             Image(
                 bitmap = bitmap.asImageBitmap(),
-                contentDescription = "${index + 1}",
+                contentDescription = null,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize(),
             )
@@ -251,7 +251,7 @@ private fun ThumbnailGridCell(
                 .padding(6.dp),
         ) {
             Text(
-                text = "${index + 1}",
+                text = (index + 1).toString(),
                 style = MaterialTheme.typography.labelSmall.tabular(),
                 color = if (selected) Color.Black else Color.White,
                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
