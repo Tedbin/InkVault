@@ -7,19 +7,39 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
 /**
- * The header every top-level page shares: an optional back button, the [title] (an [AsciiTitle]),
+ * Bilingual-native primary page title (`26sp / 32sp SemiBold`, `-0.02em`), replacing the
+ * ASCII-only dot-matrix title across all top-level screens (UI_DESIGN_SPEC §2.3).
+ */
+@Composable
+fun PageTitle(
+    text: String,
+    modifier: Modifier = Modifier,
+) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.headlineMedium,
+        color = MaterialTheme.colorScheme.onBackground,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = modifier,
+    )
+}
+
+/**
+ * The header every top-level page shares: an optional back button, the [title] (a [PageTitle]),
  * and [actions] at the end.
  *
- * A plain row rather than a TopAppBar so a row beneath it can share its grid exactly: a 16 dp
- * gutter each side and 8 dp between 48 dp buttons, so buttons stack in columns. Its height is a
- * TopAppBar's, so a bar that replaces it (the library's selection bar) swaps in without a jump.
- * The status-bar inset is the caller's to add.
+ * Height is 56dp with 16dp horizontal gutters (UI_DESIGN_SPEC §4.1). The status-bar inset is the
+ * caller's to add.
  */
 @Composable
 fun PageHeader(
@@ -30,14 +50,13 @@ fun PageHeader(
 ) {
     Row(
         modifier = modifier.fillMaxWidth().height(HEADER_HEIGHT).padding(horizontal = 16.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         navigation()
-        // A gap before the buttons: the longest title fills the width otherwise.
-        Box(Modifier.weight(1f).padding(end = 12.dp), contentAlignment = Alignment.CenterStart) { title() }
+        Box(Modifier.weight(1f).padding(end = 8.dp), contentAlignment = Alignment.CenterStart) { title() }
         actions()
     }
 }
 
-private val HEADER_HEIGHT = 64.dp
+private val HEADER_HEIGHT = 56.dp

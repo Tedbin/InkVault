@@ -5,6 +5,12 @@ import org.junit.Test
 
 class PageTransitionTest {
 
+    @Test fun `none leaves every page untouched for instant cuts`() {
+        listOf(-1f, -0.5f, 0f, 0.5f, 1f).forEach { offset ->
+            assertEquals(TransitionLayer(0f, 1f), transitionLayerFor(PageTransition.NONE, offset))
+        }
+    }
+
     @Test fun `slide leaves every page to the pager`() {
         listOf(-1f, -0.5f, 0f, 0.5f, 1f).forEach { offset ->
             assertEquals(TransitionLayer(0f, 1f), transitionLayerFor(PageTransition.SLIDE, offset))

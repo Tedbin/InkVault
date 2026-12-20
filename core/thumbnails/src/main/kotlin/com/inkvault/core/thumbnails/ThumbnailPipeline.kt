@@ -43,11 +43,12 @@ class ThumbnailPipeline(
     memoryBytes: Long = DEFAULT_MEMORY_BYTES,
     diskBytes: Long = ThumbDiskCache.DISK_CAP_BYTES,
     private val dispatcher: CoroutineDispatcher = ThumbnailDispatchers.thumbnails,
+    maxConcurrentLoads: Int = MAX_CONCURRENT_LOADS,
 ) {
     private val memory = ThumbMemoryCache(memoryBytes)
     private val disk = ThumbDiskCache(cacheDir, diskBytes)
     private val scope = CoroutineScope(SupervisorJob() + dispatcher)
-    private val permits = LifoPermitQueue(MAX_CONCURRENT_LOADS)
+    private val permits = LifoPermitQueue(maxConcurrentLoads.coerceAtLeast(1))
     private val inFlight = ConcurrentHashMap<ThumbRequest, Deferred<Bitmap>>()
 
     /**

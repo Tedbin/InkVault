@@ -13,7 +13,7 @@ import com.inkvault.source.NaturalOrder
 internal enum class LibraryEmptyReason {
     NONE,
 
-    /** No folder has been added: the only state where "add a folder" is the whole answer. */
+    /** No local folder or remote server has been added and no book has been opened yet. */
     NO_LOCATIONS,
 
     /** Folders are saved and a scan is running, so "nothing yet" would be premature. */
@@ -22,7 +22,7 @@ internal enum class LibraryEmptyReason {
     /** Folders are saved and the last scan could not read one of them. */
     SCAN_FAILED,
 
-    /** Folders are saved, the scan finished, and it found no books. */
+    /** Folders or servers are saved, the scan finished, and it found no books. */
     LIBRARY_EMPTY,
     NO_SEARCH_MATCHES,
     SECTION_EMPTY,
@@ -70,6 +70,8 @@ internal data class LibraryUiState(
     val sourceFilter: LibrarySourceFilter = LibrarySourceFilter.All,
     /** Mounted SMB server filters discovered from [allBooks], rebuilt only by [recomputed]. */
     val nasFilters: List<LibrarySourceFilter.Nas> = emptyList(),
+    /** True when at least one remote SMB/NAS server is configured (#19). */
+    val hasRemoteServers: Boolean = false,
 ) {
 
     val selectionActive: Boolean get() = selected.isNotEmpty()
@@ -81,7 +83,9 @@ internal data class LibraryUiState(
             // A read failure is its own message; saying "no folders yet" over it would be a lie.
             loading || error != null -> LibraryEmptyReason.NONE
             visibleBooks.isNotEmpty() -> LibraryEmptyReason.NONE
-            !hasLocations -> LibraryEmptyReason.NO_LOCATIONS
+            // SMB-only users or users who opened a single/remote book have books or servers even
+            // with zero local folders configured (#19).
+            !(hasLocations || hasRemoteServers || allBooks.isNotEmpty()) -> LibraryEmptyReason.NO_LOCATIONS
             query.isNotBlank() -> LibraryEmptyReason.NO_SEARCH_MATCHES
             allBooks.isNotEmpty() -> LibraryEmptyReason.SECTION_EMPTY
             // Nothing in the library at all, and only now does it matter why.
@@ -133,22 +137,9 @@ internal fun LibraryUiState.recomputed(): LibraryUiState {
 
 /**
  * Orders books the way `LibraryIndex.sort` orders a scan.
- *
- * Deliberately a second implementation rather than a call into it: `LibraryIndex.sort` takes
- * `ScannedBook` and this screen renders the persisted `LibraryBook`, and widening that shipped,
- * tested signature from another lane mid-flight is a worse trade than thirteen lines here. The
- * semantics are kept identical on purpose — TODO(library): fold the two together behind one
- * comparator once the lanes converge.
- *
- * One deliberate difference: date comes from the persisted `lastModified` rather than
- * `File(path).lastModified()`, so ordering a 5,000-book library costs no filesystem calls.
  */
 internal fun List<LibraryBookUi>.sortedBy(spec: SortSpec): List<LibraryBookUi> {
     val ordered = when (spec.key) {
-        // Natural order, so "Issue 2" precedes "Issue 10" — sorting these as plain strings
-        // interleaves every double-digit issue with the single digits. By the title on screen,
-        // not the filename: a SAF book's "filename" is a numeric document id, and ordering by it
-        // looked random.
         SortKey.NAME -> sortedWith(
             compareBy<LibraryBookUi, String>(NaturalOrder) { it.displayName }
                 .thenBy(NaturalOrder) { it.originalFilename },
@@ -161,9 +152,6 @@ internal fun List<LibraryBookUi>.sortedBy(spec: SortSpec): List<LibraryBookUi> {
 
 /**
  * Picks a sort field, flipping direction when the field is already active.
- *
- * Lives here rather than in the ViewModel so the behaviour every file browser has — tap the
- * column you are already sorted by to reverse it — is covered by a test.
  */
 internal fun SortSpec.select(key: SortKey): SortSpec =
     if (this.key == key) copy(ascending = !ascending) else SortSpec(key, ascending = true)

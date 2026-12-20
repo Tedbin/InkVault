@@ -115,4 +115,16 @@
     <string name="reader_error_corrupt_archive_title">File unavailable or damaged</string>
     <string name="reader_error_corrupt_archive_body">This book could not be read from the server. Check that the file is intact.</string>
     <string name="reader_action_sign_in_again">Sign in again</string>
+    <string name="reader_dock_layout">Layout</string>
+    <string name="reader_dock_more">More</string>
+    <string name="reader_apply_global_layout">Set as default</string>
+    <string name="reader_section_transition">Page-turn animation</string>
+    <string name="reader_transition_none">None</string>
+    <string name="reader_transition_slide">Slide</string>
+    <string name="reader_transition_page_over">Page over</string>
+    <string name="reader_transition_reveal">Reveal</string>
+    <string name="reader_page_turn_ms">Speed: %1$d ms</string>
+    <string name="reader_keep_screen_on">Keep screen on</string>
+    <string name="reader_auto_advance">Auto-advance to next book</string>
+    <string name="reader_rotation_label">Screen rotation</string>
 </resources>

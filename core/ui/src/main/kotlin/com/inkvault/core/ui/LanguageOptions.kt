@@ -13,7 +13,7 @@ import java.util.Locale
  * A tag belongs here only once `values-<tag>/` exists and its review status is recorded. Adding
  * one early is worse than adding it late: the user picks their language and nothing changes.
  */
-val SUPPORTED_LOCALES: List<String> = listOf("en")
+val SUPPORTED_LOCALES: List<String> = listOf("en", "zh-CN")
 
 /**
  * One row of the language picker.

@@ -84,15 +84,17 @@ class SmbjTransport(
             } else {
                 storedPassword(credentials, credentialAlias)
             }
-            installEstablished(connector.connect(password))
+            installEstablished(connectIsolated(connector, password))
             synchronized(guard) { staleCredentials = false }
         } catch (e: IOException) {
             val typed = mapConnectFailure(e, location.host, credentialAlias) {
                 synchronized(guard) { staleCredentials }
             }
-            synchronized(guard) {
-                if (authFailure == null) {
-                    authFailure = typed
+            if (isLatchableConnectFailure(typed)) {
+                synchronized(guard) {
+                    if (authFailure == null) {
+                        authFailure = typed
+                    }
                 }
             }
             throw typed
@@ -378,9 +380,9 @@ private class SmbjFileHandle(
 internal fun storedPassword(credentials: SmbCredentialStore, credentialAlias: String): CharArray {
     try {
         return credentials.retrieve(credentialAlias)
-            ?: throw IOException("no stored credentials for $credentialAlias")
+            ?: throw TransportAuthException("no stored credentials for $credentialAlias")
     } catch (e: GeneralSecurityException) {
-        throw IOException("stored credentials unreadable", e)
+        throw TransportAuthException("stored credentials unreadable", e)
     }
 }
 

@@ -1,14 +1,15 @@
 package com.inkvault.feature.library
 
-import com.inkvault.core.data.settings.AppPrefs
-import com.inkvault.core.data.FOLDER_FORMAT
 import com.inkvault.core.data.BookPath
-import com.inkvault.core.data.LibraryReading
+import com.inkvault.core.data.FOLDER_FORMAT
 import com.inkvault.core.data.LibraryBook
+import com.inkvault.core.data.LibraryReading
 import com.inkvault.core.data.LibraryRepository
-import com.inkvault.core.data.ProgressDao
 import com.inkvault.core.data.PageViewDao
+import com.inkvault.core.data.ProgressDao
 import com.inkvault.core.data.ReadingProgress
+import com.inkvault.core.data.RemoteServerDao
+import com.inkvault.core.data.settings.AppPrefs
 import com.inkvault.core.data.settings.AppPrefsSource
 import com.inkvault.core.scan.LibraryChange
 import com.inkvault.model.IssueNumber
@@ -21,7 +22,9 @@ import dagger.hilt.components.SingletonComponent
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import java.io.File
@@ -35,13 +38,32 @@ import javax.inject.Singleton
  * — the same key `ReadingProgress.bookId` now carries, however the book was opened.
  */
 @Singleton
-internal class RoomLibraryFeed @Inject constructor(
+internal class RoomLibraryFeed private constructor(
     private val repository: LibraryRepository,
     private val progressDao: ProgressDao,
     private val reading: LibraryReading,
     private val pageViews: PageViewDao,
     private val appPrefsSource: AppPrefsSource,
+    private val remoteServerDao: RemoteServerDao?,
+    @Suppress("UNUSED_PARAMETER") internalTag: Unit,
 ) : LibraryFeed {
+
+    @Inject constructor(
+        repository: LibraryRepository,
+        progressDao: ProgressDao,
+        reading: LibraryReading,
+        pageViews: PageViewDao,
+        appPrefsSource: AppPrefsSource,
+        remoteServerDao: RemoteServerDao,
+    ) : this(repository, progressDao, reading, pageViews, appPrefsSource, remoteServerDao, Unit)
+
+    internal constructor(
+        repository: LibraryRepository,
+        progressDao: ProgressDao,
+        reading: LibraryReading,
+        pageViews: PageViewDao,
+        appPrefsSource: AppPrefsSource,
+    ) : this(repository, progressDao, reading, pageViews, appPrefsSource, null, Unit)
 
     override val capabilities = LibraryCapabilities(
         canFavorite = true,
@@ -50,6 +72,10 @@ internal class RoomLibraryFeed @Inject constructor(
         // is not a call this lane should make. See delete.
         canDelete = false,
     )
+
+    override fun observeHasRemoteServers(): Flow<Boolean> =
+        remoteServerDao?.observeAll()?.map { it.isNotEmpty() }?.distinctUntilChanged()
+            ?: flowOf(false)
 
     override fun observeBooks(): Flow<List<LibraryBookUi>> =
         combine(
@@ -61,7 +87,10 @@ internal class RoomLibraryFeed @Inject constructor(
             val byIdentity = progress.associateBy { it.bookId }
             val lastViews = views.associate { it.bookKey to it.atEpochMs }
             // Deduplicated before mapping, so the expensive part runs once per book that is shown.
-            books.filter { it.isShown(prefs) }.deduplicatedByIdentity()
+            // Remote (SMB) books and books with reading progress must never be hidden by the local
+            // generic-archive scan filter (#19).
+            books.filter { it.isShown(prefs) || it.sourceType != SOURCE_TYPE_LOCAL || it.contentKey in byIdentity }
+                .deduplicatedByIdentity()
                 .map { it.toUi(byIdentity, lastViews, prefs) }
             // Mapping thousands of rows is real work and Room emits on its own executor; Default
             // keeps it off both the main thread and Room's.
@@ -76,7 +105,7 @@ internal class RoomLibraryFeed @Inject constructor(
         // here could only ever remove rows the DAO already chose correctly, never add the ones it
         // missed, so a full parsed-label search (e.g. #1 vs stored 001) stays noted for M5 instead.
         return repository.search(query)
-            .filter { it.isShown(prefs) }
+            .filter { it.isShown(prefs) || it.sourceType != SOURCE_TYPE_LOCAL || it.contentKey in progress }
             .deduplicatedByIdentity()
             .map { it.toUi(progress, lastViews, prefs) }
     }
@@ -233,6 +262,5 @@ internal fun LibraryBook.isShown(prefs: AppPrefs): Boolean = when {
     format in GENERIC_ARCHIVES -> prefs.openGenericArchives
     else -> true
 }
-
 
 private const val PDF_FORMAT = "pdf"

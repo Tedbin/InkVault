@@ -1,0 +1,124 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_title">设置</string>
+    <string name="settings_back">返回</string>
+
+    <string name="settings_group_general">通用</string>
+    <string name="settings_group_library">书库</string>
+    <string name="settings_group_reader">阅读器</string>
+    <string name="settings_group_rendering">渲染与画质</string>
+    <string name="settings_group_about">关于</string>
+
+    <string name="settings_theme_warm_paper">暖纸浅色</string>
+    <string name="settings_theme_graphite_dark">石墨深色</string>
+    <string name="settings_theme_oled_black">OLED 纯黑</string>
+
+    <string name="settings_night_mode_desc">深色模式</string>
+    <string name="settings_night_off">关闭</string>
+    <string name="settings_night_on">开启</string>
+    <string name="settings_night_system">跟随系统</string>
+
+    <string name="settings_dynamic_colour">动态取色</string>
+    <string name="settings_dynamic_colour_desc">动态取色。跟随系统壁纸提取主题色。</string>
+    <string name="settings_true_black">纯黑主题</string>
+    <string name="settings_true_black_desc">纯黑主题。深色模式下使用纯黑背景。</string>
+    <string name="settings_show_hidden">显示隐藏文件夹</string>
+    <string name="settings_show_hidden_desc">显示隐藏文件夹。浏览目录时包含以点号开头的目录。</string>
+
+    <string name="settings_generic_archives">打开通用压缩包</string>
+    <string name="settings_generic_archives_desc">打开通用压缩包。除漫画格式外同时识别 zip、rar 与 7z。</string>
+    <string name="settings_image_folders">打开图片文件夹</string>
+    <string name="settings_image_folders_desc">打开图片文件夹。将散图文件夹作为单本书籍打开。</string>
+
+    <string name="settings_reading_flow_desc">阅读方向</string>
+    <string name="settings_flow_ltr">从左到右</string>
+    <string name="settings_flow_rtl">从右到左</string>
+    <string name="settings_flow_vertical">竖向滚动</string>
+    <string name="settings_fit_screen">适应屏幕</string>
+    <string name="settings_fit_full">原始尺寸</string>
+    <string name="settings_fit_width">适应宽度</string>
+    <string name="settings_fit_height">适应高度</string>
+    <string name="settings_layout_single">单页</string>
+    <string name="settings_layout_double">双页</string>
+    <string name="settings_layout_cover">封面单页，随后双页</string>
+    <string name="settings_layout_continuous">连续条漫</string>
+    <string name="settings_page_turn_value">翻页时长：%1$d ms</string>
+    <string name="settings_page_turn_desc">翻页动画时长，当前为 %1$d 毫秒</string>
+    <string name="settings_scroll_step_value">滚动步长：屏幕高度的 %1$d%%</string>
+    <string name="settings_scroll_step_desc">滚动步长，当前为屏幕高度的 %1$d%%</string>
+    <string name="settings_transition_none">无（瞬切）</string>
+    <string name="settings_transition_slide">滑动</string>
+    <string name="settings_transition_page_over">覆盖翻页</string>
+    <string name="settings_transition_reveal">原地揭示</string>
+    <string name="settings_rotation_desc">阅读时屏幕旋转</string>
+    <string name="settings_rotation_system">跟随系统</string>
+    <string name="settings_rotation_portrait">锁定竖屏</string>
+    <string name="settings_rotation_landscape">锁定横屏</string>
+    <string name="settings_thumbnail_strip">缩略图预览条</string>
+    <string name="settings_thumbnail_strip_desc">缩略图预览条。在阅读器底部控制栏显示页面缩略图。</string>
+    <string name="settings_keep_screen_on">保持屏幕常亮</string>
+    <string name="settings_keep_screen_on_desc">保持屏幕常亮。阅读期间不自动息屏。</string>
+    <string name="settings_use_cutout">延伸至挖孔区域</string>
+    <string name="settings_use_cutout_desc">延伸至挖孔区域。允许页面绘制到摄像头挖孔周围。</string>
+    <string name="settings_volume_keys">音量键翻页</string>
+    <string name="settings_volume_keys_desc">音量键翻页。音量减向后翻页，音量加向前翻页。</string>
+    <string name="settings_auto_advance">自动切换下一本</string>
+    <string name="settings_auto_advance_desc">自动切换下一本。翻过最后一页时自动打开下一本书。</string>
+    <string name="settings_next_book_scope_desc">下一本书查找范围</string>
+    <string name="settings_next_book_scope_library">整个书库</string>
+    <string name="settings_next_book_scope_folder">当前文件夹</string>
+    <string name="settings_next_book_order_desc">下一本书排序方式</string>
+    <string name="settings_next_book_order_parsed">卷号 / 话数</string>
+    <string name="settings_next_book_order_filename">文件名</string>
+
+    <string name="settings_cache_value">页面缓存：%1$d MiB</string>
+    <string name="settings_cache_size_desc">页面缓存大小，当前为 %1$d MiB</string>
+
+    <string name="settings_upscaler_desc">超分算法</string>
+    <string name="settings_enhance_desc">画质增强已开启。此处显示您保存的参数，修改色彩或超分算法将关闭画质增强。</string>
+    <string name="settings_upscaler_platform">系统默认</string>
+    <string name="settings_upscaler_mitchell">Mitchell</string>
+    <string name="settings_upscaler_lanczos">Lanczos</string>
+
+    <string name="settings_add_location_title">添加本地文件夹</string>
+    <string name="settings_add_location_desc">选择供书库扫描的本地目录</string>
+    <string name="settings_auto_background">背景自动匹配页边色</string>
+    <string name="settings_auto_background_desc">自动取页边颜色填充画面四周，替代纯黑背景</string>
+    <string name="settings_crop">裁剪页面白边</string>
+    <string name="settings_crop_desc">自动裁去扫描页四周的空白边框（不影响 PDF）</string>
+    <string name="settings_group_remote">远程存储</string>
+    <string name="settings_remote_title">远程服务器</string>
+    <string name="settings_remote_desc">管理 SMB、FTP 与同步服务器</string>
+
+    <string name="licences_title">开源许可</string>
+    <string name="licences_attribution">本软件部分基于 Independent JPEG Group 与 FreeType Team (https://freetype.org) 的成果构建。</string>
+    <string name="settings_location_remove">移除 %1$s</string>
+    <string name="settings_location_remove_body">该目录下的书籍将从书库移除，但手机上的原始文件不会被删除。</string>
+    <string name="settings_location_remove_confirm">移除</string>
+    <string name="settings_location_remove_cancel">取消</string>
+    <string name="settings_document_covers">显示文档封面</string>
+    <string name="settings_document_covers_desc">显示文档封面。使用 PDF 首页作为封面，关闭后私密文档不会直接暴露在书架上。</string>
+    <string name="backup_title">备份与恢复</string>
+    <string name="backup_description">导出或恢复阅读进度与设置。备份文件包含书籍名称，但不包含服务器凭据与文件夹权限，恢复后请重新添加文件夹。</string>
+    <string name="backup_export">导出</string>
+    <string name="backup_import">导入</string>
+    <plurals name="backup_export_books">
+        <item quantity="other">%d 本书</item>
+    </plurals>
+    <plurals name="backup_export_bookmarks">
+        <item quantity="other">%d 个书签</item>
+    </plurals>
+    <plurals name="backup_export_favourites">
+        <item quantity="other">%d 项收藏</item>
+    </plurals>
+    <string name="backup_exported">备份已导出：%1$s、%2$s、%3$s。</string>
+    <string name="backup_restored">已为 %1$d 本书恢复更改：应用或暂存了 %2$d 条阅读进度与 %3$d 项收藏。</string>
+    <string name="backup_partial">已为 %1$d 本书恢复更改：应用了 %2$d 条阅读进度与 %3$d 项收藏。设置与待匹配收藏未能保存，请重新导入重试。</string>
+    <string name="backup_nothing_new">没有新的内容需要恢复</string>
+    <string name="backup_settings_restored">设置已恢复</string>
+    <string name="backup_in_progress">正在执行备份操作</string>
+    <string name="backup_pending_dropped">由于待匹配集合已满，略过了 %1$d 条最旧的未入库收藏。</string>
+    <string name="backup_exported_with_omissions">备份已导出：%1$s、%2$s、%3$s。略过了 %4$d 条较旧的历史记录，另有 %5$d 项无法包含。</string>
+    <string name="backup_future_version">此备份由更新版本的格式创建，请升级 InkVault 后再导入。</string>
+    <string name="backup_failed">无法完成备份。请确认文件为有效的 InkVault 备份、未超出大小限制且路径可访问。失败的导出可能留下不完整文件，请重新导出后再使用。</string>
+</resources>

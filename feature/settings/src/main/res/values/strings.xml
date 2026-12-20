@@ -9,6 +9,10 @@
     <string name="settings_group_rendering">Rendering</string>
     <string name="settings_group_about">About</string>
 
+    <string name="settings_theme_warm_paper">Warm Paper</string>
+    <string name="settings_theme_graphite_dark">Graphite</string>
+    <string name="settings_theme_oled_black">OLED Black</string>
+
     <string name="settings_night_mode_desc">Night mode</string>
     <string name="settings_night_off">Off</string>
     <string name="settings_night_on">On</string>
@@ -42,6 +46,7 @@
     <string name="settings_page_turn_desc">Page turn duration, currently %1$d milliseconds</string>
     <string name="settings_scroll_step_value">Scroll step: %1$d%% of a screen</string>
     <string name="settings_scroll_step_desc">Scroll step, currently %1$d percent of a screen</string>
+    <string name="settings_transition_none">None (instant)</string>
     <string name="settings_transition_slide">Slide</string>
     <string name="settings_transition_page_over">Page over</string>
     <string name="settings_transition_reveal">Reveal in place</string>

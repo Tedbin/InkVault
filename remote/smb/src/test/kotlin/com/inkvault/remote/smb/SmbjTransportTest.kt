@@ -4,6 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
+import com.inkvault.remote.core.TransportAuthException
 import java.io.IOException
 import java.net.SocketException
 
@@ -60,7 +61,7 @@ class SmbjTransportTest {
 
     private class FakeConnector(
         var failures: Int,
-        val failure: IOException = IOException("logon failure"),
+        val failure: IOException = TransportAuthException("logon failure"),
         val connection: FakeConnection = FakeConnection(FakeHandle(ByteArray(0))),
     ) : SmbConnector {
         var connects = 0

@@ -89,6 +89,9 @@ jobs:
       - name: License compliance (no GPL/LGPL/AGPL)
         run: python3 tools/check-licenses.py --self-test && python3 tools/check-licenses.py
 
+      - name: UI & regression acceptance invariants
+        run: python3 tools/check-ui-acceptance.py --self-test && python3 tools/check-ui-acceptance.py
+
       - name: No module dropped by accident
         if: github.event_name == 'pull_request'
         env:

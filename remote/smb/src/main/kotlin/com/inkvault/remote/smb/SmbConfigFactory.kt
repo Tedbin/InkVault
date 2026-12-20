@@ -23,11 +23,16 @@ internal object SmbConfigFactory {
     // SmbConfig timeouts below cover it.
     private const val CONNECT_TIMEOUT_MS = 10_000
     private const val SYNC_TIMEOUT_SECONDS = 30L
-    private const val SOCKET_TIMEOUT_SECONDS = 30L
+    // 0 = infinite idle socket read timeout on the background PacketReader thread so reading
+    // a single page for >30s never drops the TCP session (issue #17). Active connects and
+    // operations remain bounded by CONNECT_TIMEOUT_MS and SYNC_TIMEOUT_SECONDS.
+    private const val SOCKET_TIMEOUT_SECONDS = 0L
 
     // 1 MiB read/write buffers: lets SMB2/3 Large MTU satisfy multi-block prefetches in fewer
     // wire round trips instead of slicing at 64 KiB.
-    private const val SMB_BUFFER_SIZE_BYTES = 1024 * 1024
+    // 256 KiB read/write buffers: matches BlockCache.DEFAULT_BLOCK_SIZE and keeps Conscrypt's
+    // OpenSSLAeadCipher transient decryption buffer at <=512 KiB instead of 2 MiB (issue #18).
+    private const val SMB_BUFFER_SIZE_BYTES = 256 * 1024
 
     fun build(allowUnsigned: Boolean): SmbConfig = build(
         if (allowUnsigned) SmbSecurityMode.COMPAT_UNSIGNED else SmbSecurityMode.ENCRYPTED_SMB3,

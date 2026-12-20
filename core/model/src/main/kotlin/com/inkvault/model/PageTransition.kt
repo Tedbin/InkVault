@@ -2,6 +2,9 @@ package com.inkvault.model
 
 /** How one page gives way to the next (§5.2 transitions). */
 enum class PageTransition {
+    /** Instant cut with no page-turn animation. */
+    NONE,
+
     /** Both pages move with the finger: the pager's own behaviour, and the plainest. */
     SLIDE,
 
@@ -26,7 +29,7 @@ data class TransitionLayer(val translationFraction: Float, val alpha: Float)
  * has left to the start, +1 while it waits at the end.
  */
 fun transitionLayerFor(transition: PageTransition, offset: Float): TransitionLayer = when {
-    transition == PageTransition.SLIDE -> TransitionLayer(0f, 1f)
+    transition == PageTransition.NONE || transition == PageTransition.SLIDE -> TransitionLayer(0f, 1f)
     // Only the page arriving is pinned; the one leaving still slides out from under it.
     transition == PageTransition.PAGE_OVER && offset > 0f -> TransitionLayer(-offset, 1f)
     // The mirror image: the page leaving moves, fading, over the one already in place.

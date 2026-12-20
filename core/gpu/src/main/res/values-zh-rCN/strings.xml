@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gpu_colour_title">色彩校正</string>
+    <string name="gpu_brightness">亮度</string>
+    <string name="gpu_contrast">对比度</string>
+    <string name="gpu_saturation">饱和度</string>
+    <string name="gpu_temperature">白平衡</string>
+    <string name="gpu_aggression">白平衡强度</string>
+    <string name="gpu_vibrance">自然饱和度</string>
+    <string name="gpu_gamma">伽马</string>
+    <string name="gpu_gamma_r">红色伽马</string>
+    <string name="gpu_gamma_g">绿色伽马</string>
+    <string name="gpu_gamma_b">蓝色伽马</string>
+    <string name="gpu_reset">重置</string>
+    <string name="gpu_grade_row_desc">%1$s，%2$s</string>
+</resources>

@@ -1,9 +1,9 @@
 package com.inkvault.feature.reader
 
-import androidx.activity.compose.LocalActivity
 import android.graphics.Bitmap
 import android.net.Uri
 import android.view.WindowManager
+import androidx.activity.compose.LocalActivity
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -36,18 +36,17 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.List
 import androidx.compose.material.icons.outlined.AutoStories
-import androidx.compose.material.icons.outlined.Brightness6
-import androidx.compose.material.icons.outlined.ScreenRotation
-import androidx.compose.material.icons.outlined.StayCurrentLandscape
-import androidx.compose.material.icons.outlined.StayCurrentPortrait
+import androidx.compose.material.icons.outlined.MoreHoriz
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.ViewCarousel
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -70,6 +69,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -82,8 +82,9 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import com.inkvault.core.data.settings.DEFAULT_READER_BRIGHTNESS
+import com.inkvault.core.data.settings.MAX_PAGE_TURN_MS
+import com.inkvault.core.data.settings.MIN_PAGE_TURN_MS
 import com.inkvault.core.data.settings.ReaderPrefs
-import com.inkvault.core.data.settings.RotationLock
 import com.inkvault.core.ui.AbsxNetworkRatePill
 import com.inkvault.core.ui.AbsxShimmerPlaceholder
 import com.inkvault.core.ui.AbsxSignalKind
@@ -92,6 +93,7 @@ import com.inkvault.core.ui.Motion
 import com.inkvault.core.ui.rememberHaptics
 import com.inkvault.core.ui.tabular
 import com.inkvault.model.FitContext
+import com.inkvault.model.PageTransition
 import com.inkvault.model.ReadingFlow
 import com.inkvault.model.TocEntry
 import kotlinx.coroutines.delay
@@ -100,7 +102,7 @@ import java.util.Date
 import java.util.Locale
 import kotlin.math.roundToInt
 
-private enum class ReaderPanel { NONE, MODE, LIGHT, PAGES, DISPLAY }
+private enum class ReaderPanel { NONE, LAYOUT, DISPLAY, PAGES, MORE }
 
 /** Live network transfer snapshot used by the reader's buffering rate pill. */
 internal data class ReaderTransferStatus(
@@ -111,7 +113,9 @@ internal data class ReaderTransferStatus(
 
 private const val BYTES_PER_KB = 1024.0
 private const val BYTES_PER_MB = 1024.0 * 1024.0
-private const val SEEK_PREVIEW_THUMB_WIDTH_PX = 160
+private const val SEEK_PREVIEW_THUMB_WIDTH_PX = 192
+private val TOP_CHROME_SLIDE_DP = 16.dp
+private val BOTTOM_CHROME_SLIDE_DP = 20.dp
 
 /**
  * Formats a compact tabular transfer speed + prefetch buffer label for [AbsxNetworkRatePill].
@@ -135,14 +139,16 @@ internal fun formatTransferRatePill(
 }
 
 /**
- * Mihon / Kotatsu-inspired reader chrome:
+ * Editorial dark-room reader chrome (UI Spec §4.4):
  * - Always-on minimal page & clock HUD pill when chrome is hidden (toggleable)
  * - In-reader custom brightness + extra-dim OLED night overlay
  * - Buffering transfer-rate pill (auto-hides when prefetch buffer is full)
- * - Floating translucent top bar + detached RTL-aware seek pill with drag preview card
- * - Compact 5-button quick dock (Mode / Rotate / Light / Pages / Display)
+ * - Dark-room gradient top bar + bottom dual-tier floating island (`24dp` radius)
+ * - Drag preview thumbnail bubble committing seek on release (#18, #21)
+ * - 4-item quick dock (Layout / Display / Pages / More)
  */
 @Composable
+@Suppress("LongMethod", "LongParameterList", "CyclomaticComplexMethod")
 internal fun ReaderChrome(
     visible: Boolean,
     page: Int,
@@ -161,6 +167,7 @@ internal fun ReaderChrome(
     onPrevBook: (() -> Unit)? = null,
     onNextBook: (() -> Unit)? = null,
     transferStatus: ReaderTransferStatus? = null,
+    onBack: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
     optionsVm: ReaderOptionsViewModel = hiltViewModel(),
 ) {
@@ -188,6 +195,9 @@ internal fun ReaderChrome(
     val shown = (dragging?.roundToInt() ?: page) + 1
     val percent = ((shown * 100f) / pageCount.coerceAtLeast(1)).roundToInt().coerceIn(0, 100)
     val subtitle = "$shown / $pageCount · $percent%"
+    val density = LocalDensity.current
+    val topSlidePx = with(density) { TOP_CHROME_SLIDE_DP.roundToPx() }
+    val bottomSlidePx = with(density) { BOTTOM_CHROME_SLIDE_DP.roundToPx() }
 
     Box(modifier.fillMaxSize()) {
         // Extra-dim scrim for OLED night reading below minimum hardware brightness.
@@ -202,8 +212,8 @@ internal fun ReaderChrome(
         // Minimal always-on reading HUD pill when chrome is hidden.
         AnimatedVisibility(
             visible = !visible && hudVisible,
-            enter = fadeIn(Motion.enter()),
-            exit = fadeOut(Motion.exit()),
+            enter = fadeIn(Motion.chrome()),
+            exit = fadeOut(Motion.chrome()),
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .navigationBarsPadding()
@@ -218,8 +228,8 @@ internal fun ReaderChrome(
         }
         AnimatedVisibility(
             visible = ratePillLabel != null,
-            enter = fadeIn(Motion.enter()),
-            exit = fadeOut(Motion.exit()),
+            enter = fadeIn(Motion.chrome()),
+            exit = fadeOut(Motion.chrome()),
             modifier = Modifier
                 .align(Alignment.TopEnd)
                 .statusBarsPadding()
@@ -231,11 +241,11 @@ internal fun ReaderChrome(
             )
         }
 
-        // Top bar
+        // Top dark-room bar: slides -16dp + fade over 180ms (UI Spec §5.1)
         AnimatedVisibility(
             visible = visible,
-            enter = slideInVertically(Motion.enter()) { -it } + fadeIn(Motion.enter()),
-            exit = slideOutVertically(Motion.exit()) { -it } + fadeOut(Motion.exit()),
+            enter = slideInVertically(Motion.chrome()) { -topSlidePx } + fadeIn(Motion.chrome()),
+            exit = slideOutVertically(Motion.chrome()) { -topSlidePx } + fadeOut(Motion.chrome()),
             modifier = Modifier.align(Alignment.TopCenter),
         ) {
             ReaderTopBar(
@@ -245,14 +255,15 @@ internal fun ReaderChrome(
                 bookId = bookId,
                 showEnhance = readerShowsEnhance(isTextEpub = false),
                 enhanceEnabled = enhanceEnabled,
+                onBack = onBack,
             )
         }
 
-        // Bottom floating seek pill + expandable quick sheet + 5-button dock
+        // Bottom dual-tier floating island: slides +20dp + fade over 180ms (UI Spec §5.1)
         AnimatedVisibility(
             visible = visible,
-            enter = slideInVertically(Motion.enter()) { it } + fadeIn(Motion.enter()),
-            exit = slideOutVertically(Motion.exit()) { it } + fadeOut(Motion.exit()),
+            enter = slideInVertically(Motion.chrome()) { bottomSlidePx } + fadeIn(Motion.chrome()),
+            exit = slideOutVertically(Motion.chrome()) { bottomSlidePx } + fadeOut(Motion.chrome()),
             modifier = Modifier.align(Alignment.BottomCenter),
         ) {
             BottomReaderChrome(
@@ -347,9 +358,9 @@ private fun SeekPreviewCard(
         value = strip?.invoke(targetIndex, SEEK_PREVIEW_THUMB_WIDTH_PX)
     }
     Surface(
-        color = Ink.ScrimSolid,
+        color = Ink.ReaderIslandBg,
         shape = RoundedCornerShape(12.dp),
-        border = BorderStroke(1.dp, Ink.Hairline),
+        border = BorderStroke(1.dp, Ink.ReaderIslandBorder),
     ) {
         Column(
             modifier = Modifier.padding(8.dp),
@@ -359,11 +370,11 @@ private fun SeekPreviewCard(
             if (strip != null) {
                 Box(
                     modifier = Modifier
-                        .width(72.dp)
+                        .width(96.dp)
                         .aspectRatio(2f / 3f)
                         .clip(RoundedCornerShape(8.dp))
-                        .background(Ink.Panel)
-                        .border(1.dp, Ink.Hairline, RoundedCornerShape(8.dp)),
+                        .background(Ink.PanelRaised)
+                        .border(1.dp, Ink.ReaderIslandBorder, RoundedCornerShape(8.dp)),
                 ) {
                     val bitmap = thumb
                     if (bitmap != null && !bitmap.isRecycled) {
@@ -384,8 +395,8 @@ private fun SeekPreviewCard(
             }
             Text(
                 text = stringResource(R.string.reader_page_indicator, targetIndex + 1, pageCount),
-                style = MaterialTheme.typography.labelLarge.tabular(),
-                color = Ink.Paper,
+                style = MaterialTheme.typography.titleSmall.tabular(),
+                color = Color.White,
                 maxLines = 1,
             )
         }
@@ -396,6 +407,7 @@ private fun formatCurrentTime(): String =
     SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
 
 @Composable
+@Suppress("LongMethod", "LongParameterList")
 private fun BottomReaderChrome(
     page: Int,
     pageCount: Int,
@@ -423,47 +435,50 @@ private fun BottomReaderChrome(
     onNextBook: (() -> Unit)?,
     optionsVm: ReaderOptionsViewModel = hiltViewModel(),
 ) {
-    val haptics = rememberHaptics()
     val indicator = stringResource(R.string.reader_page_indicator_desc, shown, pageCount)
     val seekLabel = stringResource(R.string.reader_seek_desc)
-    val maxPanelHeight = (LocalConfiguration.current.screenHeightDp * 0.52f).dp
+    val maxPanelHeight = (LocalConfiguration.current.screenHeightDp * 0.50f).dp
     val isRtl = prefs.readingFlow == ReadingFlow.RTL
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .navigationBarsPadding(),
+            .navigationBarsPadding()
+            .padding(horizontal = 12.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        // Expandable quick-settings card directly above the seek pill
+        // Expandable quick-settings card directly above the floating island
         if (activePanel != ReaderPanel.NONE) {
             Surface(
                 color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.96f),
                 contentColor = MaterialTheme.colorScheme.onSurface,
                 shape = RoundedCornerShape(24.dp),
-                tonalElevation = 4.dp,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp)
                     .heightIn(max = maxPanelHeight),
             ) {
                 Column(
                     modifier = Modifier
                         .verticalScroll(rememberScrollState())
                         .padding(horizontal = 16.dp, vertical = 14.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     when (activePanel) {
-                        ReaderPanel.MODE -> ModeQuickPanel(bookId = bookId, prefs = prefs, fitFor = fitFor)
-                        ReaderPanel.LIGHT -> LightQuickPanel(
+                        ReaderPanel.LAYOUT -> LayoutQuickPanel(
+                            bookId = bookId,
+                            prefs = prefs,
+                            fitFor = fitFor,
+                            optionsVm = optionsVm,
+                        )
+                        ReaderPanel.DISPLAY -> DisplayQuickPanel(
                             customBrightnessEnabled = customBrightnessEnabled,
                             onCustomBrightnessEnabledChange = onCustomBrightnessEnabledChange,
                             customBrightness = customBrightness,
                             onCustomBrightnessChange = onCustomBrightnessChange,
                             extraDim = extraDim,
                             onExtraDimChange = onExtraDimChange,
-                            hudVisible = hudVisible,
-                            onHudVisibleChange = onHudVisibleChange,
+                            onBack = { onSelectPanel(ReaderPanel.DISPLAY) },
                         )
                         ReaderPanel.PAGES -> PagesQuickPanel(
                             page = page,
@@ -474,18 +489,23 @@ private fun BottomReaderChrome(
                             onSeek = onSeek,
                             onExport = onExport,
                         )
-                        ReaderPanel.DISPLAY -> ReaderDisplayPanel(onBack = { onSelectPanel(ReaderPanel.DISPLAY) })
+                        ReaderPanel.MORE -> MoreQuickPanel(
+                            prefs = prefs,
+                            hudVisible = hudVisible,
+                            onHudVisibleChange = onHudVisibleChange,
+                            optionsVm = optionsVm,
+                        )
                         ReaderPanel.NONE -> Unit
                     }
                 }
             }
         }
 
-        // Drag preview card directly above the seek pill while scrubbing pages.
+        // Drag preview card directly above the floating island while scrubbing pages.
         AnimatedVisibility(
             visible = dragging != null,
-            enter = fadeIn(Motion.enter()),
-            exit = fadeOut(Motion.exit()),
+            enter = fadeIn(Motion.chrome()),
+            exit = fadeOut(Motion.chrome()),
             modifier = Modifier.align(Alignment.CenterHorizontally),
         ) {
             val targetIndex = (dragging?.roundToInt() ?: page).coerceIn(0, (pageCount - 1).coerceAtLeast(0))
@@ -496,91 +516,78 @@ private fun BottomReaderChrome(
             )
         }
 
-        // Detached Mihon-style floating seek pill
-        FloatingSeekPill(
-            page = page,
-            pageCount = pageCount,
-            shown = shown,
-            dragging = dragging,
-            onDrag = onDrag,
-            onSeek = onSeek,
-            seekLabel = seekLabel,
-            indicator = indicator,
-            isRtl = isRtl,
-            onPrevBook = onPrevBook,
-            onNextBook = onNextBook,
-        )
-
-        // Compact 5-button bottom dock
+        // Dark-room dual-tier floating island (UI Spec §4.4)
         Surface(
-            color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.94f),
-            contentColor = MaterialTheme.colorScheme.onSurface,
-            shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
-            tonalElevation = 3.dp,
+            color = Ink.ReaderIslandBg,
+            contentColor = Color.White,
+            shape = RoundedCornerShape(24.dp),
+            border = BorderStroke(1.dp, Ink.ReaderIslandBorder),
             modifier = Modifier.fillMaxWidth(),
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 8.dp, vertical = 6.dp),
-                horizontalArrangement = Arrangement.SpaceEvenly,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                DockActionButton(
-                    icon = Icons.Outlined.AutoStories,
-                    label = stringResource(R.string.reader_dock_mode),
-                    selected = activePanel == ReaderPanel.MODE,
-                    onClick = { onSelectPanel(ReaderPanel.MODE) },
-                    modifier = Modifier.weight(1f),
+            Column(modifier = Modifier.fillMaxWidth()) {
+                // Upper tier: enhanced PageSlider + prev/next buttons (52dp)
+                SeekBarRow(
+                    page = page,
+                    pageCount = pageCount,
+                    shown = shown,
+                    dragging = dragging,
+                    onDrag = onDrag,
+                    onSeek = onSeek,
+                    seekLabel = seekLabel,
+                    indicator = indicator,
+                    isRtl = isRtl,
+                    onPrevBook = onPrevBook,
+                    onNextBook = onNextBook,
                 )
-                val (rotIcon, rotLabel) = when (prefs.rotationLock) {
-                    RotationLock.SYSTEM -> Icons.Outlined.ScreenRotation to stringResource(R.string.reader_dock_rotate_auto)
-                    RotationLock.PORTRAIT -> Icons.Outlined.StayCurrentPortrait to stringResource(R.string.reader_dock_rotate_portrait)
-                    RotationLock.LANDSCAPE -> Icons.Outlined.StayCurrentLandscape to stringResource(R.string.reader_dock_rotate_landscape)
+
+                HorizontalDivider(color = Ink.ReaderIslandBorder, thickness = 1.dp)
+
+                // Lower tier: 4-item quick dock (56dp)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(56.dp)
+                        .padding(horizontal = 8.dp),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    DockActionButton(
+                        icon = Icons.Outlined.AutoStories,
+                        label = stringResource(R.string.reader_dock_layout),
+                        selected = activePanel == ReaderPanel.LAYOUT,
+                        onClick = { onSelectPanel(ReaderPanel.LAYOUT) },
+                        modifier = Modifier.weight(1f),
+                    )
+                    DockActionButton(
+                        icon = Icons.Outlined.Tune,
+                        label = stringResource(R.string.reader_dock_display),
+                        selected = activePanel == ReaderPanel.DISPLAY || customBrightnessEnabled || extraDim > 0.01f,
+                        onClick = { onSelectPanel(ReaderPanel.DISPLAY) },
+                        modifier = Modifier.weight(1f),
+                    )
+                    DockActionButton(
+                        icon = Icons.Outlined.ViewCarousel,
+                        label = stringResource(R.string.reader_dock_pages),
+                        selected = activePanel == ReaderPanel.PAGES,
+                        onClick = { onSelectPanel(ReaderPanel.PAGES) },
+                        modifier = Modifier.weight(1f),
+                    )
+                    DockActionButton(
+                        icon = Icons.Outlined.MoreHoriz,
+                        label = stringResource(R.string.reader_dock_more),
+                        selected = activePanel == ReaderPanel.MORE,
+                        onClick = { onSelectPanel(ReaderPanel.MORE) },
+                        modifier = Modifier.weight(1f),
+                    )
                 }
-                DockActionButton(
-                    icon = rotIcon,
-                    label = rotLabel,
-                    selected = prefs.rotationLock != RotationLock.SYSTEM,
-                    onClick = {
-                        haptics.tick()
-                        val next = when (prefs.rotationLock) {
-                            RotationLock.SYSTEM -> RotationLock.PORTRAIT
-                            RotationLock.PORTRAIT -> RotationLock.LANDSCAPE
-                            RotationLock.LANDSCAPE -> RotationLock.SYSTEM
-                        }
-                        optionsVm.setRotation(next)
-                    },
-                    modifier = Modifier.weight(1f),
-                )
-                DockActionButton(
-                    icon = Icons.Outlined.Brightness6,
-                    label = stringResource(R.string.reader_dock_light),
-                    selected = activePanel == ReaderPanel.LIGHT || customBrightnessEnabled || extraDim > 0.01f,
-                    onClick = { onSelectPanel(ReaderPanel.LIGHT) },
-                    modifier = Modifier.weight(1f),
-                )
-                DockActionButton(
-                    icon = Icons.Outlined.ViewCarousel,
-                    label = stringResource(R.string.reader_dock_pages),
-                    selected = activePanel == ReaderPanel.PAGES,
-                    onClick = { onSelectPanel(ReaderPanel.PAGES) },
-                    modifier = Modifier.weight(1f),
-                )
-                DockActionButton(
-                    icon = Icons.Outlined.Tune,
-                    label = stringResource(R.string.reader_dock_display),
-                    selected = activePanel == ReaderPanel.DISPLAY,
-                    onClick = { onSelectPanel(ReaderPanel.DISPLAY) },
-                    modifier = Modifier.weight(1f),
-                )
             }
         }
     }
 }
 
 @Composable
-private fun FloatingSeekPill(
+@Suppress("LongParameterList")
+private fun SeekBarRow(
     page: Int,
     pageCount: Int,
     shown: Int,
@@ -593,61 +600,56 @@ private fun FloatingSeekPill(
     onPrevBook: (() -> Unit)?,
     onNextBook: (() -> Unit)?,
 ) {
-    Surface(
-        color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.94f),
-        contentColor = MaterialTheme.colorScheme.onSurface,
-        shape = RoundedCornerShape(28.dp),
-        tonalElevation = 4.dp,
+    Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp),
+            .heightIn(min = 52.dp)
+            .padding(horizontal = 6.dp, vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 6.dp, vertical = 2.dp),
-            verticalAlignment = Alignment.CenterVertically,
+        IconButton(
+            onClick = { onPrevBook?.invoke() },
+            enabled = onPrevBook != null,
+            modifier = Modifier.size(48.dp),
         ) {
-            IconButton(
-                onClick = { onPrevBook?.invoke() },
-                enabled = onPrevBook != null,
-                modifier = Modifier.size(40.dp),
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.SkipPrevious,
-                    contentDescription = stringResource(R.string.reader_prev_book),
-                )
-            }
-            Text(
-                text = if (isRtl) "$pageCount" else "$shown",
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.Medium,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.widthIn(min = 30.dp),
+            Icon(
+                imageVector = Icons.Rounded.SkipPrevious,
+                contentDescription = stringResource(R.string.reader_prev_book),
+                tint = if (onPrevBook != null) Color.White else Color.White.copy(alpha = 0.35f),
             )
-            Box(Modifier.weight(1f).padding(horizontal = 4.dp)) {
-                val dir = if (isRtl) LayoutDirection.Rtl else LayoutDirection.Ltr
-                CompositionLocalProvider(LocalLayoutDirection provides dir) {
-                    PageSlider(page, pageCount, dragging, onDrag, onSeek, seekLabel, indicator)
-                }
+        }
+        Text(
+            text = if (isRtl) "$pageCount" else "$shown",
+            style = MaterialTheme.typography.labelLarge.tabular(),
+            fontWeight = FontWeight.Medium,
+            color = Color.White,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.widthIn(min = 32.dp),
+        )
+        Box(Modifier.weight(1f).padding(horizontal = 4.dp)) {
+            val dir = if (isRtl) LayoutDirection.Rtl else LayoutDirection.Ltr
+            CompositionLocalProvider(LocalLayoutDirection provides dir) {
+                PageSlider(page, pageCount, dragging, onDrag, onSeek, seekLabel, indicator)
             }
-            Text(
-                text = if (isRtl) "$shown" else "$pageCount",
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.Medium,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.widthIn(min = 30.dp),
+        }
+        Text(
+            text = if (isRtl) "$shown" else "$pageCount",
+            style = MaterialTheme.typography.labelLarge.tabular(),
+            fontWeight = FontWeight.Medium,
+            color = Color.White.copy(alpha = 0.78f),
+            textAlign = TextAlign.Center,
+            modifier = Modifier.widthIn(min = 32.dp),
+        )
+        IconButton(
+            onClick = { onNextBook?.invoke() },
+            enabled = onNextBook != null,
+            modifier = Modifier.size(48.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.SkipNext,
+                contentDescription = stringResource(R.string.reader_next_book),
+                tint = if (onNextBook != null) Color.White else Color.White.copy(alpha = 0.35f),
             )
-            IconButton(
-                onClick = { onNextBook?.invoke() },
-                enabled = onNextBook != null,
-                modifier = Modifier.size(40.dp),
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.SkipNext,
-                    contentDescription = stringResource(R.string.reader_next_book),
-                )
-            }
         }
     }
 }
@@ -661,13 +663,15 @@ private fun DockActionButton(
     modifier: Modifier = Modifier,
 ) {
     val contentColor = if (selected) {
-        MaterialTheme.colorScheme.primary
+        Ink.Accent
     } else {
-        MaterialTheme.colorScheme.onSurfaceVariant
+        Color.White.copy(alpha = 0.78f)
     }
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
         modifier = modifier
+            .heightIn(min = 48.dp)
             .clip(RoundedCornerShape(12.dp))
             .clickable(onClick = onClick)
             .padding(vertical = 6.dp, horizontal = 4.dp),
@@ -690,10 +694,11 @@ private fun DockActionButton(
 }
 
 @Composable
-private fun ModeQuickPanel(
+private fun LayoutQuickPanel(
     bookId: String,
     prefs: ReaderPrefs,
     fitFor: FitContext?,
+    optionsVm: ReaderOptionsViewModel,
 ) {
     fitFor?.let {
         Text(
@@ -701,26 +706,45 @@ private fun ModeQuickPanel(
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        FitRow(prefs, it)
+        FitRow(prefs, it, optionsVm)
     }
     Text(
-        text = stringResource(R.string.reader_section_flow),
+        text = stringResource(R.string.reader_section_layout),
         style = MaterialTheme.typography.labelMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
-    BookOptionsRow(bookId, prefs)
+    BookOptionsRow(bookId, prefs, optionsVm)
+    if (prefs.transition != PageTransition.NONE) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = stringResource(R.string.reader_page_turn_ms, prefs.pageTurnMs),
+                style = MaterialTheme.typography.labelMedium.tabular(),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f),
+            )
+        }
+        Slider(
+            value = prefs.pageTurnMs.toFloat(),
+            onValueChange = { optionsVm.setPageTurnMs(it.roundToInt()) },
+            valueRange = MIN_PAGE_TURN_MS.toFloat()..MAX_PAGE_TURN_MS.toFloat(),
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
 }
 
 @Composable
-private fun LightQuickPanel(
+@Suppress("LongParameterList")
+private fun DisplayQuickPanel(
     customBrightnessEnabled: Boolean,
     onCustomBrightnessEnabledChange: (Boolean) -> Unit,
     customBrightness: Float,
     onCustomBrightnessChange: (Float) -> Unit,
     extraDim: Float,
     onExtraDimChange: (Float) -> Unit,
-    hudVisible: Boolean,
-    onHudVisibleChange: (Boolean) -> Unit,
+    onBack: () -> Unit,
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -752,7 +776,7 @@ private fun LightQuickPanel(
         )
         Text(
             text = stringResource(R.string.reader_percent_value, (extraDim * 100).roundToInt()),
-            style = MaterialTheme.typography.labelMedium,
+            style = MaterialTheme.typography.labelMedium.tabular(),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
@@ -762,6 +786,45 @@ private fun LightQuickPanel(
         valueRange = 0f..0.7f,
         modifier = Modifier.fillMaxWidth(),
     )
+    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+    ReaderDisplayPanel(onBack = onBack)
+}
+
+@Composable
+private fun MoreQuickPanel(
+    prefs: ReaderPrefs,
+    hudVisible: Boolean,
+    onHudVisibleChange: (Boolean) -> Unit,
+    optionsVm: ReaderOptionsViewModel,
+) {
+    Text(
+        text = stringResource(R.string.reader_rotation_label),
+        style = MaterialTheme.typography.labelMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    RotationOptionsRow(prefs, optionsVm)
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = stringResource(R.string.reader_keep_screen_on),
+            style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.weight(1f),
+        )
+        Switch(checked = prefs.keepScreenOn, onCheckedChange = optionsVm::setKeepScreenOn)
+    }
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = stringResource(R.string.reader_auto_advance),
+            style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.weight(1f),
+        )
+        Switch(checked = prefs.autoAdvance, onCheckedChange = optionsVm::setAutoAdvance)
+    }
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
@@ -776,6 +839,7 @@ private fun LightQuickPanel(
 }
 
 @Composable
+@Suppress("LongParameterList")
 private fun PagesQuickPanel(
     page: Int,
     pageCount: Int,
@@ -793,7 +857,7 @@ private fun PagesQuickPanel(
     ) {
         Text(
             text = stringResource(R.string.reader_page_indicator, page + 1, pageCount),
-            style = MaterialTheme.typography.titleMedium,
+            style = MaterialTheme.typography.titleMedium.tabular(),
             modifier = Modifier.weight(1f),
         )
         if (toc.isNotEmpty()) {
@@ -812,8 +876,16 @@ private fun PagesQuickPanel(
     BookmarkBar(bookId, page, pageCount, onJump = onSeek)
 }
 
+/**
+ * Page progress slider that supports both single-tap seek and continuous dragging (#21).
+ *
+ * Material 3's [Slider] invokes [onValueChange] and [onValueChangeFinished] synchronously within
+ * the same pointer gesture on a track tap, before recomposition updates the hoisted [dragging]
+ * parameter. Storing the latest value in a synchronous holder guarantees [onValueChangeFinished]
+ * always commits the tapped page index.
+ */
 @Composable
-private fun PageSlider(
+internal fun PageSlider(
     page: Int,
     pageCount: Int,
     dragging: Float?,
@@ -823,20 +895,30 @@ private fun PageSlider(
     indicator: String,
 ) {
     val haptics = rememberHaptics()
+    val pendingTarget = remember { arrayOfNulls<Float>(1) }
     Slider(
         value = dragging ?: page.toFloat(),
-        onValueChange = {
-            if (it.roundToInt() != (dragging ?: page.toFloat()).roundToInt()) haptics.tick()
-            onDrag(it)
+        onValueChange = { next ->
+            val prev = pendingTarget[0] ?: dragging ?: page.toFloat()
+            if (next.roundToInt() != prev.roundToInt()) haptics.tick()
+            pendingTarget[0] = next
+            onDrag(next)
         },
         onValueChangeFinished = {
-            dragging?.let {
+            val target = pendingTarget[0] ?: dragging
+            pendingTarget[0] = null
+            target?.let {
                 haptics.confirm()
-                onSeek(it.roundToInt())
+                onSeek(it.roundToInt().coerceIn(0, (pageCount - 1).coerceAtLeast(0)))
             }
             onDrag(null)
         },
         valueRange = 0f..(pageCount - 1).toFloat().coerceAtLeast(0f),
+        colors = SliderDefaults.colors(
+            thumbColor = Ink.Accent,
+            activeTrackColor = Ink.Accent,
+            inactiveTrackColor = Color.White.copy(alpha = 0.22f),
+        ),
         modifier = Modifier
             .fillMaxWidth()
             .semantics {

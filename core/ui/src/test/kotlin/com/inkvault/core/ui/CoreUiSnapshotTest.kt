@@ -60,10 +60,7 @@ class CoreUiSnapshotTest {
                         }
                     },
                     title = {
-                        AsciiTitle(
-                            text = title,
-                            fallback = MaterialTheme.typography.headlineSmall,
-                        )
+                        PageTitle(text = title)
                     },
                 )
             }

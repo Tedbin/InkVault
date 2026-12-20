@@ -6,10 +6,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
-import androidx.compose.ui.semantics.Role
-import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -26,19 +22,22 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CreateNewFolder
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.material3.LocalContentColor
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
@@ -48,6 +47,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -55,8 +55,8 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.inkvault.core.ui.A11y
 import com.inkvault.core.ui.AsciiField
-import com.inkvault.core.ui.AsciiTitle
 import com.inkvault.core.ui.Motion
+import com.inkvault.core.ui.PageTitle
 import com.inkvault.core.ui.rememberHaptics
 import com.inkvault.model.ReadingFlow
 import kotlinx.coroutines.launch
@@ -79,34 +79,34 @@ internal fun Onboarding(onAddFolder: (Uri) -> Unit, vm: OnboardingViewModel = hi
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(*ScrimStops)))
         // No Surface under this screen, so text would default to black on the black field.
         CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
-        Column(Modifier.fillMaxSize().systemBarsPadding().padding(horizontal = Edge)) {
-            Row(Modifier.fillMaxWidth().height(A11y.MinTouchTarget), horizontalArrangement = Arrangement.End) {
-                if (!last) TextButton(onClick = vm::finish) { Text(stringResource(R.string.onboarding_skip)) }
-            }
-            HorizontalPager(pager, Modifier.weight(1f)) { page ->
-                when (page) {
-                    0 -> WelcomePage()
-                    1 -> FoldersPage(onAddFolder, vm)
-                    2 -> ReadingPage(vm)
-                    else -> ChoicesPage(vm)
+            Column(Modifier.fillMaxSize().systemBarsPadding().padding(horizontal = Edge)) {
+                Row(Modifier.fillMaxWidth().height(A11y.MinTouchTarget), horizontalArrangement = Arrangement.End) {
+                    if (!last) TextButton(onClick = vm::finish) { Text(stringResource(R.string.onboarding_skip)) }
                 }
-            }
-            Row(
-                Modifier.fillMaxWidth().padding(vertical = Edge),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                PageDots(pager, Modifier.weight(1f))
-                Button(
-                    onClick = {
-                        haptics.confirm()
-                        if (last) vm.finish() else scope.launch { pager.animateScrollToPage(pager.currentPage + 1) }
-                    },
-                    modifier = Modifier.height(A11y.MinTouchTarget),
+                HorizontalPager(pager, Modifier.weight(1f)) { page ->
+                    when (page) {
+                        0 -> WelcomePage()
+                        1 -> FoldersPage(onAddFolder, vm)
+                        2 -> ReadingPage(vm)
+                        else -> ChoicesPage(vm)
+                    }
+                }
+                Row(
+                    Modifier.fillMaxWidth().padding(vertical = Edge),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(stringResource(if (last) R.string.onboarding_start else R.string.onboarding_next))
+                    PageDots(pager, Modifier.weight(1f))
+                    Button(
+                        onClick = {
+                            haptics.confirm()
+                            if (last) vm.finish() else scope.launch { pager.animateScrollToPage(pager.currentPage + 1) }
+                        },
+                        modifier = Modifier.height(A11y.MinTouchTarget),
+                    ) {
+                        Text(stringResource(if (last) R.string.onboarding_start else R.string.onboarding_next))
+                    }
                 }
             }
-        }
         }
     }
 }
@@ -114,8 +114,6 @@ internal fun Onboarding(onAddFolder: (Uri) -> Unit, vm: OnboardingViewModel = hi
 /** A page: a heading, a line or two of why, and whatever the page lets you choose. */
 @Composable
 private fun OnboardingPage(title: String, body: String, content: @Composable () -> Unit = {}) {
-    // Top-aligned at one height on every page, so titles line up as the pages slide. Centred,
-    // each page's title sat at a different height and jumped on every swipe.
     Column(Modifier.fillMaxSize().padding(top = PageTop)) {
         Text(title, style = MaterialTheme.typography.headlineMedium, modifier = Modifier.semantics { heading() })
         Spacer(Modifier.height(Gap))
@@ -128,7 +126,7 @@ private fun OnboardingPage(title: String, body: String, content: @Composable () 
 @Composable
 private fun WelcomePage() {
     Column(Modifier.fillMaxSize().padding(top = PageTop)) {
-        AsciiTitle(stringResource(R.string.app_name), fallback = MaterialTheme.typography.displaySmall)
+        PageTitle(stringResource(R.string.app_name))
         Spacer(Modifier.height(Section))
         Text(stringResource(R.string.onboarding_tagline), style = MaterialTheme.typography.displaySmall)
         Spacer(Modifier.height(Gap))

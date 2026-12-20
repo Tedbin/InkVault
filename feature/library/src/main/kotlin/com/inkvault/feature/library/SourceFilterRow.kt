@@ -28,14 +28,13 @@ import androidx.compose.ui.unit.dp
 import com.inkvault.core.ui.A11y
 import com.inkvault.core.ui.AbsxSignalDot
 import com.inkvault.core.ui.AbsxSignalKind
-import com.inkvault.core.ui.Ink
 import com.inkvault.core.ui.rememberHaptics
 import com.inkvault.core.ui.tabular
 
 /**
  * Horizontal source filter chips for the unified hybrid library (`All` / `Local` / mounted NAS /
- * `Offline ready`). Styled to Ink Editorial OLED v2 with `>= 48dp` touch height, `1dp Hairline`
- * borders, restrained semantic signal dots, and tabular counts (`tnum`).
+ * `Offline ready`). Adapts to all three themes (Warm Paper, Graphite Dark, OLED True Black) via
+ * [MaterialTheme.colorScheme] tokens with `>= 48dp` touch height and tabular counts (`tnum`).
  */
 @Composable
 internal fun SourceFilterRow(
@@ -65,37 +64,59 @@ internal fun SourceFilterRow(
             val label = filter.chipLabel()
             val count = counts[filter] ?: 0
             val signal = filter.chipSignal()
-            val shape = RoundedCornerShape(999.dp)
-            Surface(
-                modifier = Modifier
-                    .heightIn(min = A11y.MinTouchTarget)
-                    .clip(shape)
-                    .semantics { selected = active }
-                    .clickable(role = Role.Tab) {
-                        if (!active) haptics.select()
-                        onSelect(filter)
-                    },
-                shape = shape,
-                color = if (active) Ink.PanelHigh else Ink.Panel,
-                border = BorderStroke(1.dp, if (active) Ink.Accent.copy(alpha = 0.45f) else Ink.Hairline),
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    if (signal != null) {
-                        AbsxSignalDot(kind = signal)
-                    }
-                    Text(
-                        text = stringResource(R.string.library_source_filter_count, label, count),
-                        style = MaterialTheme.typography.labelLarge.tabular(),
-                        color = if (active) Ink.Paper else Ink.PaperDim,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
+            SourceFilterChip(
+                label = label,
+                count = count,
+                signal = signal,
+                active = active,
+                onClick = {
+                    if (!active) haptics.select()
+                    onSelect(filter)
+                },
+            )
+        }
+    }
+}
+
+
+@Composable
+private fun SourceFilterChip(
+    label: String,
+    count: Int,
+    signal: AbsxSignalKind?,
+    active: Boolean,
+    onClick: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val shape = RoundedCornerShape(999.dp)
+    Surface(
+        modifier = Modifier
+            .heightIn(min = A11y.MinTouchTarget)
+            .clip(shape)
+            .semantics { selected = active }
+            .clickable(role = Role.Tab, onClick = onClick),
+        shape = shape,
+        color = if (active) colors.primaryContainer else colors.surfaceContainerLow,
+        border = BorderStroke(
+            width = 1.dp,
+            color = if (active) colors.primary.copy(alpha = 0.45f) else colors.outlineVariant,
+        ),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            if (signal != null) {
+                AbsxSignalDot(kind = signal)
             }
+            Text(
+                text = stringResource(R.string.library_source_filter_count, label, count),
+                style = MaterialTheme.typography.labelLarge.tabular(),
+                color = if (active) colors.onPrimaryContainer else colors.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }

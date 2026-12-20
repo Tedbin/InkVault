@@ -1,46 +1,49 @@
 package com.inkvault.feature.reader
 
-import com.inkvault.core.data.settings.MAX_READER_BRIGHTNESS
-import com.inkvault.core.data.settings.MAX_READER_EXTRA_DIM
-import com.inkvault.core.data.settings.MIN_READER_BRIGHTNESS
-import com.inkvault.core.data.settings.MIN_READER_EXTRA_DIM
-import com.inkvault.core.data.settings.RotationLock
-import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.material3.FilterChip
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.FlowRowScope
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import com.inkvault.core.data.BookPrefs
 import com.inkvault.core.data.BookPrefsDao
+import com.inkvault.core.data.settings.MAX_PAGE_TURN_MS
+import com.inkvault.core.data.settings.MAX_READER_BRIGHTNESS
+import com.inkvault.core.data.settings.MAX_READER_EXTRA_DIM
+import com.inkvault.core.data.settings.MIN_PAGE_TURN_MS
+import com.inkvault.core.data.settings.MIN_READER_BRIGHTNESS
+import com.inkvault.core.data.settings.MIN_READER_EXTRA_DIM
 import com.inkvault.core.data.settings.ReaderPrefs
 import com.inkvault.core.data.settings.RenderingPrefsSource
-import androidx.compose.runtime.getValue
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.map
-import com.inkvault.model.PageLayout
-import com.inkvault.model.ReadingFlow
-import kotlinx.coroutines.flow.Flow
+import com.inkvault.core.data.settings.RotationLock
 import com.inkvault.core.data.settings.SettingsWriter
 import com.inkvault.core.data.settings.fitFor
 import com.inkvault.model.FitContext
 import com.inkvault.model.FitMode
+import com.inkvault.model.PageLayout
 import com.inkvault.model.PageOrientation
+import com.inkvault.model.PageTransition
+import com.inkvault.model.ReadingFlow
 import com.inkvault.model.ScreenOrientation
-import androidx.compose.ui.platform.LocalConfiguration
 import dagger.hilt.android.lifecycle.HiltViewModel
-import javax.inject.Inject
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import javax.inject.Inject
 
 /** Reader options changed while reading, as opposed to in the settings screen (§5.2). */
 @HiltViewModel
+@Suppress("TooManyFunctions")
 class ReaderOptionsViewModel @Inject constructor(
     private val writer: SettingsWriter,
     private val books: BookPrefsDao,
@@ -68,6 +71,29 @@ class ReaderOptionsViewModel @Inject constructor(
 
     fun setLayout(bookId: String, layout: PageLayout) = editBook(bookId) { it.copy(pageLayout = layout.name) }
 
+    /** Applies [layout] as the app-wide default and clears this book's override so it tracks global (#23). */
+    fun setGlobalLayout(bookId: String, layout: PageLayout) {
+        viewModelScope.launch {
+            writer.updateReader { it.copy(pageLayout = layout) }
+            if (bookId.isNotEmpty()) {
+                val existing = books.get(bookId)
+                if (existing != null) books.upsert(existing.copy(pageLayout = null))
+            }
+        }
+    }
+
+    /** App-wide page-turn transition style (#22). */
+    fun setTransition(transition: PageTransition) {
+        viewModelScope.launch { writer.updateReader { it.copy(transition = transition) } }
+    }
+
+    /** App-wide page-turn animation duration in ms (#22). */
+    fun setPageTurnMs(ms: Int) {
+        viewModelScope.launch {
+            writer.updateReader { it.copy(pageTurnMs = ms.coerceIn(MIN_PAGE_TURN_MS, MAX_PAGE_TURN_MS)) }
+        }
+    }
+
     /** Rotation is app-wide, like in settings: it is how the device is held, not a trait of a book. */
     fun setRotation(lock: RotationLock) {
         viewModelScope.launch { writer.updateReader { it.copy(rotationLock = lock) } }
@@ -76,6 +102,16 @@ class ReaderOptionsViewModel @Inject constructor(
     /** App-wide, like rotation: dark pages suit the room the reader is in, not one book. */
     fun setDarkPages(on: Boolean) {
         viewModelScope.launch { writer.updateReader { it.copy(darkPages = on) } }
+    }
+
+    /** Keep the screen awake while reading, persisted app-wide. */
+    fun setKeepScreenOn(on: Boolean) {
+        viewModelScope.launch { writer.updateReader { it.copy(keepScreenOn = on) } }
+    }
+
+    /** Auto-advance past the last page, persisted app-wide. */
+    fun setAutoAdvance(on: Boolean) {
+        viewModelScope.launch { writer.updateReader { it.copy(autoAdvance = on) } }
     }
 
     /** Custom window brightness override (null follows system), persisted app-wide. */
@@ -127,9 +163,8 @@ internal fun rememberFitContext(landscapePage: Boolean): FitContext {
 }
 
 /**
- * Per-book reading flow and page layout (§5.2's "per-book override plus global default"). Chosen
- * here, they stay with the book: a manga keeps reading right to left without the whole library
- * following it.
+ * Per-book reading flow and page layout (§5.2's "per-book override plus global default") plus
+ * quick page-turn animation controls (#22, #23).
  */
 @Composable
 internal fun BookOptionsRow(
@@ -138,36 +173,52 @@ internal fun BookOptionsRow(
     vm: ReaderOptionsViewModel = hiltViewModel(),
 ) {
     OptionRow {
+        PageLayout.entries.forEach { layout ->
+            OptionButton(stringResource(layoutLabel(layout)), layout == prefs.pageLayout) {
+                vm.setLayout(bookId, layout)
+            }
+        }
+        OptionButton(stringResource(R.string.reader_apply_global_layout), selected = false) {
+            vm.setGlobalLayout(bookId, prefs.pageLayout)
+        }
+    }
+    OptionRow {
         ReadingFlow.entries.forEach { flow ->
             OptionButton(stringResource(flowLabel(flow)), flow == prefs.readingFlow) {
                 vm.setFlow(bookId, flow)
             }
         }
     }
-    // Rotation sat only in the settings screen, so from inside a book there was no way to turn it.
     OptionRow {
-        RotationLock.entries.forEach { lock ->
-            OptionButton(stringResource(rotationLabel(lock)), lock == prefs.rotationLock) { vm.setRotation(lock) }
-        }
-    }
-    OptionRow {
-        OptionButton(stringResource(R.string.reader_dark_pages), prefs.darkPages) { vm.setDarkPages(!prefs.darkPages) }
         val crop by vm.cropEnabled.collectAsStateWithLifecycle(initialValue = true)
         OptionButton(stringResource(R.string.reader_crop), crop) { vm.setCrop(!crop) }
+        OptionButton(stringResource(R.string.reader_dark_pages), prefs.darkPages) { vm.setDarkPages(!prefs.darkPages) }
     }
     OptionRow {
-        PageLayout.entries.forEach { layout ->
-            OptionButton(stringResource(layoutLabel(layout)), layout == prefs.pageLayout) {
-                vm.setLayout(bookId, layout)
+        PageTransition.entries.forEach { transition ->
+            OptionButton(stringResource(transitionLabel(transition)), transition == prefs.transition) {
+                vm.setTransition(transition)
+            }
+        }
+    }
+}
+
+@Composable
+internal fun RotationOptionsRow(
+    prefs: ReaderPrefs,
+    vm: ReaderOptionsViewModel = hiltViewModel(),
+) {
+    OptionRow {
+        RotationLock.entries.forEach { lock ->
+            OptionButton(stringResource(rotationLabel(lock)), lock == prefs.rotationLock) {
+                vm.setRotation(lock)
             }
         }
     }
 }
 
 /**
- * A row of options that wraps onto the next line instead of scrolling sideways. The rows used to
- * scroll, which hid the chips past the right edge of a phone (Dark pages and Trim margins were
- * never seen, and nothing said the row scrolled), so every chip is now on screen.
+ * A row of options that wraps onto the next line instead of scrolling sideways.
  */
 @Composable
 private fun OptionRow(content: @Composable FlowRowScope.() -> Unit) {
@@ -191,6 +242,13 @@ private fun layoutLabel(layout: PageLayout): Int = when (layout) {
     PageLayout.DOUBLE -> R.string.reader_layout_double
     PageLayout.DOUBLE_WITH_COVER -> R.string.reader_layout_cover
     PageLayout.CONTINUOUS_VERTICAL -> R.string.reader_layout_continuous
+}
+
+private fun transitionLabel(transition: PageTransition): Int = when (transition) {
+    PageTransition.NONE -> R.string.reader_transition_none
+    PageTransition.SLIDE -> R.string.reader_transition_slide
+    PageTransition.PAGE_OVER -> R.string.reader_transition_page_over
+    PageTransition.REVEAL -> R.string.reader_transition_reveal
 }
 
 /**

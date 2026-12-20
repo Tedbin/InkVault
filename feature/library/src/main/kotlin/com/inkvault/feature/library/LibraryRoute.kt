@@ -11,14 +11,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.foundation.layout.Row
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.AnimatedContent
 import com.inkvault.core.ui.rememberHaptics
 import com.inkvault.core.ui.Motion
 import com.inkvault.core.ui.A11y
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material.icons.outlined.Cloud
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.Settings
@@ -58,7 +56,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.inkvault.core.scan.SortKey
-import com.inkvault.core.ui.AsciiTitle
+import com.inkvault.core.ui.PageTitle
 import com.inkvault.core.ui.PageHeader
 
 /**
@@ -234,10 +232,10 @@ private fun LibraryBody(
     ) { padding ->
         Column(Modifier.padding(padding).fillMaxSize()) {
             // Keep source filters visible even when a filter yields zero items so the user can always tap back to All.
-            if (!state.loading && state.error == null && state.hasLocations && state.allBooks.isNotEmpty()) {
+            if (!state.loading && state.error == null && state.allBooks.isNotEmpty()) {
                 SourceFilterRow(state = state, onSelect = actions.onSourceFilterChange)
             }
-            LibraryContent(state, actions, onOpenBook, onAddLocation, onOpenFile, onRescan)
+            LibraryContent(state, actions, onOpenBook, onAddLocation, onOpenRemote, onOpenFile, onRescan)
         }
     }
 }
@@ -257,31 +255,31 @@ private fun LibraryTopBar(
     PageHeader(
         title = {
             // The section name is the title; it cross-fades rather than jumping.
-            Crossfade(section, animationSpec = Motion.enter(), label = "title") { shown ->
-                AsciiTitle(shown.label(), fallback = MaterialTheme.typography.headlineMedium)
+            Crossfade(section, animationSpec = Motion.tabCrossfade(), label = "title") { shown ->
+                PageTitle(shown.label())
             }
         },
         actions = {
-            // Icon-only controls, so the description is the only thing a screen reader has to go
-            // on. Tonal and full-size so each reads as a button, not a stray glyph.
-            FilledTonalIconButton(onClick = onOpenRemote, modifier = Modifier.size(A11y.MinTouchTarget)) {
+            val tint = MaterialTheme.colorScheme.onSurfaceVariant
+            IconButton(onClick = onOpenRemote, modifier = Modifier.size(A11y.MinTouchTarget)) {
                 Icon(
                     imageVector = Icons.Outlined.Cloud,
                     contentDescription = stringResource(R.string.library_open_remote),
+                    tint = tint,
                 )
             }
-            FilledTonalIconButton(onClick = onOpenFile, modifier = Modifier.size(A11y.MinTouchTarget)) {
-                // An open folder, not FileOpen: that glyph is a page with a cursor, which read as
-                // the Documents tab's page icon in the bar below.
+            IconButton(onClick = onOpenFile, modifier = Modifier.size(A11y.MinTouchTarget)) {
                 Icon(
                     imageVector = Icons.Outlined.FolderOpen,
                     contentDescription = stringResource(R.string.library_open_file),
+                    tint = tint,
                 )
             }
-            FilledTonalIconButton(onClick = onOpenSettings, modifier = Modifier.size(A11y.MinTouchTarget)) {
+            IconButton(onClick = onOpenSettings, modifier = Modifier.size(A11y.MinTouchTarget)) {
                 Icon(
                     imageVector = Icons.Outlined.Settings,
                     contentDescription = stringResource(R.string.library_open_settings),
+                    tint = tint,
                 )
             }
         },
@@ -308,6 +306,7 @@ private fun LibraryContent(
     actions: LibraryActions,
     onOpenBook: (String) -> Unit,
     onAddLocation: () -> Unit,
+    onOpenRemote: () -> Unit,
     onOpenFile: () -> Unit,
     onRescan: () -> Unit,
 ) {
@@ -320,7 +319,15 @@ private fun LibraryContent(
         return
     }
     if (state.emptyReason != LibraryEmptyReason.NONE) {
-        LibraryEmptyState(state.emptyReason, state.section, state.query, onAddLocation, onOpenFile, onRescan)
+        LibraryEmptyState(
+            reason = state.emptyReason,
+            section = state.section,
+            query = state.query,
+            onAddLocation = onAddLocation,
+            onOpenFile = onOpenFile,
+            onRescan = onRescan,
+            onOpenRemote = onOpenRemote,
+        )
         return
     }
     // Built rather than remembered: it is three fields, and a remember keyed on only some of
@@ -338,8 +345,7 @@ private fun LibraryContent(
         targetState = state,
         contentKey = { it.section },
         transitionSpec = {
-            fadeIn(tween(Motion.MEDIUM_MS, delayMillis = Motion.SHORT_MS / 2)) togetherWith
-                fadeOut(tween(Motion.SHORT_MS))
+            fadeIn(Motion.tabCrossfade()) togetherWith fadeOut(Motion.tabCrossfade())
         },
         modifier = Modifier.fillMaxSize(),
         label = "tab",
@@ -375,7 +381,7 @@ private fun SeriesOrShelf(
                 LibraryPane(state, context, landscape, onSeeAll = onSeeAll, onOpenSeries = { openSeries = it })
             }
         } else {
-            BackHandler { openSeries = null }
+            BackHandler(enabled = openSeries != null) { openSeries = null }
             Column {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,

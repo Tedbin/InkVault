@@ -12,6 +12,7 @@ import android.provider.OpenableColumns
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.inkvault.core.data.OpenedBooks
 import com.inkvault.core.data.ProgressDao
 import com.inkvault.core.data.ReadingProgress
 import com.inkvault.core.data.TotalRamBytes
@@ -34,6 +35,7 @@ import com.inkvault.model.Toc
 import com.inkvault.model.TocEntry
 import com.inkvault.remote.core.REMOTE_URI_SCHEME
 import com.inkvault.remote.core.RemoteBookOpener
+import com.inkvault.remote.core.parseRemoteUri
 import com.inkvault.remote.core.RemoteOpenResult
 import com.inkvault.source.ComicSource
 import com.inkvault.source.libarchive.ArchivePasswordException
@@ -123,6 +125,8 @@ class ReaderViewModel internal constructor(
     private val remoteBookOpener: RemoteBookOpener,
     /** Where settled pages are logged for reading stats; null in tests that do not care. */
     private val history: ReadingHistory? = null,
+    /** Persists opened remote books into library_book for Recent & Home (#19). */
+    private val openedBooks: OpenedBooks? = null,
 ) : ViewModel() {
 
     /**
@@ -141,9 +145,10 @@ class ReaderViewModel internal constructor(
         appPrefs: AppPrefsSource,
         remoteBookOpener: RemoteBookOpener,
         history: ReadingHistory,
+        openedBooks: OpenedBooks,
     ) : this(
         context, progressDao, totalRamBytes, prefs, rendering, appPrefs, ContextBookOpener(context), remoteBookOpener,
-        history,
+        history, openedBooks,
     )
 
     /**
@@ -236,7 +241,7 @@ class ReaderViewModel internal constructor(
         // pageImage's catch block) becomes DecodeOutcome.OutOfMemory instead of a throw.
         // Before this, the entire OOM path — host shed, budget renegotiation, and the
         // generation-guarded stale-OOM logic — was unreachable in the shipped app.
-        decode = { page -> DecodeClassifier.classify { pageImage(page) } },
+        decode = { page -> DecodeClassifier.classify { pageImage(page, catchOom = false) } },
         // One archive walk per prefetch window instead of one per page. Only a LibArchive
         // source has a batch reader; a folder, a PDF and a remote source return null here
         // and every page then decodes exactly as it did before.
@@ -325,7 +330,15 @@ class ReaderViewModel internal constructor(
         /** Resident decoded pages. ~12 covers viewport + prefetch without ballooning native heap. */
         const val MAX_RESIDENT_PAGES = 12
 
+        /** Total resident encoded/decoded page byte budget (issue #18). */
+        const val MAX_RESIDENT_BYTES_LOCAL = 32L * 1024 * 1024
+        const val MAX_RESIDENT_BYTES_REMOTE = 20L * 1024 * 1024
+
         const val PREFETCH_DEPTH = 10
+
+        /** Lower prefetch depth for remote archives so distant seeks do not flood the SMB link (#18/#24). */
+        const val REMOTE_PREFETCH_DEPTH = 2
+        private const val REMOTE_THUMB_CONCURRENCY = 1
 
         /** Base layers kept around the settled page: it and two either side, ~9 MB each here. */
         const val BASE_WINDOW = 2
@@ -344,6 +357,7 @@ class ReaderViewModel internal constructor(
      * carries a ComicSource, and a PDF is not one — so it reaches only the local open inside
      * [openAttempt].
      */
+    @Suppress("CyclomaticComplexMethod", "LongMethod")
     fun open(uri: Uri, password: String? = null) {
         // Already open, and nothing else is in flight to contradict it: a genuine no-op. The
         // "nothing else in flight" half matters because a request to reopen the current book can
@@ -390,7 +404,9 @@ class ReaderViewModel internal constructor(
 
             when (val attempt = openAttempt(context, bookOpener, remoteBookOpener, uri, password)) {
                 is OpenAttempt.Opened -> {
-                    val (source0, identity, remote) = attempt
+                    val source0 = attempt.source
+                    val identity = attempt.identity
+                    val remote = attempt.remote
                     val count = (source0 as? PdfDocument)?.pageCount
                         ?: (source0 as ComicSource).pages.size
                     if (generation != openGeneration.get()) {
@@ -417,6 +433,11 @@ class ReaderViewModel internal constructor(
                             runCatchingCancellable { progressDao.get(bookId)?.pageIndex ?: 0 }.getOrDefault(0)
                         }
                     } else 0
+                    if (remote) {
+                        openedBooks?.recordRemoteHistory(
+                            uri, attempt.remoteDisplayName, attempt.remoteSizeBytes, bookId, count,
+                        )
+                    }
                     // The previous book's settled page would otherwise stand in until the pager settles.
                     settledPage = resume.coerceIn(0, (count - 1).coerceAtLeast(0))
                     _ui.value = ReaderUiState(
@@ -444,7 +465,7 @@ class ReaderViewModel internal constructor(
      * [DecodeDispatchers.decode]. Only the byte[] crosses between them.
      */
     @Suppress("TooGenericExceptionCaught", "ReturnCount")
-    suspend fun pageImage(index: Int): PageImage? {
+    suspend fun pageImage(index: Int, catchOom: Boolean = true): PageImage? {
         val src = source ?: return null
         pageImages[index]?.let { return it }
 
@@ -470,6 +491,10 @@ class ReaderViewModel internal constructor(
             return failPage(index, e)
         } catch (e: RuntimeException) {
             return failPage(index, e)
+        } catch (e: OutOfMemoryError) {
+            shedMemoryOnOom(pageImages, bases, tileCache, settledPage)
+            if (!catchOom) throw e
+            return failPage(index, e)
         }
 
         // Never cache poison: a decode with no dimensions is an unreadable page, not a page.
@@ -485,7 +510,8 @@ class ReaderViewModel internal constructor(
             runCatching { decoded.close() }
             prev
         } else {
-            evictFarPages(pageImages, settledPage)
+            val byteBudget = if (sourceIsRemote) MAX_RESIDENT_BYTES_REMOTE else MAX_RESIDENT_BYTES_LOCAL
+            evictFarPages(pageImages, settledPage, byteBudget)
             decoded
         }
     }
@@ -565,7 +591,7 @@ class ReaderViewModel internal constructor(
             page = index,
             pageCount = _ui.value.pageCount,
             layout = readerPrefs.value.pageLayout,
-            depth = PREFETCH_DEPTH,
+            depth = if (sourceIsRemote) REMOTE_PREFETCH_DEPTH else PREFETCH_DEPTH,
         )
         val id = bookId
         // Capture before launching: a book switch mid-write must not persist the new
@@ -637,7 +663,15 @@ class ReaderViewModel internal constructor(
                     PdfPageImage.open(src, index).decodeBase(width, width * THUMB_HEIGHT_LIMIT)
                 }
             } else {
-                thumbs.get().load(src as ComicSource, ThumbRequest(bookId, index, ThumbRequest.snapWidth(width)))
+                val concurrency = if (sourceIsRemote) {
+                    REMOTE_THUMB_CONCURRENCY
+                } else {
+                    com.inkvault.core.thumbnails.ThumbnailPipeline.MAX_CONCURRENT_LOADS
+                }
+                thumbs.get(concurrency).load(
+                    src as ComicSource,
+                    ThumbRequest(bookId, index, ThumbRequest.snapWidth(width)),
+                )
             }
         }.getOrNull()
     }
@@ -763,13 +797,20 @@ private suspend fun closeSource(handle: Closeable?, remote: Boolean) {
     }
 }
 
+private data class RemoteOpened(
+    val handle: Closeable,
+    val identity: String,
+    val displayName: String,
+    val sizeBytes: Long,
+)
+
 private suspend fun openRemote(
     opener: RemoteBookOpener,
     uri: Uri,
     password: String?,
-): Pair<Closeable, String> =
+): RemoteOpened =
     when (val result = opener.open(uri.toString())) {
-        is RemoteOpenResult.Ready -> result.source to result.identity
+        is RemoteOpenResult.Ready -> RemoteOpened(result.source, result.identity, result.displayName, result.sizeBytes)
         is RemoteOpenResult.ReadyPdf -> {
             try {
                 val doc = withContext(DecodeDispatchers.extract) {
@@ -780,7 +821,7 @@ private suspend fun openRemote(
                         password = password,
                     )
                 }
-                doc to result.identity
+                RemoteOpened(doc, result.identity, result.displayName, result.sizeBytes)
             } catch (t: Throwable) {
                 withContext(NonCancellable + DecodeDispatchers.extract) {
                     runCatching { result.close() }
@@ -805,7 +846,13 @@ private suspend fun openRemote(
  * rather than re-branching on exception types it just caught.
  */
 private sealed interface OpenAttempt {
-    data class Opened(val source: Closeable, val identity: String, val remote: Boolean) : OpenAttempt
+    data class Opened(
+        val source: Closeable,
+        val identity: String,
+        val remote: Boolean,
+        val remoteDisplayName: String? = null,
+        val remoteSizeBytes: Long? = null,
+    ) : OpenAttempt
     data class Show(val state: ReaderUiState) : OpenAttempt
 }
 
@@ -838,28 +885,19 @@ private suspend fun openAttempt(
         error = context.getString(R.string.reader_open_failed),
     )
     return try {
-        val opened = if (remote) {
-            // No NonCancellable here: RemoteBookOpener.open is a real suspend fun, and
-            // per its own KDoc ("the reader calls it from its open coroutine, same as
-            // every other open path") a cancel is its own implementation's job to
-            // survive without leaking whatever it opened — see RemoteModule in
-            // :feature:remote for how the real binding does that. The reader only has
-            // to trust the suspend contract, the same way it trusts BookOpener's.
-            openRemote(remoteBookOpener, uri, password)
+        if (remote) {
+            val opened = openRemote(remoteBookOpener, uri, password)
+            OpenAttempt.Opened(
+                source = opened.handle,
+                identity = opened.identity,
+                remote = true,
+                remoteDisplayName = opened.displayName,
+                remoteSizeBytes = opened.sizeBytes,
+            )
         } else {
-            // NonCancellable: bookOpener.open() (openBook()/identityOf() in production —
-            // see ContextBookOpener) is a blocking call with no suspension point of its
-            // own, so cancelling this job cannot interrupt it — it always runs to
-            // completion once started. Without NonCancellable, a cancel landing while it
-            // was already finishing still made this resume with a CancellationException,
-            // discarding the successfully-opened handle instead of returning it — leaking
-            // its fd (and, for a PDF, its native handle) because it was then never
-            // reachable by the generation check in finishOpen, which is what already closes
-            // a result superseded by a newer, non-cancelling call to open().
-            withContext(NonCancellable) { bookOpener.open(uri, password) }
+            val (source, identity) = withContext(NonCancellable) { bookOpener.open(uri, password) }
+            OpenAttempt.Opened(source, identity, remote = false)
         }
-        val (source, identity) = opened
-        OpenAttempt.Opened(source, identity, remote)
     } catch (e: CancellationException) {
         throw e
     } catch (e: ReflowableEpubException) {
@@ -914,12 +952,33 @@ private fun archivePasswordAttempt(
  * would put `ReaderViewModel` over detekt's function-count ceiling — the room the password
  * prompt's [cancelPasswordPrompt][ReaderViewModel.cancelPasswordPrompt] member needed.
  */
-private fun evictFarPages(pages: ConcurrentHashMap<Int, PageImage>, center: Int) {
-    while (pages.size > ReaderViewModel.MAX_RESIDENT_PAGES) {
-        val farthest = pages.keys.maxByOrNull { kotlin.math.abs(it - center) } ?: break
+internal fun evictFarPages(
+    pages: ConcurrentHashMap<Int, PageImage>,
+    center: Int,
+    maxResidentBytes: Long = ReaderViewModel.MAX_RESIDENT_BYTES_LOCAL,
+) {
+    while (pages.size > 1 && needsEviction(pages, maxResidentBytes)) {
+        val farthest = pages.keys
+            .filter { it != center }
+            .maxByOrNull { kotlin.math.abs(it - center) }
+            ?: break
         pages.remove(farthest)?.let { runCatching { it.close() } }
     }
+}
 
+private fun shedMemoryOnOom(
+    pages: ConcurrentHashMap<Int, PageImage>,
+    bases: ConcurrentHashMap<BaseKey, Deferred<Bitmap?>>,
+    tileCache: com.inkvault.core.decode.TileCache,
+    settledPage: Int,
+) {
+    for (key in pages.keys.toList()) {
+        if (key != settledPage) {
+            pages.remove(key)?.let { runCatching { it.close() } }
+        }
+    }
+    bases.keys.removeIf { it.page != settledPage }
+    tileCache.clear()
 }
 
 
@@ -973,3 +1032,4 @@ private fun contentsOf(source: Closeable): List<TocEntry> = runCatching {
         Toc.fromEntryNames((source as ComicSource).pages.map { it.entryName })
     }
 }.getOrDefault(emptyList())
+

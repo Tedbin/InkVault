@@ -1,5 +1,6 @@
 package com.inkvault.remote.smb
 
+import com.inkvault.remote.core.TransportAuthException
 import com.inkvault.remote.core.TransportPermanentException
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -151,7 +152,7 @@ class SmbSessionPoolTest {
                 object : SmbConnector {
                     override fun connect(password: CharArray): SmbConnection {
                         connects.incrementAndGet()
-                        if (shouldFail) throw IOException("logon denied")
+                        if (shouldFail) throw TransportAuthException("logon denied")
                         return conn
                     }
                 }
@@ -361,6 +362,83 @@ class SmbSessionPoolTest {
                 assertTrue(expected.message?.contains("closed") == true)
             }
             assertEquals(0, conn.closes.get())
+        } finally {
+            pool.close()
+        }
+    }
+
+    @Test fun `transient connect failure does not latch authFailure and retry succeeds`() {
+        val connects = AtomicInteger(0)
+        val conn = TrackingConnection()
+        val pool = SmbSessionPool(
+            connectorFactory = {
+                object : SmbConnector {
+                    override fun connect(password: CharArray): SmbConnection {
+                        if (connects.incrementAndGet() == 1) {
+                            throw IOException("transient timeout")
+                        }
+                        return conn
+                    }
+                }
+            },
+        )
+        try {
+            val store = creds("srv-transient")
+            pool.acquire(defaultLocation, store, "srv-transient").use { lease ->
+                try {
+                    lease.listDir("books")
+                    fail("expected transient IOException on first attempt")
+                } catch (expected: IOException) {
+                    assertFalse(expected.message?.contains(SmbjTransport.AUTH_LATCH_MESSAGE) == true)
+                }
+                // Immediate retry must NOT hit authFailure latch and must succeed.
+                assertEquals(1, lease.listDir("books").size)
+            }
+            assertEquals(2, connects.get())
+        } finally {
+            pool.close()
+        }
+    }
+
+    @Test fun `interrupted waiter during connect does not poison pool entry`() {
+        val started = java.util.concurrent.CountDownLatch(1)
+        val release = java.util.concurrent.CountDownLatch(1)
+        val connects = AtomicInteger(0)
+        val conn = TrackingConnection()
+        val pool = SmbSessionPool(
+            connectorFactory = {
+                object : SmbConnector {
+                    override fun connect(password: CharArray): SmbConnection {
+                        val n = connects.incrementAndGet()
+                        if (n == 1) {
+                            started.countDown()
+                            release.await()
+                        }
+                        return conn
+                    }
+                }
+            },
+        )
+        try {
+            val store = creds("srv-interrupt")
+            val waiterFailed = java.util.concurrent.atomic.AtomicReference<Throwable?>(null)
+            val waiter = Thread {
+                try {
+                    pool.acquire(defaultLocation, store, "srv-interrupt").use { it.listDir("books") }
+                } catch (t: Throwable) {
+                    waiterFailed.set(t)
+                }
+            }
+            waiter.start()
+            assertTrue(started.await(5, java.util.concurrent.TimeUnit.SECONDS))
+            waiter.interrupt()
+            waiter.join(5_000)
+            release.countDown()
+            assertTrue(waiterFailed.get() is IOException)
+            // Subsequent call must succeed without hitting AUTH_LATCH_MESSAGE.
+            pool.acquire(defaultLocation, store, "srv-interrupt").use { lease ->
+                assertEquals(1, lease.listDir("books").size)
+            }
         } finally {
             pool.close()
         }

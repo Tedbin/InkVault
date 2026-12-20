@@ -347,7 +347,7 @@ private class PoolEntry(
             } else {
                 storedPassword(credentials, credentialAlias)
             }
-            installEstablished(connector.connect(password))
+            installEstablished(connectIsolated(connector, password))
             synchronized(guard) {
                 staleCredentials = false
                 lastUsedMs = clockMs()
@@ -356,9 +356,11 @@ private class PoolEntry(
             val typed = mapConnectFailure(e, key.host, credentialAlias) {
                 synchronized(guard) { staleCredentials }
             }
-            synchronized(guard) {
-                if (authFailure == null) {
-                    authFailure = typed
+            if (isLatchableConnectFailure(typed)) {
+                synchronized(guard) {
+                    if (authFailure == null) {
+                        authFailure = typed
+                    }
                 }
             }
             throw typed

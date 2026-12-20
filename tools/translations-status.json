@@ -140,6 +140,15 @@
       "reviewed_at": null,
       "reviewed_against": null,
       "notes": "Chinese (Simplified). Planned for milestone 5; no strings yet."
+    },
+    "zh-CN": {
+      "reviewer": "Tedbin",
+      "reviewed_at": "2026-12-20",
+      "reviewed_against": {
+        "commit": "427396d",
+        "english_digest": "sha256:a1fd835fca6c8a61619d8c79c532a75dbc5bdf773db97d577ec3d04d0199a6d8"
+      },
+      "notes": "Chinese (Simplified, Mainland China). Complete 100% translation across all 8 UI modules."
     }
   }
 }

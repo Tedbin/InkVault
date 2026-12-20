@@ -3,8 +3,8 @@ package com.inkvault.feature.library
 import com.inkvault.core.data.ScanSnapshot
 
 /**
- * The three things the empty states are decided from, read together: the books, the folders the
- * user has saved, and what the scans of those folders are doing.
+ * The sources the empty states are decided from, read together: the books, the local folders the
+ * user has saved, what the scans of those folders are doing, and whether remote servers exist.
  *
  * "Has a folder" comes from the saved locations. It used to be inferred from the book list, which
  * made a folder that was added but held nothing indistinguishable from no folder at all.
@@ -13,6 +13,7 @@ internal data class LibrarySnapshot(
     val books: List<LibraryBookUi>,
     val locations: Set<String>,
     val scan: ScanSnapshot,
+    val hasRemoteServers: Boolean = false,
 ) {
     val hasLocations: Boolean get() = locations.isNotEmpty()
 

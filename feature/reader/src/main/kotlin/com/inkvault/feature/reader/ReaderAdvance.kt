@@ -2,6 +2,7 @@ package com.inkvault.feature.reader
 
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.runtime.MutableState
@@ -47,10 +48,15 @@ internal fun stripStep(
         scope.launch {
             val info = listState.layoutInfo
             val extent = (info.viewportEndOffset - info.viewportStartOffset).toFloat()
-            listState.animateScrollBy(
-                direction * extent * prefs.scrollStepPercent / PERCENT,
-                animationSpec = tween(prefs.pageTurnMs),
-            )
+            val delta = direction * extent * prefs.scrollStepPercent / PERCENT
+            if (prefs.usesInstantPageTurn()) {
+                listState.scrollBy(delta)
+            } else {
+                listState.animateScrollBy(
+                    delta,
+                    animationSpec = tween(prefs.pageTurnMs),
+                )
+            }
         }
     }
 }

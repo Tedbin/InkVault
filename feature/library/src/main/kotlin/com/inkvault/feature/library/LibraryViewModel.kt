@@ -121,7 +121,10 @@ internal class LibraryViewModel @Inject constructor(
                 feed.observeBooks(),
                 prefs.appPrefs.map { it.locations }.distinctUntilChanged(),
                 scanStatus.state,
-            ) { books, locations, scan -> LibrarySnapshot(books, locations, scan) }
+                feed.observeHasRemoteServers(),
+            ) { books, locations, scan, hasRemoteServers ->
+                LibrarySnapshot(books, locations, scan, hasRemoteServers)
+            }
                 .catch { _ui.update { it.copy(loading = false, error = LibraryNotice.LoadFailed) } }
                 .collect { snapshot ->
                     // Only a new book list re-sorts the library: a scan starting or finishing
@@ -134,6 +137,7 @@ internal class LibraryViewModel @Inject constructor(
                         val next = state.copy(
                             loading = false,
                             hasLocations = snapshot.hasLocations,
+                            hasRemoteServers = snapshot.hasRemoteServers,
                             scanning = snapshot.scanning,
                             scanFailed = snapshot.scanFailed,
                             error = null,

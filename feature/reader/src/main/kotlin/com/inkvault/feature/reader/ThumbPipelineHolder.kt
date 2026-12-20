@@ -32,9 +32,14 @@ internal class ThumbPipelineHolder(private val cacheDir: File) {
      * on Main, and an unguarded check-then-set would let two callers each build and hand off a
      * pipeline onto the very same on-disk cache directory.
      */
-    suspend fun get(): ThumbnailPipeline = pipeline ?: init.withLock {
+    suspend fun get(
+        maxConcurrentLoads: Int = ThumbnailPipeline.MAX_CONCURRENT_LOADS,
+    ): ThumbnailPipeline = pipeline ?: init.withLock {
         pipeline ?: withContext(DecodeDispatchers.extract) {
-            ThumbnailPipeline(File(cacheDir, "thumbs"))
+            ThumbnailPipeline(
+                cacheDir = File(cacheDir, "thumbs"),
+                maxConcurrentLoads = maxConcurrentLoads,
+            )
         }.also { pipeline = it }
     }
 }

@@ -100,6 +100,7 @@ internal fun LibraryEmptyState(
     onAddLocation: () -> Unit,
     onOpenFile: () -> Unit,
     onRescan: () -> Unit,
+    onOpenRemote: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     if (reason == LibraryEmptyReason.NONE) return
@@ -129,7 +130,7 @@ internal fun LibraryEmptyState(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
         )
-        EmptyActions(reason, onAddLocation, onOpenFile, onRescan)
+        EmptyActions(reason, onAddLocation, onOpenRemote, onOpenFile, onRescan)
     }
 }
 

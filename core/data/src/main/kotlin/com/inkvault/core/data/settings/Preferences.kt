@@ -92,9 +92,9 @@ fun ReaderPrefs.overriddenBy(book: BookPrefs?): ReaderPrefs {
 fun ReaderPrefs.fitFor(context: FitContext): FitMode = fitMemory.modeFor(context)
 
 /** Bounds for the animation settings: fast enough to feel instant, slow enough to see. */
-const val MIN_PAGE_TURN_MS = 80
+const val MIN_PAGE_TURN_MS = 0
 const val MAX_PAGE_TURN_MS = 600
-const val DEFAULT_PAGE_TURN_MS = 300
+const val DEFAULT_PAGE_TURN_MS = 160
 
 /** Below half a screen a step stops being a page turn; a full screen leaves no line of context. */
 const val MIN_SCROLL_STEP_PERCENT = 50

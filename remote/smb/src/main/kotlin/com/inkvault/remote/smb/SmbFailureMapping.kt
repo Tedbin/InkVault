@@ -9,6 +9,9 @@ import com.hierynomus.mserref.NtStatus
 import com.hierynomus.smbj.session.SMB2GuestSigningRequiredException
 import java.io.FileNotFoundException
 import java.io.IOException
+import java.util.concurrent.ExecutionException
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicInteger
 import javax.net.ssl.SSLException
 
 /**
@@ -42,6 +45,16 @@ internal fun mapConnectFailure(
     }
     return e
 }
+
+/**
+ * Returns true only for authentication or permanent security failures that must be latched to
+ * avoid locking out a NAS account. Transient I/O errors, timeouts, and thread interrupts must
+ * never be latched (issue #17).
+ */
+internal fun isLatchableConnectFailure(error: IOException): Boolean =
+    error is TransportAuthException ||
+        error is CredentialExpiredException ||
+        error is TransportPermanentException
 
 internal fun firstSmbStatus(e: Throwable): NtStatus? {
     var cause: Throwable? = e
@@ -214,4 +227,47 @@ private fun drainSmbHandle(file: RemoteFileHandle, offset: Long, length: Int): B
         done += got
     }
     return out
+}
+
+private val connectThreadCounter = AtomicInteger(0)
+private val smbConnectExecutor = Executors.newCachedThreadPool { runnable ->
+    Thread(runnable, "smb-connect-${connectThreadCounter.incrementAndGet()}").apply { isDaemon = true }
+}
+
+/**
+ * Runs [SmbConnector.connect] on an isolated daemon thread so cancelling a caller coroutine
+ * (via runInterruptible) interrupts only the caller's wait and never poisons SMBJ's shared
+ * SequenceWindow / negotiation handshake (issue #17).
+ *
+ * The caller owns [password]; a defensive copy is made for the background worker and both arrays
+ * are zeroed in finally blocks.
+ */
+internal fun connectIsolated(connector: SmbConnector, password: CharArray): SmbConnection {
+    val copy = password.copyOf()
+    val future = smbConnectExecutor.submit<SmbConnection> {
+        try {
+            connector.connect(copy)
+        } finally {
+            copy.fill(Char.MIN_VALUE)
+        }
+    }
+    try {
+        return future.get()
+    } catch (e: InterruptedException) {
+        Thread.currentThread().interrupt()
+        // If the handshake still completes after this waiter leaves, close any unconsumed
+        // connection only if nobody installed it — the caller will not install it, so schedule
+        // cleanup on completion.
+        smbConnectExecutor.execute {
+            runCatching { future.get().close() }
+        }
+        throw IOException("interrupted while connecting", e)
+    } catch (e: ExecutionException) {
+        val failure: Throwable = when (val cause = e.cause) {
+            is IOException -> cause
+            is Error -> cause
+            else -> IOException("smb connect failed", cause ?: e)
+        }
+        throw failure
+    }
 }

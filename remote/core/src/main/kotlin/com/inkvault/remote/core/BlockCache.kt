@@ -67,7 +67,7 @@ class BlockCache(
         const val DEFAULT_BLOCK_SIZE = 256 * 1024
 
         // 32 MiB: central directory + several pages resident, never a whole archive.
-        const val DEFAULT_MAX_BYTES = 32L * 1024 * 1024
+        const val DEFAULT_MAX_BYTES = 16L * 1024 * 1024
         private const val INITIAL_CAPACITY = 128
         private const val LOAD_FACTOR = 0.75f
     }

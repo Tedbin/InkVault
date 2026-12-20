@@ -1,40 +1,37 @@
 package com.inkvault
 
+import androidx.activity.BackEventCompat
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
 import com.inkvault.core.ui.Motion
 import kotlin.coroutines.cancellation.CancellationException
 
 /**
- * A screen shown as a sheet over the library rather than a destination that replaces it: an open
- * book rising from the bottom, or settings sliding in from the end edge.
+ * A screen shown as a sheet over the active destination (Library or Remote Browse) rather than a
+ * destination that replaces it: an open book (local or SMB) or settings sliding in from the end.
  *
- * Closing a book used to navigate back to a library that had been torn down on the way in, so the
- * first frame of every close rebuilt the whole grid — 55–90 ms against an 8.3 ms budget, which is
- * the stutter the close animation had whatever curve it used. The library now stays composed
- * underneath; closing only moves this sheet off it.
- *
- * The back gesture drives the sheet with the finger (predictive back): it follows the swipe down
- * to [PEEK], and either finishes closing on release or springs back if the gesture is cancelled.
- * Only transforms change per frame, so the book itself is never recomposed by the motion.
- *
- * @param value what to show, or null for nothing. Changing it while shown swaps the content in
- *   place (a book's auto-advance); clearing it slides the sheet away and then drops its content.
- * @param fromEnd slide horizontally from the end edge (settings) instead of up from the bottom.
- * @param onGone called once the sheet has fully left the screen after a close.
+ * Issue #25:
+ * - Passes `isExiting` into [content] so [com.inkvault.feature.reader.ReaderScreen] restores system
+ *   bars immediately when exit starts instead of flashing after the sheet is gone.
+ * - Respects `event.swipeEdge` (`EDGE_LEFT` vs `EDGE_RIGHT`) during Predictive Back, combining
+ *   horizontal follow-through, `0.92f` scale-down, `28.dp` rounded corners, and a fading scrim.
  */
 @Composable
 internal fun <T : Any> OverlaySheet(
@@ -42,46 +39,116 @@ internal fun <T : Any> OverlaySheet(
     onClose: () -> Unit,
     onGone: () -> Unit = {},
     fromEnd: Boolean = false,
-    content: @Composable (T) -> Unit,
+    content: @Composable (value: T, isExiting: Boolean) -> Unit,
 ) {
-    val uri = value
     var shown by remember { mutableStateOf(value) }
-    // 0 = covering the library, 1 = fully below the screen.
-    val offset = remember { Animatable(if (uri == null) 1f else 0f) }
-    LaunchedEffect(uri) {
-        if (uri != null) {
-            shown = uri
-            offset.animateTo(0f, tween(Motion.LONG_MS, easing = Motion.Emphasized))
+    val offset = remember { Animatable(if (value == null) 1f else 0f) }
+    var backProgress by remember { mutableFloatStateOf(0f) }
+    var swipeDirection by remember { mutableFloatStateOf(1f) }
+
+    LaunchedEffect(value) {
+        if (value != null) {
+            shown = value
+            backProgress = 0f
+            offset.animateTo(0f, tween(Motion.SHARED_AXIS_MS, easing = Motion.Emphasized))
         } else if (shown != null) {
             offset.animateTo(1f, tween(Motion.MEDIUM_MS, easing = Motion.EmphasizedAccelerate))
+            backProgress = 0f
             shown = null
             onGone()
         }
     }
-    PredictiveBackHandler(enabled = uri != null) { gesture ->
+
+    PredictiveBackHandler(enabled = value != null) { gesture ->
         try {
-            gesture.collect { event -> offset.snapTo(event.progress * PEEK) }
+            gesture.collect { event ->
+                swipeDirection = if (event.swipeEdge == BackEventCompat.EDGE_RIGHT) -1f else 1f
+                backProgress = event.progress.coerceIn(0f, 1f)
+                offset.snapTo(backProgress * PEEK)
+            }
             onClose()
         } catch (e: CancellationException) {
-            offset.animateTo(0f, tween(Motion.SHORT_MS))
+            backProgress = 0f
+            offset.animateTo(0f, tween(Motion.TAB_CROSSFADE_MS))
             throw e
         }
     }
+
     val current = shown ?: return
-    Box(
-        Modifier
-            .fillMaxSize()
-            .graphicsLayer {
-                if (fromEnd) translationX = size.width * offset.value else translationY = size.height * offset.value
-                // Rounded only while it moves: at rest the page runs edge to edge.
-                val lifted = offset.value > 0f
-                shape = RoundedCornerShape(if (lifted) CORNER else 0.dp)
-                clip = lifted
-            },
-    ) { content(current) }
+    val isExiting = (value == null && shown != null) || backProgress > EXIT_THRESHOLD
+    val progress = offset.value.coerceIn(0f, 1f)
+    OverlaySheetFrame(
+        progress = progress,
+        backProgress = backProgress,
+        swipeDirection = swipeDirection,
+        isDraggingBack = backProgress > 0f && value != null,
+        fromEnd = fromEnd,
+    ) {
+        content(current, isExiting)
+    }
 }
 
-/** How far the sheet follows a back swipe before the release decides; enough to see the library. */
-private const val PEEK = 0.35f
+@Composable
+private fun OverlaySheetFrame(
+    progress: Float,
+    backProgress: Float,
+    swipeDirection: Float,
+    isDraggingBack: Boolean,
+    fromEnd: Boolean,
+    content: @Composable () -> Unit,
+) {
+    val scrimAlpha = ((1f - progress) * MAX_SCRIM_ALPHA).coerceIn(0f, MAX_SCRIM_ALPHA)
+    Box(Modifier.fillMaxSize()) {
+        if (progress > 0f) {
+            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = scrimAlpha)))
+        }
+        Box(
+            Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    applySheetLayer(progress, backProgress, swipeDirection, isDraggingBack, fromEnd)
+                },
+        ) {
+            content()
+        }
+    }
+}
 
+private fun GraphicsLayerScope.applySheetLayer(
+    progress: Float,
+    backProgress: Float,
+    swipeDirection: Float,
+    isDraggingBack: Boolean,
+    fromEnd: Boolean,
+) {
+    val lifted = progress > 0f || backProgress > 0f
+    when {
+        fromEnd -> translationX = size.width * progress
+        isDraggingBack -> {
+            val scale = 1f - (1f - Motion.OVERLAY_BACK_SCALE) * backProgress
+            scaleX = scale
+            scaleY = scale
+            translationX = swipeDirection * size.width * BACK_SHIFT_FRACTION * backProgress
+            translationY = size.height * BACK_DROP_FRACTION * backProgress
+        }
+        else -> {
+            val scale = 1f - (1f - Motion.OVERLAY_BACK_SCALE) * progress
+            scaleX = scale
+            scaleY = scale
+            translationY = size.height * progress * DISMISS_DROP_FRACTION
+            alpha = (1f - progress * DISMISS_FADE_RATE).coerceIn(0f, 1f)
+        }
+    }
+    shape = RoundedCornerShape(if (lifted) CORNER else 0.dp)
+    clip = lifted
+}
+
+/** How far the sheet follows a back swipe before release decides. */
+private const val PEEK = 0.30f
+private const val EXIT_THRESHOLD = 0.01f
+private const val BACK_SHIFT_FRACTION = 0.08f
+private const val BACK_DROP_FRACTION = 0.04f
+private const val DISMISS_DROP_FRACTION = 0.28f
+private const val DISMISS_FADE_RATE = 1.15f
+private const val MAX_SCRIM_ALPHA = 0.36f
 private val CORNER = 28.dp

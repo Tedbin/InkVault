@@ -29,8 +29,9 @@
     <string name="library_grid_more">More columns</string>
     <string name="library_grid_columns">%1$d columns</string>
 
-    <string name="library_empty_no_locations_title">No folders yet</string>
-    <string name="library_empty_no_locations_body">Add a folder of comics, or open a single file.</string>
+    <string name="library_empty_no_locations_title">Your library is ready</string>
+    <string name="library_empty_no_locations_body">Connect an SMB or NAS server, add a local folder, or open a single file.</string>
+    <string name="library_empty_connect_remote_action">Connect SMB / NAS</string>
     <string name="library_empty_no_locations_action">Add a folder</string>
     <string name="library_empty_open_file_action">Open a file</string>
     <string name="library_empty_rescan_action">Rescan</string>

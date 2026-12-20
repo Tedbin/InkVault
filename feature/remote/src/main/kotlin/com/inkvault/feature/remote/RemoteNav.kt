@@ -1,10 +1,15 @@
 package com.inkvault.feature.remote
 
 import android.net.Uri
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavType
 import androidx.navigation.compose.composable
 import androidx.navigation.navArgument
+import com.inkvault.core.ui.Motion
 
 /** Server list entry point the lead attaches to the app graph; MainActivity stays lead-owned. */
 const val REMOTE_LIST_ROUTE = "remote"
@@ -27,13 +32,10 @@ fun browseRoute(serverId: String, path: String? = null): String {
 }
 
 /**
- * Remote servers destination for the app-level NavHost. Wired in MainActivity next to
- * `settingsDestination()`, which carries the "Remote servers" row that navigates here — the
- * host supplies that route because only the host knows the graph. The list and form
- * destinations below own everything past that navigation; back stays the host's concern.
+ * Remote servers destination for the app-level NavHost.
  *
- * Browse opens a book by navigating the host to `"reader/" + Uri.encode(remoteUri)` —
- * pass an `onOpenBook` that does exactly that navigate and nothing else.
+ * Issue #27: `REMOTE_FORM_ROUTE` uses a vertical modal enter/exit transition to distinguish
+ * modal form creation/editing from horizontal Shared Axis X drill-down.
  */
 fun NavGraphBuilder.remoteDestination(
     onOpenForm: (String?) -> Unit = {},
@@ -57,6 +59,19 @@ fun NavGraphBuilder.remoteDestination(
             type = NavType.StringType
             nullable = true
         }),
+        enterTransition = {
+            slideInVertically(Motion.sharedAxisSlide()) { it / MODAL_SLIDE_DIVISOR } + fadeIn(Motion.sharedAxisFadeIn())
+        },
+        exitTransition = {
+            fadeOut(Motion.sharedAxisFadeOut())
+        },
+        popEnterTransition = {
+            fadeIn(Motion.sharedAxisFadeIn())
+        },
+        popExitTransition = {
+            slideOutVertically(Motion.sharedAxisSlide()) { it / MODAL_SLIDE_DIVISOR } +
+                fadeOut(Motion.sharedAxisFadeOut())
+        },
     ) {
         ServerFormScreen(onDone = onFormDone)
     }
@@ -77,3 +92,5 @@ fun NavGraphBuilder.remoteDestination(
         )
     }
 }
+
+private const val MODAL_SLIDE_DIVISOR = 5

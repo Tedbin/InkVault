@@ -38,6 +38,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.delay
 
 private val THUMB_WIDTH = 56.dp
 private val THUMB_HEIGHT = 84.dp
@@ -96,7 +97,10 @@ private fun ThumbnailCell(
     load: suspend () -> Bitmap?,
 ) {
     // Keyed by index: a recycled cell must not show the previous page while its own decodes.
-    val bitmap by produceState<Bitmap?>(null, index) { value = load() }
+    val bitmap by produceState<Bitmap?>(null, index) {
+        delay(THUMB_LOAD_DEBOUNCE_MS)
+        value = load()
+    }
     val bookmarkActionLabel = stringResource(bookmarkActionRes(bookmarked))
     val colours = MaterialTheme.colorScheme
     Box(
@@ -164,3 +168,4 @@ internal fun bookmarkActionRes(bookmarked: Boolean): Int =
 
 /** The smallest a page number shrinks to in a cell that has not decoded yet. */
 private const val MIN_NUMBER_SP = 8
+private const val THUMB_LOAD_DEBOUNCE_MS = 140L

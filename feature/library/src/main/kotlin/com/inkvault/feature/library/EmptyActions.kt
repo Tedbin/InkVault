@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Cloud
 import androidx.compose.material.icons.outlined.CreateNewFolder
 import androidx.compose.material.icons.outlined.FileOpen
 import androidx.compose.material.icons.outlined.Refresh
@@ -12,6 +13,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -21,24 +23,36 @@ import androidx.compose.ui.unit.dp
 /**
  * The buttons under an empty state: what would actually change it, and nothing else.
  *
- * No folder yet: add one, or open a single file. Folders that yielded nothing, or could not be
- * read: rescan, or add another. Every other state is a statement of fact and gets no button.
+ * No folder or server yet: connect SMB/NAS, add a local folder, or open a single file (UI Spec §4.1).
+ * Folders that yielded nothing, or could not be read: rescan, or add another.
  */
 @Composable
 internal fun EmptyActions(
     reason: LibraryEmptyReason,
     onAddLocation: () -> Unit,
+    onOpenRemote: () -> Unit = {},
     onOpenFile: () -> Unit,
     onRescan: () -> Unit,
 ) {
     val addFolder = stringResource(R.string.library_empty_no_locations_action)
     when (reason) {
         LibraryEmptyReason.NO_LOCATIONS -> {
-            EmptyButton(addFolder, Icons.Outlined.CreateNewFolder, primary = true, onClick = onAddLocation)
+            EmptyButton(
+                stringResource(R.string.library_empty_connect_remote_action),
+                Icons.Outlined.Cloud,
+                style = EmptyButtonStyle.PRIMARY,
+                onClick = onOpenRemote,
+            )
+            EmptyButton(
+                addFolder,
+                Icons.Outlined.CreateNewFolder,
+                style = EmptyButtonStyle.OUTLINED,
+                onClick = onAddLocation,
+            )
             EmptyButton(
                 stringResource(R.string.library_empty_open_file_action),
                 Icons.Outlined.FileOpen,
-                primary = false,
+                style = EmptyButtonStyle.TEXT,
                 onClick = onOpenFile,
             )
         }
@@ -46,17 +60,29 @@ internal fun EmptyActions(
             EmptyButton(
                 stringResource(R.string.library_empty_rescan_action),
                 Icons.Outlined.Refresh,
-                primary = true,
+                style = EmptyButtonStyle.PRIMARY,
                 onClick = onRescan,
             )
-            EmptyButton(addFolder, Icons.Outlined.CreateNewFolder, primary = false, onClick = onAddLocation)
+            EmptyButton(
+                addFolder,
+                Icons.Outlined.CreateNewFolder,
+                style = EmptyButtonStyle.OUTLINED,
+                onClick = onAddLocation,
+            )
         }
         else -> Unit
     }
 }
 
+private enum class EmptyButtonStyle { PRIMARY, OUTLINED, TEXT }
+
 @Composable
-private fun EmptyButton(label: String, icon: ImageVector, primary: Boolean, onClick: () -> Unit) {
+private fun EmptyButton(
+    label: String,
+    icon: ImageVector,
+    style: EmptyButtonStyle,
+    onClick: () -> Unit,
+) {
     val modifier = Modifier.heightIn(min = BigButtonHeight)
     val padding = ButtonDefaults.ButtonWithIconContentPadding
     val content: @Composable () -> Unit = {
@@ -64,11 +90,11 @@ private fun EmptyButton(label: String, icon: ImageVector, primary: Boolean, onCl
         Spacer(Modifier.width(ButtonDefaults.IconSpacing))
         Text(label)
     }
-    if (primary) {
-        Button(onClick, modifier, contentPadding = padding) { content() }
-    } else {
-        OutlinedButton(onClick, modifier, contentPadding = padding) { content() }
+    when (style) {
+        EmptyButtonStyle.PRIMARY -> Button(onClick, modifier, contentPadding = padding) { content() }
+        EmptyButtonStyle.OUTLINED -> OutlinedButton(onClick, modifier, contentPadding = padding) { content() }
+        EmptyButtonStyle.TEXT -> TextButton(onClick, modifier) { content() }
     }
 }
 
-private val BigButtonHeight = 56.dp
+private val BigButtonHeight = 52.dp

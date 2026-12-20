@@ -6,6 +6,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
+import com.inkvault.remote.core.TransportAuthException
 import java.io.IOException
 import java.net.SocketException
 import java.util.concurrent.CountDownLatch
@@ -295,7 +296,7 @@ class SmbjTransportHardeningTest {
                 synchronized(maxLock) {
                     maxInFlight = maxOf(maxInFlight, current)
                 }
-                throw IOException("bad password")
+                throw TransportAuthException("bad password")
             } finally {
                 inFlight.decrementAndGet()
             }

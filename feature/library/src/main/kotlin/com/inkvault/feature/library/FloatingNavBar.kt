@@ -1,21 +1,21 @@
 package com.inkvault.feature.library
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.expandHorizontally
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -26,23 +26,27 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.inkvault.core.ui.A11y
 import com.inkvault.core.ui.Motion
 import com.inkvault.core.ui.rememberHaptics
 
 /**
- * The phone's section switcher: a dark capsule floating above the bottom edge, the current
- * section a light pill with its name, the others icons alone. Content scrolls under it, so the
- * covers keep the whole screen; lists pad their end by [FloatingBarClearance] to scroll clear.
+ * Fixed-equal-width Material 3 bottom navigation bar (UI Spec §3.2 & Issue #20).
  *
- * Monochrome like the rest of the app: the pill is the one light thing in the bar. The pill's
- * width change is the only motion, fast and without a bounce.
+ * Replaces the previous floating capsule that stacked `animateContentSize` with
+ * `expandHorizontally`/`shrinkHorizontally` and triggered full-width re-measure on every frame
+ * (`21.43%` janky frames). Every destination holds a constant `weight(1f)` slot with an
+ * always-visible 11sp label and a fixed `56×32dp` pill indicator animated strictly on the
+ * draw/compositor layer (color + scaleX/alpha), incurring zero relayout passes on tab switch.
  */
 @Composable
 internal fun FloatingNavBar(
@@ -52,22 +56,35 @@ internal fun FloatingNavBar(
 ) {
     val haptics = rememberHaptics()
     Surface(
-        shape = CircleShape,
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        tonalElevation = 3.dp,
-        shadowElevation = 8.dp,
-        modifier = modifier.navigationBarsPadding().padding(bottom = BarMargin),
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        tonalElevation = 0.dp,
+        shadowElevation = 0.dp,
+        modifier = modifier.fillMaxWidth(),
     ) {
-        Row(
-            Modifier.padding(BarInset).selectableGroup(),
-            horizontalArrangement = Arrangement.spacedBy(BarInset),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            HomeSection.entries.forEach { section ->
-                val isSelected = section == selected
-                NavPill(section, isSelected) {
-                    if (!isSelected) haptics.select()
-                    onSelect(section)
+        Column(modifier = Modifier.fillMaxWidth().navigationBarsPadding()) {
+            HorizontalDivider(
+                thickness = 1.dp,
+                color = MaterialTheme.colorScheme.outlineVariant,
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(BarContentHeight)
+                    .selectableGroup(),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                HomeSection.entries.forEach { section ->
+                    val isSelected = section == selected
+                    NavBarTab(
+                        section = section,
+                        selected = isSelected,
+                        onClick = {
+                            if (!isSelected) haptics.select()
+                            onSelect(section)
+                        },
+                        modifier = Modifier.weight(1f),
+                    )
                 }
             }
         }
@@ -75,51 +92,104 @@ internal fun FloatingNavBar(
 }
 
 @Composable
-private fun NavPill(section: HomeSection, selected: Boolean, onClick: () -> Unit) {
+private fun NavBarTab(
+    section: HomeSection,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val colours = MaterialTheme.colorScheme
-    val fill by animateColorAsState(
-        if (selected) colours.onSurface else colours.surfaceContainerHigh,
-        Motion.enter(),
-        label = "pill",
+    val indicatorColor by animateColorAsState(
+        targetValue = if (selected) colours.secondaryContainer else Color.Transparent,
+        animationSpec = tween(durationMillis = Motion.TAB_CROSSFADE_MS),
+        label = "navIndicatorColor",
     )
-    val ink = if (selected) colours.surface else colours.onSurface
+    val indicatorScale by animateFloatAsState(
+        targetValue = if (selected) 1f else 0.72f,
+        animationSpec = tween(durationMillis = Motion.TAB_CROSSFADE_MS),
+        label = "navIndicatorScale",
+    )
+    val contentTint by animateColorAsState(
+        targetValue = if (selected) colours.onSecondaryContainer else colours.onSurfaceVariant,
+        animationSpec = tween(durationMillis = Motion.TAB_CROSSFADE_MS),
+        label = "navTint",
+    )
+    val labelColor by animateColorAsState(
+        targetValue = if (selected) colours.onSurface else colours.onSurfaceVariant,
+        animationSpec = tween(durationMillis = Motion.TAB_CROSSFADE_MS),
+        label = "navLabelColor",
+    )
     val label = section.label()
-    Row(
-        Modifier
-            .height(A11y.MinTouchTarget)
-            .clip(CircleShape)
-            .background(fill)
+
+    Column(
+        modifier = modifier
+            .height(BarContentHeight)
             .selectable(selected = selected, role = Role.Tab, onClick = onClick)
-            // The icon alone names nothing: the tab's name is its description, selected or not.
-            .semantics { contentDescription = label }
-            .padding(horizontal = PillPadding)
-            .animateContentSize(Motion.enter()),
-        verticalAlignment = Alignment.CenterVertically,
+            .semantics { contentDescription = label },
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
     ) {
-        Icon(section.icon(selected), contentDescription = null, tint = ink)
-        AnimatedVisibility(
-            selected,
-            enter = fadeIn(Motion.enter()) + expandHorizontally(Motion.enter()),
-            exit = fadeOut(Motion.exit()) + shrinkHorizontally(Motion.exit()),
-        ) {
-            Text(
-                label.uppercase(),
-                color = ink,
-                style = MaterialTheme.typography.labelLarge.copy(letterSpacing = 0.8.sp),
-                maxLines = 1,
-                modifier = Modifier.padding(start = LabelGap),
-            )
-        }
+        NavBarPill(
+            section = section,
+            selected = selected,
+            indicatorScale = indicatorScale,
+            indicatorColor = indicatorColor,
+            contentTint = contentTint,
+        )
+        Text(
+            text = label,
+            color = labelColor,
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontSize = 11.sp,
+                lineHeight = 14.sp,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+            ),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 
-/** How far a list must pad its end to scroll clear of the floating bar; zero without one. */
+
+@Composable
+private fun NavBarPill(
+    section: HomeSection,
+    selected: Boolean,
+    indicatorScale: Float,
+    indicatorColor: Color,
+    contentTint: Color,
+) {
+    Box(
+        modifier = Modifier.size(width = PillWidth, height = PillHeight),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(width = PillWidth, height = PillHeight)
+                .graphicsLayer {
+                    scaleX = indicatorScale
+                    alpha = if (selected) 1f else 0f
+                }
+                .clip(RoundedCornerShape(PillCorner))
+                .background(indicatorColor),
+        )
+        Icon(
+            imageVector = section.icon(selected),
+            contentDescription = null,
+            tint = contentTint,
+            modifier = Modifier.size(IconSize),
+        )
+    }
+}
+
+/** How far a list must pad its end to scroll clear of the bottom bar; zero without one. */
 internal val LocalFloatingBarClearance = compositionLocalOf { 0.dp }
 
-private val BarMargin = 14.dp
-private val BarInset = 5.dp
-private val PillPadding = 14.dp
-private val LabelGap = 8.dp
+private val BarContentHeight = 64.dp
+private val PillWidth = 56.dp
+private val PillHeight = 32.dp
+private val PillCorner = 16.dp
+private val IconSize = 24.dp
 
-/** The bar's height above the navigation bar, plus its margin: what the content clears. */
-internal val FloatingBarClearance: Dp = A11y.MinTouchTarget + BarInset * 2 + BarMargin + 8.dp
+/** The bottom bar's height above the system navigation bar, plus clearance margin. */
+internal val FloatingBarClearance: Dp = BarContentHeight + 12.dp

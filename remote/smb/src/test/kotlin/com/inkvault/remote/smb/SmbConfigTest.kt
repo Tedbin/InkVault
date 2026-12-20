@@ -48,7 +48,9 @@ class SmbConfigTest {
 
     @Test fun `timeouts bound a stalled server`() {
         val config = SmbConfigFactory.build(allowUnsigned = false)
-        assertTrue(config.soTimeout > 0)
+        assertEquals(0, config.soTimeout)
+        assertEquals(256 * 1024, config.readBufferSize)
+        assertEquals(256 * 1024, config.writeBufferSize)
         assertTrue(config.readTimeout > 0)
         assertTrue(config.writeTimeout > 0)
         assertTrue(config.transactTimeout > 0)

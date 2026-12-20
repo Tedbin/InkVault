@@ -129,6 +129,10 @@ fun ReaderScreen(
     onNextBook: (() -> Unit)? = null,
     /** Optional callback triggered by the auth-expired remote error card ("Sign in again"). */
     onRemoteReauth: (() -> Unit)? = null,
+    /** Set true when exit animation starts so system bars restore immediately without flash (#25). */
+    isExiting: Boolean = false,
+    /** Optional back handler override for unified overlay/navigation exit (#25). */
+    onBack: (() -> Unit)? = null,
     vm: ReaderViewModel = hiltViewModel(),
 ) {
     val ui by vm.ui.collectAsStateWithLifecycle()
@@ -190,11 +194,13 @@ fun ReaderScreen(
                 Strip(
                     ui.pageCount, vm.readingPage, ui.bookId, ui.title, prefs, vm, onSettings, onFinished,
                     onPrevBook, onNextBook, chromeState, pageBackgrounds, backgroundPage, rendering.enhanceEnabled,
+                    isExiting, onBack,
                 )
             else ->
                 Pages(
                     ui.pageCount, vm.readingPage, ui.bookId, ui.title, prefs, vm, onSettings, onFinished,
                     onPrevBook, onNextBook, chromeState, pageBackgrounds, backgroundPage, rendering.enhanceEnabled,
+                    isExiting, onBack,
                 )
         }
         // Visible on open, also in the empty recovery case. Chrome has its own top bar; do not
@@ -260,6 +266,8 @@ private fun Pages(
     /** Which page's colour the letterbox is crossfading toward. */
     backgroundPage: MutableState<Int>,
     enhanceEnabled: Boolean,
+    isExiting: Boolean,
+    onBack: (() -> Unit)?,
 ) {
     val flow = prefs.readingFlow
     // The pager counts screens; everything else (progress, seeking, keys) speaks book pages.
@@ -279,7 +287,7 @@ private fun Pages(
     val turn: (Boolean) -> Unit = { forward -> goTo(if (forward != (flow == ReadingFlow.RTL)) 1 else -1) }
     var chrome by chromeState
     val tap: (TapZone) -> Unit = { zone -> onTapZone(zone, goTo) { chrome = !chrome } }
-    ReaderWindow(prefs, immersive = !chrome)
+    ReaderWindow(prefs, immersive = !chrome && !isExiting)
 
     // §5.3: keyboard and gamepad alone must be enough. Zoom goes only to the page being looked at.
     val zoomSteps = remember { MutableSharedFlow<Float>(extraBufferCapacity = ZOOM_STEP_BUFFER) }
@@ -343,7 +351,7 @@ private fun Pages(
             bookId = bookId, strip = vm::thumbnail.takeIf { prefs.thumbnailStrip }, toc = toc,
             onExport = { vm.exportPage(Spreads.at(spreads, pagerState.currentPage).first) },
             fitFor = fitContext, prefs = prefs, enhanceEnabled = enhanceEnabled,
-            onPrevBook = onPrevBook, onNextBook = onNextBook,
+            onPrevBook = onPrevBook, onNextBook = onNextBook, onBack = onBack,
         )
     }
 }
@@ -374,11 +382,13 @@ private fun Strip(
     /** Which page's colour the letterbox is crossfading toward. */
     backgroundPage: MutableState<Int>,
     enhanceEnabled: Boolean,
+    isExiting: Boolean,
+    onBack: (() -> Unit)?,
 ) {
     val listState = rememberLazyListState(initialFirstVisibleItemIndex = startPage)
     val scope = rememberCoroutineScope()
     var chrome by chromeState
-    ReaderWindow(prefs, immersive = !chrome)
+    ReaderWindow(prefs, immersive = !chrome && !isExiting)
     // See stripStep (ReaderAdvance.kt) for the can't-scroll-further / onFinished behaviour.
     val step: (Int) -> Unit = stripStep(listState, prefs, scope, onFinished)
     val jump: (Int) -> Unit = { to -> scope.launch { listState.scrollToItem(to.coerceIn(0, pageCount - 1)) } }
@@ -429,7 +439,7 @@ private fun Strip(
             bookId = bookId, strip = vm::thumbnail.takeIf { prefs.thumbnailStrip }, toc = toc,
             onExport = { vm.exportPage(listState.firstVisibleItemIndex) },
             fitFor = null, prefs = prefs, enhanceEnabled = enhanceEnabled,
-            onPrevBook = onPrevBook, onNextBook = onNextBook,
+            onPrevBook = onPrevBook, onNextBook = onNextBook, onBack = onBack,
         )
     }
 }
@@ -728,11 +738,10 @@ private fun PageSlotContent(
 }
 
 /**
- * The book's effective reading prefs: its own choices over the global ones, and a PDF with no
- * layout of its own scrolls continuously, as documents do — comics keep turning pages. A layout
- * chosen for the book in Options still wins.
+ * The book's effective reading prefs: its own per-book overrides over the global defaults.
+ * PDFs honour the user's global [ReaderPrefs.pageLayout] (default SINGLE) rather than overriding
+ * it to CONTINUOUS_VERTICAL (#23).
  */
-private fun readingPrefsFor(global: ReaderPrefs, book: BookPrefs?, isPdf: Boolean): ReaderPrefs {
-    val merged = global.overriddenBy(book)
-    return if (isPdf && book?.pageLayout == null) merged.copy(pageLayout = PageLayout.CONTINUOUS_VERTICAL) else merged
-}
+@Suppress("UNUSED_PARAMETER")
+internal fun readingPrefsFor(global: ReaderPrefs, book: BookPrefs?, isPdf: Boolean): ReaderPrefs =
+    global.overriddenBy(book)

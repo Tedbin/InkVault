@@ -44,6 +44,13 @@ sealed interface BrowseState {
     data class Failed(val path: String) : BrowseState
 }
 
+/** True when [BrowseState] sits below the server's root so Back steps up instead of popping the screen (#26). */
+fun BrowseState.canGoUp(): Boolean = when (this) {
+    is BrowseState.Content -> path.trimEnd('/') != rootPath.trimEnd('/') && path != ROOT_PATH
+    is BrowseState.Failed -> path != ROOT_PATH
+    BrowseState.Loading -> false
+}
+
 /** Cover per book path: absent means still loading, so the grid never waits for covers. */
 sealed interface CoverState {
     data class Ready(val bitmap: Bitmap) : CoverState
@@ -83,6 +90,7 @@ class BrowseViewModel @Inject constructor(
     private var listJob: Job? = null
     private var coverJob: Job? = null
     private var rootCache: String? = null
+    private val dirCache = LinkedHashMap<String, List<RemoteEntry>>(MAX_DIR_CACHE, 0.75f, true)
     private var currentSortOrder: BrowseSortOrder = BrowseSortOrder.NAME
     private var currentSortAscending: Boolean = true
 
@@ -136,7 +144,7 @@ class BrowseViewModel @Inject constructor(
     fun refreshCurrent() {
         val current = currentPath()
         if (current != null) {
-            load(current, persist = false)
+            load(current, persist = false, useCache = false)
         } else {
             retry()
         }
@@ -166,17 +174,19 @@ class BrowseViewModel @Inject constructor(
     fun readerUriFor(entry: RemoteEntry): String =
         encodeRemoteUri(serverId, entry.path)
 
-    private fun load(path: String, persist: Boolean = false) {
+    private fun load(path: String, persist: Boolean = false, useCache: Boolean = true) {
         listJob?.cancel()
         coverJob?.cancel()
         _covers.value = emptyMap()
-        listJob = viewModelScope.launch {
+        val cachedEntries = if (useCache) dirCache[path] else null
+        val cachedRoot = rootCache
+        if (cachedEntries != null && cachedRoot != null) {
+            publishContent(path, cachedRoot, cachedEntries)
+        } else {
             _state.value = BrowseState.Loading
+        }
+        listJob = viewModelScope.launch {
             if (persist) {
-                // Awaited, not fire-and-forget: the visible folder and the remembered folder
-                // stay identical, so process death between navigation and persist cannot lose
-                // it. Local milliseconds against a network listing; a corrupt store fails
-                // open into the listing instead of blocking it.
                 try {
                     history.saveDir(serverId, path)
                 } catch (e: IOException) {
@@ -190,26 +200,42 @@ class BrowseViewModel @Inject constructor(
                 val entries = withContext(Dispatchers.IO) {
                     browser.listDir(serverId, path)
                 }
-                val ordered = if (currentSortOrder == BrowseSortOrder.NAME && currentSortAscending) {
-                    entries
-                } else {
-                    entries.sortedByOrder(currentSortOrder, currentSortAscending)
-                }
-                _state.value = BrowseState.Content(
-                    path = path,
-                    rootPath = root,
-                    entries = ordered,
-                    sortOrder = currentSortOrder,
-                    sortAscending = currentSortAscending,
-                )
-                startCovers(ordered)
+                cacheDir(path, entries)
+                publishContent(path, root, entries)
             } catch (e: CancellationException) {
                 throw e
             } catch (_: IOException) {
-                // Deliberately uninspected: every transport failure reads as the same
-                // generic message plus retry — the screen owns the wording, not the wire.
-                _state.value = BrowseState.Failed(path)
+                // If a cached snapshot is already on screen for this path, keep it visible rather
+                // than replacing it with a full-screen error on a transient refresh hiccup (#26).
+                if (cachedEntries == null) {
+                    _state.value = BrowseState.Failed(path)
+                }
             }
+        }
+    }
+
+
+    private fun publishContent(path: String, rootPath: String, entries: List<RemoteEntry>) {
+        val ordered = if (currentSortOrder == BrowseSortOrder.NAME && currentSortAscending) {
+            entries
+        } else {
+            entries.sortedByOrder(currentSortOrder, currentSortAscending)
+        }
+        _state.value = BrowseState.Content(
+            path = path,
+            rootPath = rootPath,
+            entries = ordered,
+            sortOrder = currentSortOrder,
+            sortAscending = currentSortAscending,
+        )
+        startCovers(ordered)
+    }
+
+    private fun cacheDir(path: String, entries: List<RemoteEntry>) {
+        dirCache[path] = entries
+        if (dirCache.size > MAX_DIR_CACHE) {
+            val eldest = dirCache.entries.iterator().next().key
+            dirCache.remove(eldest)
         }
     }
 
@@ -302,6 +328,9 @@ class BrowseViewModel @Inject constructor(
 
         /** Cover pass ceiling per folder: a huge drop lists first, depicts later. */
         const val MAX_COVERS_PER_FOLDER = 200
+
+        /** Bounded LRU snapshot cache for instant parent/breadcrumb directory transitions (#26). */
+        const val MAX_DIR_CACHE = 32
 
         fun parentOf(path: String): String? {
             if (path == ROOT_PATH) return null

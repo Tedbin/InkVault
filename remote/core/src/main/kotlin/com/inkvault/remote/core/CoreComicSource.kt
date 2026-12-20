@@ -68,14 +68,42 @@ class CoreComicSource private constructor(
 
     private fun fetchPage(entry: ZipDirectory.Entry): ByteArray {
         checkEntrySizes(entry)
-        val dataOffset = ZipDirectory.localDataOffsetOf(::readChecked, entry)
         ensureOpen()
-        val data = reader.readAt(dataOffset, entry.compressedSize.toInt())
+        // Coalesce ZIP local file header + compressed payload into a single ranged read when
+        // possible, cutting uncached remote page jumps from 2 serial SMB round trips to 1 (#24).
+        val compLen = entry.compressedSize.toInt()
+        val nameBytesEst = entry.name.toByteArray(Charsets.UTF_8).size
+        val estimatedSpan = LOCAL_HEADER_FIXED + nameBytesEst + LOCAL_EXTRA_PREFETCH + compLen
+        val available = reader.sizeBytes - entry.localHeaderOffset
+        val data = if (available >= LOCAL_HEADER_FIXED && estimatedSpan <= available) {
+            val combined = readChecked(entry.localHeaderOffset, estimatedSpan)
+            ensureOpen()
+            val dataRel = parseLocalDataRelOffset(combined, entry.name)
+            if (dataRel + compLen <= combined.size) {
+                combined.copyOfRange(dataRel, dataRel + compLen)
+            } else {
+                ensureOpen()
+                reader.readAt(entry.localHeaderOffset + dataRel, compLen)
+            }
+        } else {
+            val dataOffset = ZipDirectory.localDataOffsetOf(::readChecked, entry)
+            ensureOpen()
+            reader.readAt(dataOffset, compLen)
+        }
         return if (entry.method == ZipDirectory.METHOD_STORED) {
             data
         } else {
             inflateEntry(data, entry)
         }
+    }
+
+    private fun parseLocalDataRelOffset(header: ByteArray, entryName: String): Int {
+        if (header.size < LOCAL_HEADER_FIXED || ZipDirectory.s32(header, 0) != LOCAL_HEADER_SIG) {
+            throw IOException("bad local header: $entryName")
+        }
+        return LOCAL_HEADER_FIXED +
+            ZipDirectory.u16(header, LOCAL_NAME_LEN_OFF) +
+            ZipDirectory.u16(header, LOCAL_EXTRA_LEN_OFF)
     }
 
     private fun cachePage(index: Int, data: ByteArray) {
@@ -103,7 +131,7 @@ class CoreComicSource private constructor(
     companion object {
         const val MAX_ENTRY_BYTES = 32L * 1024 * 1024
         const val MAX_DECOMPRESSED_BYTES = 64L * 1024 * 1024
-        const val MAX_CACHED_BYTES = 64L * 1024 * 1024
+        const val MAX_CACHED_BYTES = 8L * 1024 * 1024
 
         private const val MIN_MAGIC_SIZE = 4
         private const val PDF_MAGIC_SIZE = 5
@@ -118,7 +146,12 @@ class CoreComicSource private constructor(
         private const val PDF_MAGIC_4 = 0x2D // '-'
         private const val INFLATE_CHUNK_BYTES = 8 * 1024
         private const val INFLATE_START_BYTES = 64 * 1024L
-        private const val CACHE_SLOTS = 16
+        private const val CACHE_SLOTS = 8
+        private const val LOCAL_HEADER_FIXED = 30
+        private const val LOCAL_HEADER_SIG = 0x04034b50
+        private const val LOCAL_NAME_LEN_OFF = 26
+        private const val LOCAL_EXTRA_LEN_OFF = 28
+        private const val LOCAL_EXTRA_PREFETCH = 64
         private const val LOAD_FACTOR = 0.75f
 
         private enum class SniffedFormat { ZIP, PDF, UNSUPPORTED }

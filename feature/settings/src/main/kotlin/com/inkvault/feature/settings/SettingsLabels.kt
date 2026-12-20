@@ -35,6 +35,7 @@ fun pageLayoutLabelRes(layout: PageLayout): Int = when (layout) {
 }
 
 fun transitionLabelRes(transition: PageTransition): Int = when (transition) {
+    PageTransition.NONE -> R.string.settings_transition_none
     PageTransition.SLIDE -> R.string.settings_transition_slide
     PageTransition.PAGE_OVER -> R.string.settings_transition_page_over
     PageTransition.REVEAL -> R.string.settings_transition_reveal

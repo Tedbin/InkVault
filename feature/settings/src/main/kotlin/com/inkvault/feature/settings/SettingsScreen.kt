@@ -1,56 +1,56 @@
 package com.inkvault.feature.settings
 
-import com.inkvault.core.data.settings.withUpscaler
-import com.inkvault.core.data.settings.withColour
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.heading
-import androidx.compose.material3.Surface
-import androidx.compose.material3.FilledTonalIconButton
-import androidx.compose.material3.Icon
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
-import com.inkvault.core.ui.A11y
-import com.inkvault.core.ui.AsciiTitle
-import com.inkvault.core.ui.PageHeader
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.inkvault.core.data.NextBookOrder
 import com.inkvault.core.data.NextBookScope
 import com.inkvault.core.data.settings.AppPrefs
-import com.inkvault.core.data.settings.NightMode
 import com.inkvault.core.data.settings.MAX_PAGE_TURN_MS
 import com.inkvault.core.data.settings.MAX_SCROLL_STEP_PERCENT
 import com.inkvault.core.data.settings.MIN_PAGE_TURN_MS
 import com.inkvault.core.data.settings.MIN_SCROLL_STEP_PERCENT
+import com.inkvault.core.data.settings.NightMode
 import com.inkvault.core.data.settings.ReaderPrefs
 import com.inkvault.core.data.settings.RenderingPrefs
 import com.inkvault.core.data.settings.RotationLock
+import com.inkvault.core.data.settings.withColour
+import com.inkvault.core.data.settings.withUpscaler
 import com.inkvault.core.gpu.ColourPanel
 import com.inkvault.core.gpu.Upscaler
+import com.inkvault.core.ui.A11y
+import com.inkvault.core.ui.InkVaultTheme
+import com.inkvault.core.ui.PageHeader
+import com.inkvault.core.ui.PageTitle
+import com.inkvault.model.FitMode
 import com.inkvault.model.PageLayout
 import com.inkvault.model.PageTransition
-import com.inkvault.core.ui.InkVaultTheme
-import com.inkvault.model.FitMode
 import com.inkvault.model.ReadingFlow
 
 @Composable
@@ -115,13 +115,12 @@ fun SettingsContent(
 ) {
     Scaffold(
         modifier = modifier.fillMaxSize(),
-        // The same header as the library's pages: the pixel-block title, a back button before it.
         topBar = {
             PageHeader(
                 modifier = Modifier.statusBarsPadding(),
                 navigation = {
                     if (onBack != null) {
-                        FilledTonalIconButton(onClick = onBack, modifier = Modifier.size(A11y.MinTouchTarget)) {
+                        IconButton(onClick = onBack, modifier = Modifier.size(A11y.MinTouchTarget)) {
                             Icon(
                                 Icons.AutoMirrored.Outlined.ArrowBack,
                                 contentDescription = stringResource(R.string.settings_back),
@@ -130,7 +129,7 @@ fun SettingsContent(
                     }
                 },
             ) {
-                AsciiTitle(stringResource(R.string.settings_title), fallback = MaterialTheme.typography.headlineMedium)
+                PageTitle(stringResource(R.string.settings_title))
             }
         },
     ) { inner ->
@@ -213,6 +212,7 @@ private fun RenderingGroup(app: AppPrefs, rendering: RenderingPrefs, actions: Se
 @Composable
 private fun GeneralGroup(app: AppPrefs, actions: SettingsActions) {
     Column {
+        ThemePreviewRow(app = app, actions = actions)
         SegmentedSettingRow(
             options = NightMode.entries,
             selected = app.nightMode,

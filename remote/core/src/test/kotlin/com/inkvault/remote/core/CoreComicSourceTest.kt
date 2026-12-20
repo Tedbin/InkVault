@@ -236,7 +236,7 @@ class CoreComicSourceTest {
         // STORED, so on-disk size equals inflated size: deflated zeros would fit the whole
         // file in the block cache and the page cache would never be exercised. 25 + 25 +
         // 20 MiB of working set against the 64 MiB bound evicts exactly the oldest page.
-        val pages = listOf(25_000_000, 25_000_000, 20_000_000).mapIndexed { index, size ->
+        val pages = listOf(7_000_000, 7_000_000, 5_000_000).mapIndexed { index, size ->
             "page%02d.jpg".format(index + 1) to ByteArray(size)
         }
         val bytes = ZipBytes.cbz(*pages.toTypedArray(), stored = true)
@@ -382,6 +382,23 @@ class CoreComicSourceTest {
             val second = it.openPage(0).use { stream -> stream.readBytes() }
             assertTrue(second.contentEquals(first))
             assertEquals(calls, transport.ranges.size)
+        }
+    }
+
+    @Test fun `coalesces local header and entry payload into a single transport read`() {
+        // Distant page outside initial EOCD/CD tail blocks: fetching it must cost 1 ranged read,
+        // not 2 serial reads (local header + payload) (issue #24).
+        val pages = (1..4).map { i -> "page%02d.jpg".format(i) to ByteArray(300_000) { i.toByte() } }
+        val bytes = ZipBytes.cbz(*pages.toTypedArray(), stored = true)
+        val transport = FakeRangeTransport(bytes)
+        val result = CoreComicSource.open(transport, "book.cbz")
+        assertTrue(result is RemoteOpenResult.Ready)
+        val source = (result as RemoteOpenResult.Ready).source
+        source.use {
+            val before = transport.ranges.size
+            val data = it.openPage(2).use { stream -> stream.readBytes() }
+            assertEquals(300_000, data.size)
+            assertEquals(1, transport.ranges.size - before)
         }
     }
 }

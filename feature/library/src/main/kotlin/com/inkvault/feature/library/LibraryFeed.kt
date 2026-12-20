@@ -1,6 +1,7 @@
 package com.inkvault.feature.library
 
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
 
 /**
  * What the data layer can actually do today.
@@ -72,6 +73,9 @@ internal interface LibraryFeed {
 
     /** The whole library, re-emitted as scans land. Already deduplicated across locations. */
     fun observeBooks(): Flow<List<LibraryBookUi>>
+
+    /** Whether at least one remote (SMB/NAS) server is configured (#19). */
+    fun observeHasRemoteServers(): Flow<Boolean> = flowOf(false)
 
     /** Substring match over series, title and filename. A blank query means the whole library. */
     suspend fun search(query: String): List<LibraryBookUi>

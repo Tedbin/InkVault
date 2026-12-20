@@ -31,10 +31,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.contentDescription
 import com.inkvault.core.ui.Motion
 
 /**
@@ -49,7 +47,7 @@ import com.inkvault.core.ui.Motion
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun SelectionTopBar(state: LibraryUiState, actions: LibraryActions) {
-    BackHandler(onBack = actions.onClearSelection)
+    BackHandler(enabled = state.selectionActive, onBack = actions.onClearSelection)
     TopAppBar(
         windowInsets = WindowInsets(0),
         navigationIcon = {
@@ -123,4 +121,3 @@ private fun BatchMenuItem(
         },
     )
 }
-

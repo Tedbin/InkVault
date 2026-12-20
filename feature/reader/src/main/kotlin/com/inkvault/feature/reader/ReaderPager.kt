@@ -16,12 +16,22 @@ import com.inkvault.model.PageTransition
 import com.inkvault.model.ReadingFlow
 import com.inkvault.model.transitionLayerFor
 
-/** Moves the pager by whole screens, at the turn speed §5.2's animation tuning asks for. */
-internal suspend fun PagerState.turn(step: Int, lastScreen: Int, prefs: ReaderPrefs) =
-    animateScrollToPage(
-        page = (currentPage + step).coerceIn(0, lastScreen),
-        animationSpec = tween(prefs.pageTurnMs),
-    )
+/** True when page turns should cut immediately instead of animating (#22). */
+internal fun ReaderPrefs.usesInstantPageTurn(): Boolean =
+    transition == PageTransition.NONE || pageTurnMs <= 0
+
+/** Moves the pager by whole screens, cutting instantly when animation is disabled (#22). */
+internal suspend fun PagerState.turn(step: Int, lastScreen: Int, prefs: ReaderPrefs) {
+    val target = (currentPage + step).coerceIn(0, lastScreen)
+    if (prefs.usesInstantPageTurn()) {
+        scrollToPage(target)
+    } else {
+        animateScrollToPage(
+            page = target,
+            animationSpec = tween(prefs.pageTurnMs),
+        )
+    }
+}
 
 /**
  * A page's transition layer (§5.2). getOffsetDistanceInPages is the page's position in viewports:
@@ -35,7 +45,7 @@ internal fun Modifier.transition(
     index: Int,
     transition: PageTransition,
     vertical: Boolean,
-): Modifier = if (transition == PageTransition.SLIDE) {
+): Modifier = if (transition == PageTransition.NONE || transition == PageTransition.SLIDE) {
     this
 } else {
     graphicsLayer {

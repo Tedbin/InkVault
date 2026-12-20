@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">InkVault</string>
+    <string name="open_book">打开漫画</string>
+    <string name="end_finished">已读完</string>
+    <string name="end_next_is">下一本：%1$s</string>
+    <string name="end_next">下一本</string>
+    <string name="end_library">书库</string>
+    <string name="onboarding_skip">跳过</string>
+    <string name="onboarding_next">下一步</string>
+    <string name="onboarding_start">开始阅读</string>
+    <string name="onboarding_tagline">每一格，\n锐利如初。</string>
+    <string name="onboarding_welcome_body">轻快极简的漫画、PDF 与 EPUB 阅读器，支持纯黑 OLED 主题与 GPU 渲染。</string>
+    <string name="onboarding_folders_title">你的漫画存放在哪里？</string>
+    <string name="onboarding_folders_body">选择一个文件夹，InkVault 会自动扫描其中的内容并在新增文件时同步更新，可添加多个文件夹。</string>
+    <string name="onboarding_add_folder">添加文件夹</string>
+    <plurals name="onboarding_folders_added">
+        <item quantity="other">已添加 %1$d 个文件夹</item>
+    </plurals>
+    <string name="onboarding_reading_title">习惯哪种阅读方向？</string>
+    <string name="onboarding_reading_body">设置默认翻页方向，之后仍可针对单本书籍单独调整。</string>
+    <string name="onboarding_flow_ltr">从左到右</string>
+    <string name="onboarding_flow_rtl">日漫（从右到左）</string>
+    <string name="onboarding_flow_vertical">竖向条漫</string>
+    <string name="onboarding_flow_ltr_hint">向左翻页，适合大多数欧美漫画与普通读物。</string>
+    <string name="onboarding_flow_rtl_hint">从右到左翻页，还原日本漫画装帧习惯。</string>
+    <string name="onboarding_flow_vertical_hint">纵向连续滚动，适合条漫与长图。</string>
+    <string name="onboarding_true_black">纯黑主题</string>
+    <string name="onboarding_true_black_body">纯黑背景，在 OLED 屏幕上可关闭像素以节省电量。</string>
+    <string name="onboarding_choices_title">几项偏好设置</string>
+    <string name="onboarding_choices_body">这些选项随时都能在设置中更改。</string>
+    <string name="onboarding_covers">显示文档封面</string>
+    <string name="onboarding_covers_body">使用 PDF 首页作为封面。关闭后可避免私密文档直接显示在书架上。</string>
+    <string name="onboarding_image_folders">将图片文件夹识别为书籍</string>
+    <string name="onboarding_image_folders_body">适合以散图形式存放的漫画；关闭可避免相册目录混入书库。</string>
+</resources>
