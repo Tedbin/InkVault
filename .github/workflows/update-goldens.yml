@@ -23,12 +23,12 @@ jobs:
     steps:
       - uses: actions/checkout@v7.0.1
 
-      - uses: actions/setup-java@v6.0.1
+      - uses: actions/setup-java@v6.3.0
         with:
           distribution: temurin
           java-version: '21'
 
-      - uses: gradle/actions/setup-gradle@v6.3.0
+      - uses: gradle/actions/setup-gradle@v6.5.0
 
       - name: Record Roborazzi goldens
         env:
@@ -36,7 +36,7 @@ jobs:
         run: ./gradlew --continue $RECORD_TASKS
 
       - name: Upload recorded golden PNGs
-        uses: actions/upload-artifact@v7.0.1
+        uses: actions/upload-artifact@v7.0.2
         with:
           name: roborazzi-goldens
           path: '**/src/test/snapshots/*.png'
