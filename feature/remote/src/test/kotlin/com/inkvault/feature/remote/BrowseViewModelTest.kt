@@ -17,7 +17,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.resetMain
-import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.ExecutorCoroutineDispatcher
 import kotlinx.coroutines.asCoroutineDispatcher
@@ -193,10 +193,14 @@ class BrowseViewModelTest {
         }
 
     /** Listings hop to IO, so every state assertion awaits instead of reading eagerly. */
+    private fun runBrowseTest(block: suspend () -> Unit) = runBlocking {
+        withTimeout(15_000L) { block() }
+    }
+
     private suspend fun contentAt(vm: BrowseViewModel, path: String): BrowseState.Content =
         vm.state.first { it is BrowseState.Content && it.path == path } as BrowseState.Content
 
-    @Test fun `starts at the root and lists content`() = runTest {
+    @Test fun `starts at the root and lists content`() = runBrowseTest {
         val browser = FakeBrowser(tree = mapOf("/books" to dir("/books", "sub", "a.cbz")))
         val vm = viewModel(handle(), browser)
         val content = contentAt(vm, "/books")
@@ -205,7 +209,7 @@ class BrowseViewModelTest {
         assertEquals(listOf("/books"), browser.listed)
     }
 
-    @Test fun `failure shows the error and retry recovers`() = runTest {
+    @Test fun `failure shows the error and retry recovers`() = runBrowseTest {
         val browser = FakeBrowser(
             tree = mapOf("/books" to dir("/books", "a.cbz")),
             failures = 1,
@@ -218,14 +222,14 @@ class BrowseViewModelTest {
         assertEquals(listOf("a.cbz"), content.entries.map { it.name })
     }
 
-    @Test fun `vanishing mid-listing never crashes and keeps its path`() = runTest {
+    @Test fun `vanishing mid-listing never crashes and keeps its path`() = runBrowseTest {
         val browser = FakeBrowser(failures = Int.MAX_VALUE)
         val vm = viewModel(handle(), browser)
         val failed = vm.state.first { it is BrowseState.Failed } as BrowseState.Failed
         assertEquals("/books", failed.path)
     }
 
-    @Test fun `descend and back climb the tree`() = runTest {
+    @Test fun `descend and back climb the tree`() = runBrowseTest {
         val browser = FakeBrowser(
             tree = mapOf(
                 "/books" to dir("/books", "sub"),
@@ -248,7 +252,7 @@ class BrowseViewModelTest {
         contentAt(vm, "/books")
     }
 
-    @Test fun `openDir remembers the path for restore and history`() = runTest {
+    @Test fun `openDir remembers the path for restore and history`() = runBrowseTest {
         val browser = FakeBrowser(
             tree = mapOf(
                 "/books" to dir("/books", "sub"),
@@ -269,7 +273,7 @@ class BrowseViewModelTest {
         assertEquals("/books/sub", store.lastDir("srv-1"))
     }
 
-    @Test fun `process death restores the saved folder over history`() = runTest {
+    @Test fun `process death restores the saved folder over history`() = runBrowseTest {
         val browser = FakeBrowser(
             tree = mapOf(
                 "/books" to dir("/books", "sub", "other"),
@@ -285,7 +289,7 @@ class BrowseViewModelTest {
         assertEquals(listOf("a.cbz"), content.entries.map { it.name })
     }
 
-    @Test fun `first launch falls back to history then the record root`() = runTest {
+    @Test fun `first launch falls back to history then the record root`() = runBrowseTest {
         val browser = FakeBrowser(
             tree = mapOf(
                 "/books" to dir("/books", "a.cbz"),
@@ -302,7 +306,7 @@ class BrowseViewModelTest {
         assertEquals("/books", contentAt(fresh, "/books").path)
     }
 
-    @Test fun `remembered and restored folders outside a narrowed root fall back to it`() = runTest {
+    @Test fun `remembered and restored folders outside a narrowed root fall back to it`() = runBrowseTest {
         // The record root narrowed after the folder was remembered (or restored):
         // opening the stale path would browse outside the share, so both clamp —
         // including the sibling-prefix trap ("/books2" is not under "/books").
@@ -320,7 +324,7 @@ class BrowseViewModelTest {
         assertEquals("/books", contentAt(sibling, "/books").path)
     }
 
-    @Test fun `failed root probe loads nothing and retries when the server wakes`() = runTest {
+    @Test fun `failed root probe loads nothing and retries when the server wakes`() = runBrowseTest {
         // The clamp cannot validate against an unknown root, so a failed probe loads
         // nothing at all — no listing attempt escapes — and retry re-resolves first.
         // Without the three-states shape this opens "/" unclamped once the hiccup clears.
@@ -336,7 +340,7 @@ class BrowseViewModelTest {
         assertTrue(failed.path.isNotEmpty())
     }
 
-    @Test fun `history round-trips per server and rejects hostile paths`() = runTest {
+    @Test fun `history round-trips per server and rejects hostile paths`() = runBrowseTest {
         val store = history()
         store.saveDir("a", "/books/sub")
         assertEquals("/books/sub", store.lastDir("a"))
@@ -347,7 +351,7 @@ class BrowseViewModelTest {
         assertEquals("/books/sub", store.lastDir("a"))
     }
 
-    @Test fun `covers resolve to real decoded bitmaps via thumbnail pipeline and failures never block the list`() = runTest {
+    @Test fun `covers resolve to real decoded bitmaps via thumbnail pipeline and failures never block the list`() = runBrowseTest {
         val page = pngBytes(16, 24)
         val archives = mapOf(
             "/books/good.cbz" to zipBytes(mapOf("cover.png" to page, "p02.png" to pngBytes())),
@@ -369,7 +373,7 @@ class BrowseViewModelTest {
         assertEquals(CoverState.Failed, resolved["/books/broken.cbz"])
     }
 
-    @Test fun `switching directories reuses thumbnail pipeline cache without re-fetching`() = runTest {
+    @Test fun `switching directories reuses thumbnail pipeline cache without re-fetching`() = runBrowseTest {
         val fetches = java.util.concurrent.atomic.AtomicInteger(0)
         val archives = mapOf(
             "/books/a.cbz" to zipBytes(mapOf("cover.png" to pngBytes(16, 24))),
@@ -403,7 +407,7 @@ class BrowseViewModelTest {
         assertEquals(1, fetches.get())
     }
 
-    @Test fun `setSortOrder re-sorts entries by name, size, and lastModifiedMs with folders first`() = runTest {
+    @Test fun `setSortOrder re-sorts entries by name, size, and lastModifiedMs with folders first`() = runBrowseTest {
         val entries = listOf(
             RemoteEntry("b.cbz", "/books/b.cbz", false, sizeBytes = 500L, lastModifiedMs = 100L),
             RemoteEntry("sub", "/books/sub", true, sizeBytes = 0L, lastModifiedMs = 50L),
@@ -433,7 +437,7 @@ class BrowseViewModelTest {
         )
     }
 
-    @Test fun `content exposes scatter image detection counts`() = runTest {
+    @Test fun `content exposes scatter image detection counts`() = runBrowseTest {
         val entries = listOf(
             RemoteEntry("001.jpg", "/books/001.jpg", false, 100L),
             RemoteEntry("002.webp", "/books/002.webp", false, 200L),
@@ -447,7 +451,7 @@ class BrowseViewModelTest {
         assertEquals(2, content.imageEntryCount)
     }
 
-    @Test fun `reader uris round-trip hostile names exactly`() = runTest {
+    @Test fun `reader uris round-trip hostile names exactly`() = runBrowseTest {
         val names = listOf(
             "Batman + Robin.cbz",
             "a%2Fb.cbz",
