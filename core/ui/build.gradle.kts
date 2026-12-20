@@ -1,6 +1,7 @@
 plugins {
     alias(libs.plugins.android.library)
     alias(libs.plugins.kotlin.compose)
+    alias(libs.plugins.roborazzi)
 }
 android {
     namespace = "com.absolutex.core.ui"
@@ -11,6 +12,15 @@ android {
         targetCompatibility = JavaVersion.VERSION_21
     }
     kotlin { jvmToolchain(21) }
+    testOptions {
+        unitTests {
+            isIncludeAndroidResources = true
+            isReturnDefaultValues = true
+        }
+    }
+}
+roborazzi {
+    outputDir.set(file("src/test/snapshots"))
 }
 dependencies {
     implementation(platform(libs.compose.bom))
@@ -21,9 +31,14 @@ dependencies {
     // ui/material3 stay api (Theme + downstream Modifier/Color flow through public API),
     // tooling-preview stays implementation (compile-only, never leaks).
     debugImplementation(libs.compose.ui.tooling)
+    debugImplementation(libs.compose.ui.test.manifest)
     implementation(libs.compose.ui.tooling.preview)
-    // First tests in this module: LanguageOptionsTest is plain JVM — java.util.Locale and XML
-    // parsing, no Compose and no Robolectric — so junit alone is enough. Test-only, so the
-    // release APK is unchanged.
+    testImplementation(platform(libs.compose.bom))
     testImplementation(libs.junit)
+    testImplementation(libs.robolectric)
+    testImplementation(libs.androidx.test.core)
+    testImplementation(libs.compose.ui.test.junit4)
+    testImplementation(libs.roborazzi)
+    testImplementation(libs.roborazzi.compose)
+    testImplementation(libs.roborazzi.junit.rule)
 }

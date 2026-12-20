@@ -3,6 +3,7 @@ plugins {
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.ksp)
     alias(libs.plugins.hilt)
+    alias(libs.plugins.roborazzi)
 }
 android {
     namespace = "com.absolutex.feature.remote"
@@ -14,7 +15,15 @@ android {
     }
     kotlin { jvmToolchain(21) }
     // Robolectric stands up android.jar resources so stringResource resolves on the JVM.
-    testOptions { unitTests { isIncludeAndroidResources = true } }
+    testOptions {
+        unitTests {
+            isIncludeAndroidResources = true
+            isReturnDefaultValues = true
+        }
+    }
+}
+roborazzi {
+    outputDir.set(file("src/test/snapshots"))
 }
 dependencies {
     implementation(project(":core:model"))
@@ -52,11 +61,18 @@ dependencies {
     ksp(libs.hilt.compiler)
     implementation(libs.kotlinx.coroutines.android)
 
+    debugImplementation(libs.compose.ui.test.manifest)
+
+    testImplementation(platform(libs.compose.bom))
     testImplementation(libs.junit)
     testImplementation(libs.robolectric)
     // Direct: Robolectric tests take the application context explicitly.
     testImplementation(libs.androidx.test.core)
     testImplementation(libs.kotlinx.coroutines.test)
+    testImplementation(libs.compose.ui.test.junit4)
+    testImplementation(libs.roborazzi)
+    testImplementation(libs.roborazzi.compose)
+    testImplementation(libs.roborazzi.junit.rule)
     // Real in-process FTP server for the probe's behavioural mapping (same trio the
     // :remote:ftp module's own wire tests use). Test-only, off the release classpath.
     testImplementation(libs.ftpserver.core)
