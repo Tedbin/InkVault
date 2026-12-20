@@ -274,6 +274,10 @@ jobs:
         if: success() || failure()
         run: ./gradlew --continue test testDebugUnitTest
 
+      - name: Assemble debug
+        if: success() || failure()
+        run: ./gradlew :app:assembleDebug
+
       - name: Prepare release keystore (optional)
         if: success() || failure()
         env:
@@ -347,6 +351,14 @@ jobs:
           path: |
             app/build/outputs/apk/release/*.apk
             app/build/outputs/mapping/release/mapping.txt
+
+      - name: Upload debug APK
+        if: success() || failure()
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: debug-apk
+          if-no-files-found: ignore
+          path: app/build/outputs/apk/debug/*.apk
 
       - name: Remove keystore
         if: always()
