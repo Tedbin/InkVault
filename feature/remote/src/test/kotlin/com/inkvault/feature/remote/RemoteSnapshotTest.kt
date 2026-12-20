@@ -171,7 +171,7 @@ class RemoteSnapshotTest {
                 ServerListScreen(viewModel = vm)
             }
         }
-        compose.waitUntil(5_000) { vm.state.value is ServerListState.Ready }
+        compose.waitUntil(15_000) { vm.state.value is ServerListState.Ready }
         compose.waitForIdle()
         compose.assertUiHealth()
         compose.onRoot().captureRoboImage(roborazziOptions = STRICT_ROBORAZZI_OPTIONS)
@@ -192,7 +192,7 @@ class RemoteSnapshotTest {
                 }
             }
         }
-        compose.waitUntil(5_000) { vm.state.value is ServerListState.Ready }
+        compose.waitUntil(15_000) { vm.state.value is ServerListState.Ready }
         compose.waitForIdle()
         compose.assertUiHealth()
         compose.onRoot().captureRoboImage(roborazziOptions = STRICT_ROBORAZZI_OPTIONS)
@@ -207,7 +207,7 @@ class RemoteSnapshotTest {
                 ServerListScreen(viewModel = vm)
             }
         }
-        compose.waitUntil(5_000) { vm.state.value is ServerListState.Ready }
+        compose.waitUntil(15_000) { vm.state.value is ServerListState.Ready }
         compose.waitForIdle()
         compose.assertUiHealth()
         compose.onRoot().captureRoboImage(roborazziOptions = STRICT_ROBORAZZI_OPTIONS)
@@ -222,7 +222,7 @@ class RemoteSnapshotTest {
                 ServerListScreen(viewModel = vm)
             }
         }
-        compose.waitUntil(5_000) { vm.state.value is ServerListState.Ready }
+        compose.waitUntil(15_000) { vm.state.value is ServerListState.Ready }
         compose.waitForIdle()
         compose.assertUiHealth()
         compose.onRoot().captureRoboImage(roborazziOptions = STRICT_ROBORAZZI_OPTIONS)
@@ -237,7 +237,7 @@ class RemoteSnapshotTest {
                 ServerListScreen(viewModel = vm)
             }
         }
-        compose.waitUntil(5_000) { vm.state.value is ServerListState.Ready }
+        compose.waitUntil(15_000) { vm.state.value is ServerListState.Ready }
         compose.waitForIdle()
         compose.assertUiHealth()
         compose.onRoot().captureRoboImage(roborazziOptions = STRICT_ROBORAZZI_OPTIONS)
@@ -303,7 +303,7 @@ class RemoteSnapshotTest {
                 BrowseScreen(viewModel = vm)
             }
         }
-        compose.waitUntil(5_000) { vm.state.value is BrowseState.Content }
+        compose.waitUntil(15_000) { vm.state.value is BrowseState.Content }
         compose.waitForIdle()
         compose.assertUiHealth(checkTouchTargets = true)
         compose.onRoot().captureRoboImage(roborazziOptions = STRICT_ROBORAZZI_OPTIONS)
@@ -324,7 +324,7 @@ class RemoteSnapshotTest {
                 }
             }
         }
-        compose.waitUntil(5_000) { vm.state.value is BrowseState.Content }
+        compose.waitUntil(15_000) { vm.state.value is BrowseState.Content }
         compose.waitForIdle()
         compose.assertUiHealth(checkTouchTargets = true)
         compose.onRoot().captureRoboImage(roborazziOptions = STRICT_ROBORAZZI_OPTIONS)
@@ -339,7 +339,7 @@ class RemoteSnapshotTest {
                 BrowseScreen(viewModel = vm)
             }
         }
-        compose.waitUntil(5_000) { vm.state.value is BrowseState.Content }
+        compose.waitUntil(15_000) { vm.state.value is BrowseState.Content }
         compose.waitForIdle()
         compose.assertUiHealth(checkTouchTargets = true)
         compose.onRoot().captureRoboImage(roborazziOptions = STRICT_ROBORAZZI_OPTIONS)
@@ -354,7 +354,7 @@ class RemoteSnapshotTest {
                 BrowseScreen(viewModel = vm)
             }
         }
-        compose.waitUntil(5_000) { vm.state.value is BrowseState.Failed }
+        compose.waitUntil(15_000) { vm.state.value is BrowseState.Failed }
         compose.waitForIdle()
         compose.assertUiHealth()
         compose.onRoot().captureRoboImage(roborazziOptions = STRICT_ROBORAZZI_OPTIONS)

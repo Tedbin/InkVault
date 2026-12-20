@@ -678,11 +678,13 @@ class SparseCachedVfsStream(
             }
         }
 
-        fun flushBits() = lock.withLock {
-            if (dirtySinceSync == 0) return
-            channel.force(false)
-            SparseBitsFormat.saveAtomic(bitsFile, blockSize, fileSize, readyBits)
-            dirtySinceSync = 0
+        fun flushBits() {
+            lock.withLock {
+                if (dirtySinceSync == 0) return
+                channel.force(false)
+                SparseBitsFormat.saveAtomic(bitsFile, blockSize, fileSize, readyBits)
+                dirtySinceSync = 0
+            }
         }
 
         fun physicalBytes(): Long = lock.withLock {

@@ -6,7 +6,6 @@ plugins {
     // AGP 9+ ships built-in Kotlin support and applying it is a hard error
     // ("no longer required since AGP 9.0", https://kotl.in/gradle/agp-built-in-kotlin).
     // The kotlin { jvmToolchain(21) } blocks are served by AGP itself.
-    alias(libs.plugins.kotlin.android) apply false
     alias(libs.plugins.kotlin.jvm) apply false
     alias(libs.plugins.kotlin.compose) apply false
     alias(libs.plugins.ksp) apply false
