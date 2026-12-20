@@ -14,6 +14,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.absolutex.core.ui.tabular
 
 /**
  * The format as a solid pill (".CBR", ".PDF") with the date at the far end. The pill is the
@@ -47,7 +48,7 @@ internal fun FormatAndDate(book: LibraryBookUi, modifier: Modifier = Modifier) {
         }
         Text(
             book.dateLabel(),
-            style = MaterialTheme.typography.labelSmall,
+            style = MaterialTheme.typography.labelSmall.tabular(),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }

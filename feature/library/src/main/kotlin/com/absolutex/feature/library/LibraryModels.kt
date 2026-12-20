@@ -82,6 +82,12 @@ internal data class LibraryBookUi(
     val lastReadAt: Long? = null,
     /** False for a document while "show document covers" is off: it gets the placeholder. */
     val showCover: Boolean = true,
+    /** Storage origin from Room v10 (`LOCAL` or `SMB`). */
+    val sourceType: String = SOURCE_TYPE_LOCAL,
+    /** Mounted remote server id when [sourceType] is `SMB`; null for local books. */
+    val serverId: String? = null,
+    /** Offline copy state from Room v10 (`NONE`, `DOWNLOADING`, or `READY`). */
+    val offlineStatus: String = OFFLINE_STATUS_NONE,
 ) {
 
     /**

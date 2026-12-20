@@ -8,6 +8,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
+import com.absolutex.core.ui.tabular
 
 /** The words under a card's cover. Compact (a narrow column): one line of title and progress. */
 @Composable
@@ -25,7 +26,7 @@ internal fun CardFooter(book: LibraryBookUi, compact: Boolean) {
         // A comic card says how far in you are; a document, how big it is.
         Text(
             (if (book.isBook) null else book.progressLabel()) ?: book.sizeLabel(),
-            style = MaterialTheme.typography.labelMedium,
+            style = MaterialTheme.typography.labelMedium.tabular(),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,
         )

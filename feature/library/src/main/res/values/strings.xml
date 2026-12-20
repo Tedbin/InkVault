@@ -131,4 +131,20 @@
     </plurals>
     <!-- Time read this week: hours, minutes. -->
     <string name="library_stats_time">%1$dh %2$dm read</string>
+
+    <!-- Hybrid library source filter chips and semantic micro-signals (Ink Editorial OLED v2). -->
+    <string name="library_source_all">All</string>
+    <string name="library_source_local">Local</string>
+    <string name="library_source_offline_ready">Offline</string>
+    <string name="library_source_nas_default">NAS</string>
+    <!-- Chip label paired with its tabular count, e.g. "Local · 12". -->
+    <string name="library_source_filter_count">%1$s · %2$d</string>
+    <string name="library_source_label_local">Local</string>
+    <string name="library_source_label_smb">SMB</string>
+    <string name="library_source_label_offline">Offline</string>
+    <string name="library_signal_smb">On SMB server</string>
+    <string name="library_signal_downloading">Caching offline</string>
+    <string name="library_signal_offline_ready">Available offline</string>
+    <!-- Hero continue-reading subtitle: progress/position and source, e.g. "45% · SMB". -->
+    <string name="library_hero_subtitle">%1$s · %2$s</string>
 </resources>

@@ -171,6 +171,10 @@ internal class LibraryViewModel @Inject constructor(
         _ui.update { it.clearSelection().copy(section = section).recomputed() }
     }
 
+    fun onSourceFilterChange(filter: LibrarySourceFilter) {
+        _ui.update { it.clearSelection().copy(sourceFilter = filter).recomputed() }
+    }
+
     fun onLayoutChange(layout: BrowseLayout) = _ui.update { it.copy(layout = layout) }
 
     fun onSortChange(key: SortKey) = _ui.update { it.copy(sort = it.sort.select(key)).recomputed() }

@@ -115,6 +115,7 @@ fun LibraryRoute(
 internal data class LibraryActions(
     val onQueryChange: (String) -> Unit,
     val onSectionChange: (HomeSection) -> Unit,
+    val onSourceFilterChange: (LibrarySourceFilter) -> Unit = {},
     val onLayoutChange: (BrowseLayout) -> Unit,
     val onSortChange: (SortKey) -> Unit,
     val onGridColumns: (Boolean, Int) -> Unit,
@@ -128,6 +129,7 @@ internal data class LibraryActions(
 internal fun LibraryViewModel.actions() = LibraryActions(
     onQueryChange = ::onQueryChange,
     onSectionChange = ::onSectionChange,
+    onSourceFilterChange = ::onSourceFilterChange,
     onLayoutChange = ::onLayoutChange,
     onSortChange = ::onSortChange,
     onGridColumns = ::onGridColumnsChange,
@@ -231,6 +233,10 @@ private fun LibraryBody(
         // Scaffold consumes the system bars for us; the app draws edge to edge (§7).
     ) { padding ->
         Column(Modifier.padding(padding).fillMaxSize()) {
+            // Keep source filters visible even when a filter yields zero items so the user can always tap back to All.
+            if (!state.loading && state.error == null && state.hasLocations && state.allBooks.isNotEmpty()) {
+                SourceFilterRow(state = state, onSelect = actions.onSourceFilterChange)
+            }
             LibraryContent(state, actions, onOpenBook, onAddLocation, onOpenFile, onRescan)
         }
     }

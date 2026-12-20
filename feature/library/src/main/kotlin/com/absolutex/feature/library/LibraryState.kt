@@ -66,6 +66,10 @@ internal data class LibraryUiState(
     val scanning: Boolean = false,
     /** The last scan of a saved folder could not read it (or something inside it). */
     val scanFailed: Boolean = false,
+    /** Active source filter chip (`All`, `Local`, mounted `Nas`, or `OfflineReady`). */
+    val sourceFilter: LibrarySourceFilter = LibrarySourceFilter.All,
+    /** Mounted SMB server filters discovered from [allBooks], rebuilt only by [recomputed]. */
+    val nasFilters: List<LibrarySourceFilter.Nas> = emptyList(),
 ) {
 
     val selectionActive: Boolean get() = selected.isNotEmpty()
@@ -114,15 +118,17 @@ internal data class LibraryUiState(
  * toggle, a layout change or a grid-column change must not pay for a re-sort of the library.
  */
 internal fun LibraryUiState.recomputed(): LibraryUiState {
-    // A search looks through the whole library: a match hiding in another tab read as "no matches".
-    val inSection = if (query.isNotBlank()) allBooks else allBooks.inSection(section)
+    val nasFilters = allBooks.availableNasFilters()
+    val scoped = allBooks.filterBySource(sourceFilter)
+    // A search looks through the whole source-filtered library: a match hiding in another tab read as "no matches".
+    val inSection = if (query.isNotBlank()) scoped else scoped.inSection(section)
     // Recent is a history, so it runs newest first whatever the sort chips say.
     val visible = if (section == HomeSection.RECENT) {
         inSection.sortedByDescending { it.lastReadAt ?: 0L }
     } else {
         inSection.sortedBy(sort)
     }
-    return copy(visibleBooks = visible)
+    return copy(visibleBooks = visible, nasFilters = nasFilters)
 }
 
 /**

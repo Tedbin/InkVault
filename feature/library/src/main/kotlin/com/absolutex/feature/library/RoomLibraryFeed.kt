@@ -160,6 +160,9 @@ internal class RoomLibraryFeed @Inject constructor(
             // The privacy switch is for PDFs (identity cards, certificates); a book's cover is a cover.
             showCover = format != PDF_FORMAT || prefs.documentCovers,
             lastReadAt = position?.let { maxOf(it.updatedAt, lastViews[contentKey] ?: 0) },
+            sourceType = sourceType,
+            serverId = serverId,
+            offlineStatus = offlineStatus,
         )
     }
 

@@ -18,6 +18,7 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.foundation.gestures.snapping.SnapPosition
+import com.absolutex.core.ui.AbsxHeroContinueCarousel
 import com.absolutex.core.ui.rememberHaptics
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -99,7 +100,30 @@ internal fun ContinueReadingStrip(
                     .padding(vertical = Space.Gap, horizontal = Space.Tight),
             )
         }
-        ContinueCarousel(shown, context, onHide = { hiddenVm.hide(it) })
+        val booksByPath = remember(shown) { shown.associateBy { it.path } }
+        val subtitles = shown.associate { book ->
+            val progress = book.progressLabel() ?: book.positionLabel()
+            book.path to stringResource(R.string.library_hero_subtitle, progress, book.shortSourceLabel())
+        }
+        val heroItems = remember(shown, subtitles) {
+            shown.toHeroItems(subtitleOf = { book -> subtitles[book.path].orEmpty() })
+        }
+        // Edge-to-edge carousel matching the grid gutter via its own horizontal content padding.
+        Box(
+            Modifier.layout { measurable, constraints ->
+                val edge = Space.Edge.roundToPx()
+                val placeable = measurable.measure(constraints.copy(maxWidth = constraints.maxWidth + edge * 2))
+                layout(constraints.maxWidth, placeable.height) { placeable.place(-edge, 0) }
+            },
+        ) {
+            AbsxHeroContinueCarousel(
+                items = heroItems,
+                onItemClick = { item -> booksByPath[item.id]?.let(context.onOpen) },
+            ) { item ->
+                val book = booksByPath[item.id] ?: return@AbsxHeroContinueCarousel
+                BookCover(book, Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.small)
+            }
+        }
     }
 }
 

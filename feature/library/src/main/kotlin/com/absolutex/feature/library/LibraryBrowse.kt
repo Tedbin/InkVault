@@ -3,7 +3,9 @@ package com.absolutex.feature.library
 import androidx.compose.ui.layout.layout
 import androidx.compose.material3.TextButton
 import androidx.compose.ui.res.stringResource
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
@@ -44,7 +46,10 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.absolutex.core.ui.A11y
+import com.absolutex.core.ui.AbsxSignalDot
+import com.absolutex.core.ui.Ink
 import com.absolutex.core.ui.rememberHaptics
+import com.absolutex.core.ui.tabular
 
 private val ThumbWidth = 64.dp
 private val SmallThumbWidth = 36.dp
@@ -182,6 +187,18 @@ internal fun CoverCard(book: LibraryBookUi, isSelected: Boolean, context: RowCon
             Box {
                 BookCover(book, Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium)
                 if (!book.isBook && book.readState == ReadState.UNREAD) NewBadge(Modifier.align(Alignment.TopStart))
+                book.sourceSignal()?.let { signal ->
+                    Surface(
+                        color = Ink.ScrimSolid,
+                        shape = CircleShape,
+                        border = BorderStroke(1.dp, Ink.Hairline),
+                        modifier = Modifier.align(Alignment.TopEnd).padding(Space.Gap),
+                    ) {
+                        Box(Modifier.padding(5.dp)) {
+                            AbsxSignalDot(kind = signal, description = book.signalDescription())
+                        }
+                    }
+                }
                 SelectedMark(isSelected)
             }
             book.progressFraction?.let { ReadingProgress(it, Modifier.padding(horizontal = Space.Gap)) }
@@ -239,13 +256,22 @@ private fun BookRow(state: LibraryUiState, book: LibraryBookUi, context: RowCont
             if (detailed) {
                 DetailedBookContent(book, Modifier.weight(1f))
             } else {
-                Text(
-                    book.displayName,
-                    style = MaterialTheme.typography.titleMedium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                Row(
                     modifier = Modifier.weight(1f),
-                )
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(Space.Gap),
+                ) {
+                    book.sourceSignal()?.let { signal ->
+                        AbsxSignalDot(kind = signal, description = book.signalDescription())
+                    }
+                    Text(
+                        book.displayName,
+                        style = MaterialTheme.typography.titleMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
             }
         }
     }
@@ -255,15 +281,24 @@ private fun BookRow(state: LibraryUiState, book: LibraryBookUi, context: RowCont
 @Composable
 private fun DetailedBookContent(book: LibraryBookUi, modifier: Modifier) {
     Column(modifier, verticalArrangement = Arrangement.spacedBy(Space.Tight)) {
-        Text(
-            book.displayName,
-            style = MaterialTheme.typography.titleMedium,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-        )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(Space.Gap),
+        ) {
+            book.sourceSignal()?.let { signal ->
+                AbsxSignalDot(kind = signal, description = book.signalDescription())
+            }
+            Text(
+                book.displayName,
+                style = MaterialTheme.typography.titleMedium,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+        }
         Text(
             stringResource(R.string.library_book_facts, book.pagesLabel(), book.sizeLabel()),
-            style = MaterialTheme.typography.bodySmall,
+            style = MaterialTheme.typography.bodySmall.tabular(),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         FormatAndDate(book)
