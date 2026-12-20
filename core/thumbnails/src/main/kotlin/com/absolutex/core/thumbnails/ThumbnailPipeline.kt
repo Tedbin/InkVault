@@ -13,9 +13,7 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.sync.withPermit
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
@@ -49,6 +47,7 @@ class ThumbnailPipeline(
     private val memory = ThumbMemoryCache(memoryBytes)
     private val disk = ThumbDiskCache(cacheDir, diskBytes)
     private val scope = CoroutineScope(SupervisorJob() + dispatcher)
+    private val permits = LifoPermitQueue(MAX_CONCURRENT_LOADS)
     private val inFlight = ConcurrentHashMap<ThumbRequest, Deferred<Bitmap>>()
 
     /**
@@ -78,7 +77,10 @@ class ThumbnailPipeline(
             // (IllegalStateException) where the load's own failure should surface.
             scope.async(start = CoroutineStart.LAZY) {
                 ensureActive()
-                loadFromDisk(request, config) ?: loadFromSource(source, request, config)
+                loadFromDisk(request, config) ?: permits.withPermit {
+                    ensureActive()
+                    loadFromSource(source, request, config)
+                }
             }
         }
         // Hooked after registration for the same reason: the entry must be removed exactly once on
@@ -101,7 +103,10 @@ class ThumbnailPipeline(
         val deferred = inFlight.computeIfAbsent(request) {
             scope.async(start = CoroutineStart.LAZY) {
                 ensureActive()
-                loadFromDisk(request, config) ?: decodeAndCache(fetcher(), request, config)
+                loadFromDisk(request, config) ?: permits.withPermit {
+                    ensureActive()
+                    decodeAndCache(fetcher(), request, config)
+                }
             }
         }
         deferred.invokeOnCompletion { inFlight.remove(request, deferred) }
@@ -128,11 +133,10 @@ class ThumbnailPipeline(
         requests: List<ThumbRequest>,
         config: Bitmap.Config = Bitmap.Config.HARDWARE,
     ): Map<ThumbRequest, Result<Bitmap>> {
-        val semaphore = Semaphore(MAX_CONCURRENT_LOADS)
         val deferreds = requests.map { request ->
             scope.async {
                 ensureActive()
-                semaphore.withPermit { runCatching { load(source, request, config) } }
+                runCatching { load(source, request, config) }
             }
         }
         return awaitBatch(requests, deferreds)

@@ -104,6 +104,92 @@ class RemoteCoversTest {
         assertEquals(1, transport.closes)
     }
 
+    @Test fun `findCompanionCover respects priority and preserves original casing`() {
+        val siblings = listOf("page01.jpg", "POSTER.JPG", "Folder.PNG", "Cover.WEBP")
+        assertEquals("Cover.WEBP", TransportCoverFetcher.findCompanionCover(siblings))
+
+        val folderOnly = listOf("vol1.cbz", "poster.jpg", "folder.jpeg")
+        assertEquals("folder.jpeg", TransportCoverFetcher.findCompanionCover(folderOnly))
+
+        val posterOnly = listOf("vol1.cbz", "Poster.WebP")
+        assertEquals("Poster.WebP", TransportCoverFetcher.findCompanionCover(posterOnly))
+
+        val none = listOf("vol1.cbz", "notes.txt", "cover.txt", "poster.jpeg")
+        assertEquals(null, TransportCoverFetcher.findCompanionCover(none))
+    }
+
+    @Test fun `resolveCompanionPath handles nested root and bare paths`() {
+        val siblings = listOf("vol1.cbz", "COVER.JPG")
+        assertEquals("/comics/COVER.JPG", TransportCoverFetcher.resolveCompanionPath("/comics/vol1.cbz", siblings))
+        assertEquals("/COVER.JPG", TransportCoverFetcher.resolveCompanionPath("/vol1.cbz", siblings))
+        assertEquals("COVER.JPG", TransportCoverFetcher.resolveCompanionPath("vol1.cbz", siblings))
+        assertEquals(null, TransportCoverFetcher.resolveCompanionPath("/comics/vol1.cbz", listOf("vol1.cbz")))
+    }
+
+    @Test fun `companionCoverBytes reads exact bytes and closes transport`() = runTest {
+        val expected = ZipBytes.pageBytes(7, 1024)
+        val transport = FakeRangeTransport(expected)
+        var seenPath = ""
+        val fetcher = TransportCoverFetcher { _, path ->
+            seenPath = path
+            transport
+        }
+        val actual = fetcher.companionCoverBytes("nas", "/comics/Cover.jpg")
+        assertEquals("/comics/Cover.jpg", seenPath)
+        assertTrue(actual.contentEquals(expected))
+        assertEquals(1, transport.ranges.size)
+        assertEquals(1, transport.closes)
+    }
+
+    @Test fun `companionCoverBytes refuses oversized file without reading body`() = runTest {
+        val bytes = ZipBytes.pageBytes(9, 2048)
+        val transport = FakeRangeTransport(bytes)
+        val fetcher = TransportCoverFetcher { _, _ -> transport }
+        try {
+            fetcher.companionCoverBytes("nas", "/comics/cover.jpg", maxBytes = 128)
+            fail("expected IOException")
+        } catch (expected: IOException) {
+            assertTrue(expected.message?.contains("too large") == true)
+        }
+        assertEquals(0, transport.ranges.size)
+        assertEquals(1, transport.closes)
+    }
+
+    @Test fun `companionCoverBytes refuses empty file`() = runTest {
+        val transport = FakeRangeTransport(ByteArray(0))
+        val fetcher = TransportCoverFetcher { _, _ -> transport }
+        try {
+            fetcher.companionCoverBytes("nas", "/comics/cover.jpg")
+            fail("expected IOException")
+        } catch (expected: IOException) {
+            assertTrue(expected.message?.contains("empty") == true)
+        }
+        assertEquals(0, transport.ranges.size)
+        assertEquals(1, transport.closes)
+    }
+
+    @Test fun `coverBytes fetches only first image range without downloading full book`() = runTest {
+        val coverData = ZipBytes.pageBytes(11, 2048)
+        // Deterministic incompressible payload (~2 MiB) so reading only the header/CD/cover
+        // blocks (two 256 KiB blocks) stays well below half the archive size.
+        val rng = java.util.Random(42L)
+        val largePage = ByteArray(2 * 1024 * 1024).also(rng::nextBytes)
+        val archive = ZipBytes.cbz(
+            "001.jpg" to coverData,
+            "002.jpg" to largePage,
+        )
+        val transport = FakeRangeTransport(archive)
+        val fetcher = TransportCoverFetcher { _, _ -> transport }
+
+        val cover = fetcher.coverBytes("nas", "/comics/huge.cbz")
+        assertTrue(cover.contentEquals(coverData))
+        assertTrue(
+            "Expected range read well below full archive size (${transport.bytesServed} vs ${archive.size})",
+            transport.bytesServed < archive.size / 2,
+        )
+        assertEquals(1, transport.closes)
+    }
+
     private companion object {
         const val EOCD_CD_OFFSET = 16
         const val CENTRAL_COMP_SIZE = 20

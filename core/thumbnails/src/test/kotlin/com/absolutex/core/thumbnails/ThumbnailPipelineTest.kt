@@ -233,6 +233,57 @@ class ThumbnailPipelineTest {
         assertEquals(1, siblingSource.reads.get())
     }
 
+    @Test fun `lazy fetcher hits disk cache with zero fetcher invocations`() = runTest {
+        val png = testPngBytes(64, 32)
+        val firstCalls = AtomicInteger(0)
+        val first = pipeline().load(request(0)) {
+            firstCalls.incrementAndGet()
+            png
+        }
+        assertEquals(1, firstCalls.get())
+        assertEquals(ThumbRequest.BUCKET_SMALL, first.width)
+
+        // Fresh pipeline has empty memory cache, so this strictly proves disk hit skips fetcher().
+        val secondCalls = AtomicInteger(0)
+        val second = pipeline().load(request(0)) {
+            secondCalls.incrementAndGet()
+            png
+        }
+        assertEquals(0, secondCalls.get())
+        assertEquals(ThumbRequest.BUCKET_SMALL, second.width)
+
+        val stored = File(tmp.root, "thumbs").listFiles()!!.first { it.extension == "thumb" }.readBytes()
+        assertEquals("RIFF", String(stored, 0, 4, Charsets.US_ASCII))
+        assertEquals("WEBP", String(stored, 8, 4, Charsets.US_ASCII))
+    }
+
+    @Test fun `two concurrent lazy loads of the same request invoke fetcher once`() = runTest {
+        val png = testPngBytes(64, 32)
+        val gate = CountDownLatch(1)
+        val entered = CountDownLatch(1)
+        val calls = AtomicInteger(0)
+        val thumbs = pipeline()
+
+        val first = async(Dispatchers.IO) {
+            thumbs.load(request(0)) {
+                calls.incrementAndGet()
+                entered.countDown()
+                gate.await()
+                png
+            }
+        }
+        withContext(Dispatchers.IO) { entered.await() }
+        val second = async(Dispatchers.IO) {
+            thumbs.load(request(0)) {
+                calls.incrementAndGet()
+                png
+            }
+        }
+        gate.countDown()
+        assertSame(first.await(), second.await())
+        assertEquals(1, calls.get())
+    }
+
     private class FakeSource(
         private val blobs: Map<Int, ByteArray>,
         val reads: AtomicInteger = AtomicInteger(0),
