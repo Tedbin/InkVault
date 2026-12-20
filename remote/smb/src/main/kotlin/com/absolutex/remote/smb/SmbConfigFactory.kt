@@ -29,8 +29,13 @@ internal object SmbConfigFactory {
     // wire round trips instead of slicing at 64 KiB.
     private const val SMB_BUFFER_SIZE_BYTES = 1024 * 1024
 
-    fun build(allowUnsigned: Boolean): SmbConfig {
+    fun build(allowUnsigned: Boolean): SmbConfig = build(
+        if (allowUnsigned) SmbSecurityMode.COMPAT_UNSIGNED else SmbSecurityMode.ENCRYPTED_SMB3,
+    )
+
+    fun build(securityMode: SmbSecurityMode): SmbConfig {
         val builder = SmbConfig.builder()
+            .withSecurityProvider(HybridAndroidSecurityProvider())
             .withSocketFactory(TimeoutSocketFactory(CONNECT_TIMEOUT_MS))
             .withTimeout(SYNC_TIMEOUT_SECONDS, TimeUnit.SECONDS)
             .withSoTimeout(SOCKET_TIMEOUT_SECONDS, TimeUnit.SECONDS)
@@ -39,8 +44,25 @@ internal object SmbConfigFactory {
             .withTransactTimeout(SYNC_TIMEOUT_SECONDS, TimeUnit.SECONDS)
             .withBufferSize(SMB_BUFFER_SIZE_BYTES)
             .withMultiProtocolNegotiate(true)
-        if (allowUnsigned) {
-            builder.withDialects(
+        when (securityMode) {
+            SmbSecurityMode.ENCRYPTED_SMB3 -> builder.withDialects(
+                SMB2Dialect.SMB_3_0,
+                SMB2Dialect.SMB_3_0_2,
+                SMB2Dialect.SMB_3_1_1,
+            )
+                .withSigningRequired(true)
+                .withEncryptData(true)
+
+            SmbSecurityMode.COMPAT_SIGNED -> builder.withDialects(
+                SMB2Dialect.SMB_2_1,
+                SMB2Dialect.SMB_3_0,
+                SMB2Dialect.SMB_3_0_2,
+                SMB2Dialect.SMB_3_1_1,
+            )
+                .withSigningRequired(true)
+                .withEncryptData(false)
+
+            SmbSecurityMode.COMPAT_UNSIGNED -> builder.withDialects(
                 SMB2Dialect.SMB_2_1,
                 SMB2Dialect.SMB_3_0,
                 SMB2Dialect.SMB_3_0_2,
@@ -48,14 +70,6 @@ internal object SmbConfigFactory {
             )
                 .withSigningRequired(false)
                 .withEncryptData(false)
-        } else {
-            builder.withDialects(
-                SMB2Dialect.SMB_3_0,
-                SMB2Dialect.SMB_3_0_2,
-                SMB2Dialect.SMB_3_1_1,
-            )
-                .withSigningRequired(true)
-                .withEncryptData(true)
         }
         return builder.build()
     }

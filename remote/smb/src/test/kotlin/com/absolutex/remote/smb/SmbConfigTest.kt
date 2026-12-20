@@ -59,6 +59,45 @@ class SmbConfigTest {
         assertTrue(SmbConfigFactory.build(allowUnsigned = true).socketFactory is TimeoutSocketFactory)
     }
 
+    @Test fun `security modes map to expected dialects signing and encryption`() {
+        val encrypted = SmbConfigFactory.build(SmbSecurityMode.ENCRYPTED_SMB3)
+        assertEquals(
+            setOf(SMB2Dialect.SMB_3_0, SMB2Dialect.SMB_3_0_2, SMB2Dialect.SMB_3_1_1),
+            encrypted.supportedDialects,
+        )
+        assertTrue(encrypted.isSigningRequired)
+        assertTrue(encrypted.isEncryptData)
+        assertTrue(encrypted.securityProvider is HybridAndroidSecurityProvider)
+
+        val compatSigned = SmbConfigFactory.build(SmbSecurityMode.COMPAT_SIGNED)
+        assertEquals(
+            setOf(
+                SMB2Dialect.SMB_2_1,
+                SMB2Dialect.SMB_3_0,
+                SMB2Dialect.SMB_3_0_2,
+                SMB2Dialect.SMB_3_1_1,
+            ),
+            compatSigned.supportedDialects,
+        )
+        assertTrue(compatSigned.isSigningRequired)
+        assertFalse(compatSigned.isEncryptData)
+        assertTrue(compatSigned.securityProvider is HybridAndroidSecurityProvider)
+
+        val compatUnsigned = SmbConfigFactory.build(SmbSecurityMode.COMPAT_UNSIGNED)
+        assertEquals(
+            setOf(
+                SMB2Dialect.SMB_2_1,
+                SMB2Dialect.SMB_3_0,
+                SMB2Dialect.SMB_3_0_2,
+                SMB2Dialect.SMB_3_1_1,
+            ),
+            compatUnsigned.supportedDialects,
+        )
+        assertFalse(compatUnsigned.isSigningRequired)
+        assertFalse(compatUnsigned.isEncryptData)
+        assertTrue(compatUnsigned.securityProvider is HybridAndroidSecurityProvider)
+    }
+
     private class RecordingSocket : Socket() {
         var connectTimeoutMs = -1
         var endpoint: SocketAddress? = null

@@ -79,7 +79,11 @@ class SmbjTransport(
     private fun finishEstablish(task: EstablishTask) {
         var password: CharArray? = null
         try {
-            password = storedPassword(credentials, credentialAlias)
+            password = if (location.isGuest) {
+                CharArray(0)
+            } else {
+                storedPassword(credentials, credentialAlias)
+            }
             installEstablished(connector.connect(password))
             synchronized(guard) { staleCredentials = false }
         } catch (e: IOException) {
@@ -305,13 +309,16 @@ class SmbjConnector(private val location: SmbLocation) : SmbConnector {
 
     @Suppress("TooGenericExceptionCaught")
     override fun connect(password: CharArray): SmbConnection {
-        val config = SmbConfigFactory.build(location.allowUnsigned)
+        val config = SmbConfigFactory.build(location.securityMode)
         val created = SMBClient(config)
         try {
             val connection = created.connect(location.host, location.port)
-            val session = connection.authenticate(
-                AuthenticationContext(location.username, password, null),
-            )
+            val authContext = if (location.isGuest) {
+                AuthenticationContext.guest()
+            } else {
+                AuthenticationContext(location.username, password, null)
+            }
+            val session = connection.authenticate(authContext)
             val share = session.connectShare(location.share) as DiskShare
             return SmbjConnection(share, created)
         } catch (e: IOException) {
@@ -398,10 +405,12 @@ internal fun mapSmbEntries(
     if (!isListableName(name)) {
         null
     } else {
+        val lastModifiedMs = info.lastWriteTime?.toEpochMillis()?.coerceAtLeast(0L) ?: 0L
         SmbEntry(
             name = name,
             isDirectory = info.fileAttributes and DIRECTORY_ATTRIBUTE_MASK != 0L,
             sizeBytes = info.endOfFile,
+            lastModifiedMs = lastModifiedMs,
         )
     }
 }

@@ -67,7 +67,12 @@ class SmbListTest {
      * bytecode (endOfFile eighth, fileAttributes tenth), and the round-trip assertions
      * below would fail loudly if a smbj upgrade ever reordered them.
      */
-    private fun smbRow(name: String, isDirectory: Boolean, size: Long): FileIdBothDirectoryInformation {
+    private fun smbRow(
+        name: String,
+        isDirectory: Boolean,
+        size: Long,
+        lastWriteTime: FileTime? = null,
+    ): FileIdBothDirectoryInformation {
         val ctor = FileIdBothDirectoryInformation::class.java.getDeclaredConstructor(
             java.lang.Long.TYPE,
             java.lang.Long.TYPE,
@@ -86,7 +91,7 @@ class SmbListTest {
         ctor.isAccessible = true
         val attributes = if (isDirectory) DIRECTORY_BIT else ARCHIVE_BIT
         return ctor.newInstance(
-            0L, 0L, name, null, null, null, null, size, size, attributes, 0L, "", 0L,
+            0L, 0L, name, null, null, lastWriteTime, null, size, size, attributes, 0L, "", 0L,
         ) as FileIdBothDirectoryInformation
     }
 
@@ -99,6 +104,25 @@ class SmbListTest {
         )
         assertEquals(
             listOf(SmbEntry("comics", true, 0L), SmbEntry("book.cbz", false, 4096L)),
+            mapped,
+        )
+    }
+
+    @Test fun `mapping extracts lastWriteTime epoch millis and clamps negative values`() {
+        val expectedMs = 1_700_000_000_000L
+        val mapped = mapSmbEntries(
+            listOf(
+                smbRow("recent.cbz", false, 128L, FileTime.ofEpochMillis(expectedMs)),
+                smbRow("nulltime.cbz", false, 64L, null),
+                smbRow("preepoch.cbz", false, 32L, FileTime.ofEpochMillis(-5_000L)),
+            ),
+        )
+        assertEquals(
+            listOf(
+                SmbEntry("recent.cbz", false, 128L, lastModifiedMs = expectedMs),
+                SmbEntry("nulltime.cbz", false, 64L, lastModifiedMs = 0L),
+                SmbEntry("preepoch.cbz", false, 32L, lastModifiedMs = 0L),
+            ),
             mapped,
         )
     }
