@@ -786,6 +786,14 @@ private suspend fun openRemote(
                 throw t
             }
         }
+        // ponytail: reflowable text EPUB handoff into local L2 cache + TextEpubReader lands with
+        // M3a offline copy routing; close the transport cleanly here so no SMB handle leaks.
+        is RemoteOpenResult.ReadyTextEpub -> {
+            withContext(NonCancellable + DecodeDispatchers.extract) {
+                runCatching { result.close() }
+            }
+            throw IOException("reflowable text EPUB requires cached handoff: ${result.displayName}")
+        }
         is RemoteOpenResult.DownloadRequired -> throw IOException(result.reason)
     }
 

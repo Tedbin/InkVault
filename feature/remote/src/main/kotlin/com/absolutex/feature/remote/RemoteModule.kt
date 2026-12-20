@@ -111,6 +111,7 @@ object RemoteModule {
                     val handle: java.io.Closeable? = when (val result = opened) {
                         is RemoteOpenResult.Ready -> result.source
                         is RemoteOpenResult.ReadyPdf -> result
+                        is RemoteOpenResult.ReadyTextEpub -> result
                         else -> null
                     }
                     handle?.let { toClose ->

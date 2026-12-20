@@ -1,0 +1,107 @@
+{
+  "milestone": "m2a",
+  "git_sha": "25911c4fbd3a01daf7e1a65eb2f86ad211c9bc67",
+  "base_ref": "ckpt/m1",
+  "timestamp_utc": "2026-12-20T01:46:35Z",
+  "skip_gradle": false,
+  "overall_passed": true,
+  "anti_cheat": {
+    "passed": true,
+    "golden_tamper": false,
+    "test_or_threshold_tamper": false,
+    "conflict_markers": false,
+    "allow_golden_update": false,
+    "allow_test_removal": false,
+    "violations": []
+  },
+  "checks": [
+    {
+      "name": "anti-cheat:conflict-markers",
+      "command": "git grep -nE conflict-markers (ci.yml parity)",
+      "passed": true,
+      "exit_code": 0,
+      "duration_ms": 37,
+      "output_tail": "OK: zero conflict markers in tracked workspace files"
+    },
+    {
+      "name": "anti-cheat:golden-tamper",
+      "command": "git diff --no-renames --name-status ckpt/m1 (golden PNG guard)",
+      "passed": true,
+      "exit_code": 0,
+      "duration_ms": 5,
+      "output_tail": "OK: no tracked golden PNGs modified or deleted"
+    },
+    {
+      "name": "anti-cheat:test-or-threshold-tamper",
+      "command": "git diff ckpt/m1 (@Test count & tools/check-*.py AST threshold guard)",
+      "passed": true,
+      "exit_code": 0,
+      "duration_ms": 17,
+      "output_tail": "OK: @Test delta 0 -> 22; gate thresholds intact"
+    },
+    {
+      "name": "hygiene:no-module-dropped",
+      "command": "git diff ckpt/m1 -- settings.gradle.kts",
+      "passed": true,
+      "exit_code": 0,
+      "duration_ms": 1,
+      "output_tail": "OK: settings.gradle.kts module includes intact"
+    },
+    {
+      "name": "hygiene:check-strings",
+      "command": "/usr/sbin/python3 tools/check-strings.py",
+      "passed": true,
+      "exit_code": 0,
+      "duration_ms": 119,
+      "output_tail": "OK: 125 UI source file(s), no new hardcoded strings (1 baselined)"
+    },
+    {
+      "name": "hygiene:check-translations",
+      "command": "/usr/sbin/python3 tools/check-translations.py",
+      "passed": true,
+      "exit_code": 0,
+      "duration_ms": 59,
+      "output_tail": "OK: 8 English source(s), no translated locales yet — nothing to compare, and that is the expected state before milestone 5. 20 locale(s) tracked: 1 source, 0 reviewed, 0 draft, 19 planned."
+    },
+    {
+      "name": "hygiene:check-schemas",
+      "command": "/usr/sbin/python3 tools/check-schemas.py",
+      "passed": true,
+      "exit_code": 0,
+      "duration_ms": 91,
+      "output_tail": "OK: 1 database(s), 9 exported schema(s) present and tracked by git"
+    },
+    {
+      "name": "hygiene:check-licenses",
+      "command": "/usr/sbin/python3 tools/check-licenses.py",
+      "passed": true,
+      "exit_code": 0,
+      "duration_ms": 295,
+      "output_tail": "OK: licence compliance verified — 59 Gradle catalog entries (351 cached POMs + 16 allowlist-only), 3 CMake FetchContent targets, 17 LICENSES.md components, Cargo: 8 crates; 0 GPL/LGPL/AGPL/SSPL violations."
+    },
+    {
+      "name": "hygiene:setup-ci-samba",
+      "command": "/usr/sbin/python3 tools/setup-ci-samba.py --self-test",
+      "passed": true,
+      "exit_code": 0,
+      "duration_ms": 308,
+      "output_tail": "smbd binary not installed; config & corpus staging verified"
+    },
+    {
+      "name": "cargo:m2a-workspace-tests",
+      "command": "cargo test --manifest-path native/absx-vfs/Cargo.toml --workspace",
+      "passed": true,
+      "exit_code": 0,
+      "duration_ms": 143,
+      "output_tail": "\ntest result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n     Running unittests src/lib.rs (native/absx-vfs/target/debug/deps/absx_vfs_capi-4493e966a53cbc1f)\n\nrunning 2 tests\ntest tests::capi_null_pointers_are_safe ... ok\ntest tests::capi_round_trip_read_cache_prefetch_metrics_and_close ... ok\n\ntest result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s\n\n     Running unittests src/lib.rs (native/absx-vfs/target/debug/deps/absx_vfs_jni-443340b5116a3fc4)\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n   Doc-tests absx_cache\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n   Doc-tests absx_container\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n   Doc-tests absx_vfs_capi\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n   Doc-tests absx_vfs_jni\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s"
+    },
+    {
+      "name": "gradle:m2a-unit-tests",
+      "command": "./gradlew --continue :core:vfs:testDebugUnitTest :source:libarchive:testDebugUnitTest :source:epub:test :remote:core:test",
+      "passed": true,
+      "exit_code": 0,
+      "duration_ms": 1620,
+      "output_tail": "> Task :source:libarchive:generateDebugRFile UP-TO-DATE\n> Task :source:epub:compileKotlin UP-TO-DATE\n> Task :source:epub:compileJava NO-SOURCE\n> Task :source:epub:classes UP-TO-DATE\n> Task :source:epub:jar UP-TO-DATE\n> Task :source:libarchive:generateDebugUnitTestStubRFile FROM-CACHE\n> Task :remote:core:compileKotlin UP-TO-DATE\n> Task :remote:core:compileJava NO-SOURCE\n> Task :remote:core:classes UP-TO-DATE\n> Task :remote:core:jar UP-TO-DATE\n> Task :source:epub:compileTestKotlin UP-TO-DATE\n> Task :source:epub:compileTestJava NO-SOURCE\n> Task :source:epub:testClasses UP-TO-DATE\n> Task :source:epub:test UP-TO-DATE\n> Task :remote:core:compileTestKotlin UP-TO-DATE\n> Task :core:vfs:compileDebugKotlin UP-TO-DATE\n> Task :core:vfs:compileDebugJavaWithJavac NO-SOURCE\n> Task :remote:core:compileTestJava NO-SOURCE\n> Task :remote:core:testClasses UP-TO-DATE\n> Task :core:vfs:bundleLibRuntimeToJarDebug UP-TO-DATE\n> Task :core:vfs:bundleLibCompileToJarDebug UP-TO-DATE\n> Task :core:vfs:processDebugJavaRes UP-TO-DATE\n> Task :remote:core:test UP-TO-DATE\n> Task :core:vfs:compileDebugUnitTestKotlin UP-TO-DATE\n> Task :core:vfs:compileDebugUnitTestJavaWithJavac NO-SOURCE\n> Task :core:vfs:processDebugUnitTestJavaRes UP-TO-DATE\n> Task :core:vfs:testDebugUnitTest UP-TO-DATE\n> Task :source:libarchive:compileDebugKotlin FROM-CACHE\n> Task :source:libarchive:compileDebugJavaWithJavac NO-SOURCE\n> Task :source:libarchive:processDebugJavaRes UP-TO-DATE\n> Task :source:libarchive:bundleLibCompileToJarDebug\n> Task :source:libarchive:bundleLibRuntimeToJarDebug\n> Task :source:libarchive:compileDebugUnitTestKotlin FROM-CACHE\n> Task :source:libarchive:compileDebugUnitTestJavaWithJavac NO-SOURCE\n> Task :source:libarchive:processDebugUnitTestJavaRes\n> Task :source:libarchive:testDebugUnitTest FROM-CACHE\n\nBUILD SUCCESSFUL in 1s\n42 actionable tasks: 3 executed, 5 from cache, 34 up-to-date\nConfiguration cache entry stored."
+    }
+  ]
+}

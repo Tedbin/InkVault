@@ -15,7 +15,7 @@
 | `ckpt/m0` | **M0**：CI、Roborazzi、Samba 容器与防作弊底座 | `DONE` | `ckpt/plan-v2` | 1 Seam + 3 Lanes | `ckpt/m0` | `docs/checkpoints/m0-report.json` |
 | `ckpt/m1` | **M1**：连接池、硬件 GCM、封面 LIFO 与 PDF 倍率快赢 | `DONE` | `ckpt/m0` | 1 Seam + 4 Lanes | `ckpt/m1` | `docs/checkpoints/m1-report.json` |
 | `ckpt/spike-smb` | **Spike**：`SMBJ Async+GCM` vs `smb-rs` 实测裁决 | `PENDING` | `ckpt/m1` | 2 Lanes + Lead 裁决 | — | `docs/adr/0001-smb-transport-engine.md` |
-| `ckpt/m2a` | **M2a**：掉电安全 `SparseCache` 与 7 格式流式管线 | `PENDING` | `ckpt/m1` | 1 Seam + 3 Lanes | — | `docs/checkpoints/m2a-report.json` |
+| `ckpt/m2a` | **M2a**：掉电安全 `SparseCache` 与 7 格式流式管线 | `DONE` | `ckpt/m1` | 1 Seam + 3 Lanes | `ckpt/m2a` | `docs/checkpoints/m2a-report.json` |
 | `ckpt/m2b` | **M2b**：PDF `FPDFAvail` 锁外拉块与 `IFSDK_PAUSE` 抢占 | `PENDING` | `ckpt/m2a` | 2 Lanes | — | `docs/checkpoints/m2b-report.json` |
 | `ckpt/m2c` | **M2c**（条件）：Rust `absx-smb` 合入与 Feature Flag | `CONDITIONAL` | `ckpt/spike-smb` (净胜≥30%) & `ckpt/m2a` | 2 Lanes | — | `docs/checkpoints/m2c-report.json` |
 | `ckpt/m3a` | **M3a**：Room v10 整体迁移、Scan Safety 与离线转正 | `PENDING` | `ckpt/m2a` | 1 Seam + 3 Lanes | — | `docs/checkpoints/m3a-report.json` |
