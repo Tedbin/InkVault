@@ -192,7 +192,7 @@ jobs:
           distribution: temurin
           java-version: '21'
 
-      - uses: gradle/actions/setup-gradle@v6.3.0
+      - uses: gradle/actions/setup-gradle@v6.5.0
 
       - name: Verify Roborazzi snapshots
         run: ./gradlew --continue :core:ui:verifyRoborazziDebug :feature:remote:verifyRoborazziDebug
@@ -226,7 +226,7 @@ jobs:
           # here only creates a way for CI and local builds to disagree.
           java-version: '21'
 
-      - uses: gradle/actions/setup-gradle@v6.3.0
+      - uses: gradle/actions/setup-gradle@v6.5.0
 
       # Best effort, one package at a time.
       #

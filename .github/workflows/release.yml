@@ -95,7 +95,7 @@ jobs:
           distribution: temurin
           java-version: '21'
 
-      - uses: gradle/actions/setup-gradle@v6.3.0
+      - uses: gradle/actions/setup-gradle@v6.5.0
         with:
           # A release is built from a clean cache: nothing a PR build wrote can end up in it.
           cache-read-only: true

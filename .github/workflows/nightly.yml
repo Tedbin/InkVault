@@ -24,7 +24,7 @@ jobs:
           distribution: temurin
           java-version: '21'
 
-      - uses: gradle/actions/setup-gradle@v6.3.0
+      - uses: gradle/actions/setup-gradle@v6.5.0
 
       - name: Assemble Debug APK (arm64-v8a)
         run: ./gradlew :app:assembleDebug
