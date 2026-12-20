@@ -32,6 +32,8 @@ dependencies {
     // note in the wiring PR). JUnit + Robolectric + MockWebServer are test-only.
     testImplementation(libs.junit)
     testImplementation(libs.robolectric)
+    testImplementation(libs.androidx.test.core)
+    testImplementation(libs.room.runtime)
     testImplementation(libs.mockwebserver3)
     testImplementation(libs.kotlinx.coroutines.test)
 }
