@@ -992,7 +992,7 @@ def start_samba(
     _provision_smb_user(smb_conf, smb_user, manifest["password"], prefix, env)
 
     stdio_log_path = workdir / "log" / "smbd-stdio.log"
-    cmd = [*prefix, smbd, "-F", "-S", "--no-process-group", "-s", str(smb_conf)]
+    cmd = [*prefix, smbd, "-F", "--debug-stdout", "--no-process-group", "-s", str(smb_conf)]
     with stdio_log_path.open("ab") as log_fh:
         proc = subprocess.Popen(
             cmd,
