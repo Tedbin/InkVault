@@ -36,7 +36,7 @@ jobs:
         run: ./gradlew --continue $RECORD_TASKS
 
       - name: Upload recorded golden PNGs
-        uses: actions/upload-artifact@v7.0.1
+        uses: actions/upload-artifact@v7.0.2
         with:
           name: roborazzi-goldens
           path: '**/src/test/snapshots/*.png'
