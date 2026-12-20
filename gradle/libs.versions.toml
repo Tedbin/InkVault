@@ -12,7 +12,7 @@ kotlin               = "2.4.20"
 # KSP/Room/Hilt wiring is proved by ./gradlew :core:data:kspDebugKotlin (see phase-4 PR).
 ksp                  = "2.3.12"         # KSP moved to independent versioning; no longer <kotlin>-<ksp>
 composeBom           = "2026.08.00"     # Compose 1.12
-hilt                 = "2.60.1"
+hilt                 = "2.61"
 androidxHilt         = "1.4.0"
 room                 = "2.8.5"
 datastore            = "1.2.1"
