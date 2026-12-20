@@ -175,7 +175,7 @@ class BrowseViewModelTest {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T = vm as T
         }
-        return ViewModelProvider(viewModelStore, factory)["vm_", BrowseViewModel::class.java]
+        return ViewModelProvider(viewModelStore, factory)["vm_" + (vmKeySeq++), BrowseViewModel::class.java]
     }
 
     private fun handle(serverId: String = "srv-1", path: String? = null): SavedStateHandle =
