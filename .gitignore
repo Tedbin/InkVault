@@ -24,3 +24,6 @@ __pycache__/
 # Kotlin compiler session state: regenerated per build, and the .salive files are named
 # after a content hash, so committing one adds a new file on every machine that builds.
 /.kotlin/
+
+# Rust build outputs
+native/*/target/

@@ -1,0 +1,13 @@
+[package]
+name = "absx-vfs-jni"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+crate-type = ["rlib", "cdylib"]
+
+[dependencies]
+absx-cache = { path = "../absx-cache" }
+absx-container = { path = "../absx-container" }
+absx-vfs-capi = { path = "../absx-vfs-capi" }
