@@ -4,7 +4,7 @@
 
 [versions]
 agp                  = "9.4.0"          # Sept 2026, latest stable
-kotlin               = "2.4.20"
+kotlin               = "2.5.0"
 # Phase 4 verification (2026-09-15, Maven Central + KSP GitHub releases): 2.3.12 is the
 # newest KSP published and no 2.4.x KSP line exists yet, so there is nothing newer to
 # upgrade to for Kotlin 2.4.20. Kept deliberately; re-check with:
