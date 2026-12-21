@@ -39,6 +39,7 @@ internal fun <T : Any> OverlaySheet(
     onClose: () -> Unit,
     onGone: () -> Unit = {},
     fromEnd: Boolean = false,
+    backEnabled: Boolean = true,
     content: @Composable (value: T, isExiting: Boolean) -> Unit,
 ) {
     var shown by remember { mutableStateOf(value) }
@@ -59,7 +60,7 @@ internal fun <T : Any> OverlaySheet(
         }
     }
 
-    PredictiveBackHandler(enabled = value != null) { gesture ->
+    PredictiveBackHandler(enabled = value != null && backEnabled) { gesture ->
         try {
             gesture.collect { event ->
                 swipeDirection = if (event.swipeEdge == BackEventCompat.EDGE_RIGHT) -1f else 1f

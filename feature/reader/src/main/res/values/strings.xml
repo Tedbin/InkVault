@@ -160,4 +160,7 @@
     <string name="reader_search_copy">Copy snippet</string>
     <string name="reader_search_no_results">No matches</string>
     <string name="reader_search_match_count">%1$d / %2$d</string>
+    <string name="reader_page_network_timeout">Network timed out while loading this page</string>
+    <string name="reader_page_decode_error">Couldn’t decode this page</string>
+    <string name="reader_double_landscape_hint">Dual-page spread automatically activates in landscape.</string>
 </resources>

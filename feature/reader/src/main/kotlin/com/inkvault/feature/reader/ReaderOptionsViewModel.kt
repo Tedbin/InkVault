@@ -10,6 +10,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import android.content.res.Configuration
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -222,6 +223,14 @@ internal fun BookOptionsRow(
         ) {
             vm.setSpreadShiftOffset(!prefs.spreadShiftOffset)
         }
+    }
+    val isPortrait = LocalConfiguration.current.orientation != Configuration.ORIENTATION_LANDSCAPE
+    if (isPortrait && (prefs.pageLayout == PageLayout.DOUBLE || prefs.pageLayout == PageLayout.DOUBLE_WITH_COVER)) {
+        Text(
+            text = stringResource(R.string.reader_double_landscape_hint),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
     val labelStyle = MaterialTheme.typography.labelMedium
     val labelColor = MaterialTheme.colorScheme.onSurfaceVariant

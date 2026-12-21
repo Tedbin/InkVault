@@ -107,6 +107,14 @@ class PdfDocument private constructor(
         }
     }
 
+    override fun cancelPending() {
+        lifecycle.read {
+            if (!closed && handle != 0L) {
+                Pdfium.nativeCancel(handle)
+            }
+        }
+    }
+
     override fun close() = lifecycle.write {
         if (!closed) {
             closed = true

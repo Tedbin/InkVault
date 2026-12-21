@@ -28,6 +28,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.foundation.focusable
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import android.app.Activity
 import android.graphics.Bitmap
@@ -69,6 +70,7 @@ import androidx.compose.material3.TextButton
 import com.inkvault.model.TocEntry
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -136,6 +138,8 @@ fun ReaderScreen(
     isExiting: Boolean = false,
     /** Optional back handler override for unified overlay/navigation exit (#25). */
     onBack: (() -> Unit)? = null,
+    /** Reports whether the reader HUD chrome is currently visible so outer Back defers (#56). */
+    onChromeVisibleChanged: ((Boolean) -> Unit)? = null,
     vm: ReaderViewModel = hiltViewModel(),
 ) {
     val ui by vm.ui.collectAsStateWithLifecycle()
@@ -168,6 +172,16 @@ fun ReaderScreen(
     }
 
     LaunchedEffect(uri) { vm.open(uri) }
+    LaunchedEffect(chromeState.value) { onChromeVisibleChanged?.invoke(chromeState.value) }
+    DisposableEffect(Unit) { onDispose { onChromeVisibleChanged?.invoke(false) } }
+    // Allow immediate non-blocking Back exit while a slow remote PDF is still loading or errored (#56).
+    BackHandler(
+        enabled = onBack != null && !ui.passwordRequired &&
+            (ui.loading || ui.error != null || ui.pageCount == 0),
+    ) {
+        vm.closeBook()
+        onBack?.invoke()
+    }
 
     Box(
         modifier
@@ -366,11 +380,13 @@ private fun Pages(
             )
         }
     }
+    // Isolate integer page index from fractional pager scroll offset so Pages does not recompose every frame (#56).
+    val currentPageIndex by remember(pagerState) { derivedStateOf { pagerState.currentPage } }
     // A zoomed or overflowing page owns its drags and turns itself at the edge (see PageCanvas).
-    val scrollable = Spreads.at(spreads, pagerState.currentPage).none { locks[it] == true }
+    val scrollable = Spreads.at(spreads, currentPageIndex).none { locks[it] == true }
     Box(Modifier.fillMaxSize().then(keys)) {
         ReaderPager(flow, pagerState, scrollable, page)
-        val activeSpread = Spreads.at(spreads, pagerState.currentPage)
+        val activeSpread = Spreads.at(spreads, currentPageIndex)
         ReaderChrome(
             visible = chrome, page = activeSpread.first, pageCount = pageCount,
             title = title, onSettings = onSettings, onSeek = jump, onDismiss = { chrome = false },
@@ -733,8 +749,11 @@ private fun PageSlotContent(
         }
     }
     val upscaler = rememberUpscaler(vm)
+    val failedPages by vm.failedPages.collectAsStateWithLifecycle()
+    val failedReasons by vm.failedPageReasons.collectAsStateWithLifecycle()
+    val pageFailed = index in failedPages
     when {
-        img != null -> PageCanvas(
+        img != null && !pageFailed -> PageCanvas(
             page = img,
             modifier = Modifier.darkPages(dark),
             pageIndex = index,
@@ -781,8 +800,16 @@ private fun PageSlotContent(
                 .padding(24.dp),
             contentAlignment = Alignment.Center,
         ) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(stringResource(R.string.reader_page_unreadable), color = Color.White)
+            val errorRes = when (failedReasons[index]) {
+                PageReadError.NETWORK_TIMEOUT -> R.string.reader_page_network_timeout
+                PageReadError.DECODE_ERROR -> R.string.reader_page_decode_error
+                null -> R.string.reader_page_unreadable
+            }
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text(stringResource(errorRes), color = Color.White)
                 Button(onClick = onInvalidate) {
                     Text(stringResource(R.string.reader_retry))
                 }

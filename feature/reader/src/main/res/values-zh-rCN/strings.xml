@@ -150,4 +150,7 @@
     <string name="reader_search_copy">复制文本片段</string>
     <string name="reader_search_no_results">无匹配结果</string>
     <string name="reader_search_match_count">%1$d / %2$d</string>
+    <string name="reader_page_network_timeout">加载此页时网络超时</string>
+    <string name="reader_page_decode_error">此页解码失败</string>
+    <string name="reader_double_landscape_hint">双页排版将在横屏时自动生效。</string>
 </resources>

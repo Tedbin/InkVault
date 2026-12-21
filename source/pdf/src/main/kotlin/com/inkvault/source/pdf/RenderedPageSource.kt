@@ -66,6 +66,12 @@ interface RenderedPageSource : Closeable {
      */
     fun prefetchPage(pageIndex: Int) = Unit
 
+    /**
+     * Signals any in-flight native staging or rendering work to abort promptly so [close] can
+     * release native heap without waiting on background SMB round-trips (#55, #57).
+     */
+    fun cancelPending() = Unit
+
     /** Empty when the document declares no outline. */
     fun outline(): List<PdfOutlineEntry>
 }

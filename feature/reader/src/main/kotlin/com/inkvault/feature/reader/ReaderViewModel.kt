@@ -45,6 +45,7 @@ import com.inkvault.source.libarchive.WrongPasswordException
 import com.inkvault.source.pdf.PdfBlockReader
 import com.inkvault.source.pdf.PdfDocument
 import com.inkvault.source.pdf.PdfPasswordException
+import com.inkvault.source.pdf.RenderedPageSource
 import java.io.Closeable
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -72,6 +73,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withContext
 import java.io.IOException
+import java.io.InterruptedIOException
+import java.net.SocketTimeoutException
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
@@ -84,6 +87,12 @@ private const val THUMB_HEIGHT_LIMIT = 4
 
 /** Conservative pages-per-book estimate for seeding the running-max page byte budget. */
 private const val PAGES_PER_BOOK_ESTIMATE = 1000
+
+/** Classifies per-page read failures so the UI can show actionable hints (#57). */
+enum class PageReadError {
+    NETWORK_TIMEOUT,
+    DECODE_ERROR,
+}
 
 data class ReaderUiState(
     val loading: Boolean = false,
@@ -188,6 +197,9 @@ class ReaderViewModel internal constructor(
     private val _failedPages = MutableStateFlow<Set<Int>>(emptySet())
     val failedPages: StateFlow<Set<Int>> = _failedPages.asStateFlow()
 
+    private val _failedPageReasons = MutableStateFlow<Map<Int, PageReadError>>(emptyMap())
+    val failedPageReasons: StateFlow<Map<Int, PageReadError>> = _failedPageReasons.asStateFlow()
+
     val tileCache = TileCache(MemoryBudget.defaultCacheBytes(totalRamBytes))
 
     /**
@@ -203,7 +215,7 @@ class ReaderViewModel internal constructor(
         appPrefs.appPrefs
             .map { it.cacheSizeMiB }
             .distinctUntilChanged()
-            .collect { mib -> tileCache.resize(userCacheBytes(mib)) }
+            .collect { mib -> tileCache.resize(userCacheBytes(mib, totalRamBytes)) }
     }
 
     /**
@@ -391,6 +403,8 @@ class ReaderViewModel internal constructor(
         pageImages.values.forEach { runCatching { it.close() } }
         pageImages.clear()
         bases.clear()
+        _failedPages.value = emptySet()
+        _failedPageReasons.value = emptyMap()
         _ui.value = ReaderUiState(loading = true)
         openJob = viewModelScope.launch {
             // Apply the user's cache-size setting before the book opens, and keep applying it
@@ -401,7 +415,7 @@ class ReaderViewModel internal constructor(
             // as a child of the open it would keep the open job active forever — after which a
             // same-uri resubmission (the error screen's Retry, a password submit) mistakes
             // itself for a join of an open still in flight and is silently dropped.
-            cacheSizeJob = viewModelScope.applyCacheSizePref(appPrefs, tileCache)
+            cacheSizeJob = viewModelScope.applyCacheSizePref(appPrefs, tileCache, totalRamBytes)
 
             when (val attempt = openAttempt(context, bookOpener, remoteBookOpener, uri, password)) {
                 is OpenAttempt.Opened -> {
@@ -465,55 +479,73 @@ class ReaderViewModel internal constructor(
      * Staged across two pools: archive I/O on [DecodeDispatchers.extract], pixel decode on
      * [DecodeDispatchers.decode]. Only the byte[] crosses between them.
      */
-    @Suppress("TooGenericExceptionCaught", "ReturnCount")
+    @Suppress("TooGenericExceptionCaught", "ReturnCount", "CyclomaticComplexMethod")
     suspend fun pageImage(index: Int, catchOom: Boolean = true): PageImage? {
         val src = source ?: return null
         pageImages[index]?.let { return it }
 
-        val decoded = try {
-            if (src is PdfDocument) {
-                withContext(DecodeDispatchers.decode) { PdfPageImage.open(src, index) }
-            } else {
-                // Claim first: bytes staged by the prefetch window came from ONE archive
-                // walk serving several pages, so using them is the entire point. Null means
-                // this page was not in the window, or the window could not serve it, and the
-                // per-page read below is the pre-existing behaviour.
-                val staged = prefetch.takeStagedBytes(index)
-                // Interruptible: a page of a solid archive still being decoded into the cache waits
-                // for the pass, and a page the reader has moved on from must not hold this thread.
-                val bytes = staged ?: runInterruptible(DecodeDispatchers.extract) {
-                    (src as ComicSource).openPage(index).readBytes()
+        val maxAttempts = if (src is PdfDocument || sourceIsRemote) 2 else 1
+        var attempt = 0
+        var decoded: PageImage? = null
+        while (attempt < maxAttempts) {
+            attempt++
+            try {
+                decoded = if (src is PdfDocument) {
+                    withContext(DecodeDispatchers.decode) { PdfPageImage.open(src, index) }
+                } else {
+                    // Claim first: bytes staged by the prefetch window came from ONE archive
+                    // walk serving several pages, so using them is the entire point. Null means
+                    // this page was not in the window, or the window could not serve it, and the
+                    // per-page read below is the pre-existing behaviour.
+                    val staged = prefetch.takeStagedBytes(index)
+                    // Interruptible: a page of a solid archive still being decoded into the cache waits
+                    // for the pass, and a page the reader has moved on from must not hold this thread.
+                    val bytes = staged ?: runInterruptible(DecodeDispatchers.extract) {
+                        (src as ComicSource).openPage(index).readBytes()
+                    }
+                    withContext(DecodeDispatchers.decode) { PageImage.from(bytes) }
                 }
-                withContext(DecodeDispatchers.decode) { PageImage.from(bytes) }
+                break
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: IOException) {
+                if (attempt < maxAttempts && source === src) {
+                    delay(TRANSIENT_PAGE_RETRY_MS)
+                    continue
+                }
+                return recordPageFailure(index, e, sourceIsRemote, _failedPages, _failedPageReasons)
+            } catch (e: RuntimeException) {
+                return recordPageFailure(index, e, sourceIsRemote, _failedPages, _failedPageReasons)
+            } catch (e: OutOfMemoryError) {
+                shedMemoryOnOom(pageImages, bases, tileCache, settledPage)
+                if (!catchOom) throw e
+                return recordPageFailure(index, e, sourceIsRemote, _failedPages, _failedPageReasons)
             }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: IOException) {
-            return failPage(index, e)
-        } catch (e: RuntimeException) {
-            return failPage(index, e)
-        } catch (e: OutOfMemoryError) {
-            shedMemoryOnOom(pageImages, bases, tileCache, settledPage)
-            if (!catchOom) throw e
-            return failPage(index, e)
         }
+        val image = decoded ?: return null
 
         // Never cache poison: a decode with no dimensions is an unreadable page, not a page.
-        if (decoded.width <= 0 || decoded.height <= 0) {
-            runCatching { decoded.close() }
-            return failPage(index, IOException("decoded page $index has no dimensions"))
+        if (image.width <= 0 || image.height <= 0) {
+            runCatching { image.close() }
+            return recordPageFailure(
+                index,
+                IOException("decoded page $index has no dimensions"),
+                sourceIsRemote,
+                _failedPages,
+                _failedPageReasons,
+            )
         }
 
         // Another coroutine may have decoded the same page concurrently; keep the winner and
         // close the loser rather than leaking its BitmapRegionDecoder.
-        val prev = pageImages.putIfAbsent(index, decoded)
+        val prev = pageImages.putIfAbsent(index, image)
         return if (prev != null) {
-            runCatching { decoded.close() }
+            runCatching { image.close() }
             prev
         } else {
             val byteBudget = if (sourceIsRemote) MAX_RESIDENT_BYTES_REMOTE else MAX_RESIDENT_BYTES_LOCAL
             evictFarPages(pageImages, settledPage, byteBudget)
-            decoded
+            image
         }
     }
 
@@ -522,6 +554,7 @@ class ReaderViewModel internal constructor(
         pageImages.remove(index)?.let { runCatching { it.close() } }
         bases.keys.removeIf { it.page == index }
         _failedPages.value -= index
+        _failedPageReasons.value -= index
     }
 
     /**
@@ -529,16 +562,26 @@ class ReaderViewModel internal constructor(
      * runs in the ViewModel's scope, so a caller leaving composition does not waste a decode someone
      * else is about to await. A failed decode is not remembered, so a retry decodes again.
      */
+    @Suppress("TooGenericExceptionCaught")
     suspend fun baseLayer(index: Int, image: PageImage, width: Int, height: Int): Bitmap? {
         val key = BaseKey(bookId, index, width, height)
+        val remote = sourceIsRemote
+        val src = source
         val decode = bases.computeIfAbsent(key) {
             viewModelScope.async(DecodeDispatchers.decode, start = CoroutineStart.LAZY) {
-                Trace.beginSection("absx.base p=$index ${width}x$height")
-                try {
-                    runCatching { image.decodeBase(width, height) }.getOrNull()
-                } finally {
-                    Trace.endSection()
-                }
+                decodeBaseWithRetry(
+                    index = index,
+                    image = image,
+                    width = width,
+                    height = height,
+                    retryOnFailure = image is PdfPageImage || remote,
+                    stillOpen = { source === src },
+                    onFailed = { cause ->
+                        if (source === src) {
+                            recordPageFailure(index, cause, remote, _failedPages, _failedPageReasons)
+                        }
+                    },
+                )
             }
         }
         val bitmap = decode.await()
@@ -572,15 +615,50 @@ class ReaderViewModel internal constructor(
     }
 
     /**
-     * Records an unreadable page so the reader can say so instead of spinning forever (§2's
-     * "N of M readable"). CancellationException is rethrown by the callers rather than landing
-     * here: a cancelled prefetch is not a corrupt page, and swallowing it would also break
-     * structured concurrency.
+     * Releases the active book, cancels any in-flight open/render/prefetch work without blocking
+     * the main thread, and purges resident caches (#55, #56).
+     *
+     * Because [ReaderViewModel] is scoped to the host Activity, closing the reader overlay does
+     * not trigger [onCleared]; the host calls this immediately on exit so native PDFium handles
+     * and remote SMB streams are torn down off-thread instead of leaking or blocking Back.
      */
-    private fun failPage(index: Int, cause: Throwable): PageImage? {
-        Log.e(TAG, "page $index unreadable", cause)
-        _failedPages.value += index
-        return null
+    fun closeBook() {
+        openGeneration.incrementAndGet()
+        openJob?.cancel()
+        openJob = null
+        pendingProgressWrite?.cancel()
+        pendingProgressWrite = null
+        pendingProgress?.let { progress ->
+            pendingProgress = null
+            CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+                runCatching { progressDao.upsert(progress) }
+            }
+        }
+        prefetch.dropAll()
+        bases.values.forEach { it.cancel() }
+        bases.clear()
+        pageImages.values.forEach { runCatching { it.close() } }
+        pageImages.clear()
+        tileCache.clear()
+        thumbs.reset()
+        maxPageBytes.set(MemoryBudget.FLOOR_BYTES / PAGES_PER_BOOK_ESTIMATE)
+        openedUri = ""
+        openingUri = ""
+        bookId = ""
+        settledPage = 0
+        _toc.value = emptyList()
+        _failedPages.value = emptySet()
+        _failedPageReasons.value = emptyMap()
+        _ui.value = ReaderUiState()
+        val closing = source
+        source = null
+        sourceIsRemote = false
+        (closing as? RenderedPageSource)?.cancelPending()
+        if (closing != null) {
+            CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+                withContext(NonCancellable) { runCatching { closing.close() } }
+            }
+        }
     }
 
     fun onPageChanged(index: Int) {
@@ -622,30 +700,7 @@ class ReaderViewModel internal constructor(
     }
 
     override fun onCleared() {
-        // The debounced write lives in viewModelScope and dies with it, so a book closed
-        // inside the debounce window would lose its last page. Flush it detached.
-        pendingProgressWrite?.cancel()
-        pendingProgress?.let { progress ->
-            CoroutineScope(SupervisorJob() + Dispatchers.IO).launch { progressDao.upsert(progress) }
-        }
-        openJob?.cancel()
-        // cacheSizeJob lives on viewModelScope and dies with it; nothing to cancel by hand.
-        _toc.value = emptyList()
-        pageImages.values.forEach { runCatching { it.close() } }
-        pageImages.clear()
-        bases.clear()
-        tileCache.clear()
-        thumbs.reset()
-        // viewModelScope is already cancelled here and onCleared runs on Main, so a remote
-        // close gets the same detached treatment the pending progress write above does.
-        val closing = source
-        if (sourceIsRemote) {
-            CoroutineScope(SupervisorJob() + Dispatchers.IO).launch { runCatching { closing?.close() } }
-        } else {
-            runCatching { closing?.close() }
-        }
-        source = null
-        sourceIsRemote = false
+        closeBook()
         super.onCleared()
     }
 
@@ -751,13 +806,88 @@ class ReaderViewModel internal constructor(
  * [MemoryBudget.FLOOR_BYTES], which bounds the RAM-derived default rather than a value
  * the user picked. The ceiling stays MemoryBudget's.
  */
-private fun userCacheBytes(mib: Int): Long =
+private fun userCacheBytes(mib: Int, totalRamBytes: Long): Long =
     (mib.toLong() * BYTES_PER_MIB).coerceIn(
         AppPrefs.MIN_CACHE_MIB.toLong() * BYTES_PER_MIB,
-        MemoryBudget.CEILING_BYTES,
+        MemoryBudget.maxSafeCacheBytes(totalRamBytes),
     )
 
 private const val BYTES_PER_MIB = 1024L * 1024
+private const val TRANSIENT_PAGE_RETRY_MS = 150L
+
+private fun recordPageFailure(
+    index: Int,
+    cause: Throwable,
+    isRemote: Boolean,
+    failedPages: MutableStateFlow<Set<Int>>,
+    failedReasons: MutableStateFlow<Map<Int, PageReadError>>,
+): PageImage? {
+    Log.e(TAG, "page $index unreadable", cause)
+    failedReasons.value += index to classifyPageReadError(cause, isRemote)
+    failedPages.value += index
+    return null
+}
+
+/** Classifies a per-page read/decode failure into network timeout vs. decode error (#57). */
+internal fun classifyPageReadError(cause: Throwable, isRemote: Boolean): PageReadError {
+    var cursor: Throwable? = cause
+    while (cursor != null) {
+        if (cursor is SocketTimeoutException || cursor is InterruptedIOException) {
+            return PageReadError.NETWORK_TIMEOUT
+        }
+        val msg = cursor.message?.lowercase().orEmpty()
+        if (isRemote && (
+                "timeout" in msg ||
+                    "timed out" in msg ||
+                    "connection" in msg ||
+                    "reset" in msg ||
+                    "broken pipe" in msg ||
+                    "unreachable" in msg ||
+                    "smb" in msg ||
+                    "network" in msg
+                )
+        ) {
+            return PageReadError.NETWORK_TIMEOUT
+        }
+        cursor = cursor.cause
+    }
+    return PageReadError.DECODE_ERROR
+}
+
+@Suppress("TooGenericExceptionCaught", "LongParameterList")
+private suspend fun decodeBaseWithRetry(
+    index: Int,
+    image: PageImage,
+    width: Int,
+    height: Int,
+    retryOnFailure: Boolean,
+    stillOpen: () -> Boolean,
+    onFailed: (Throwable) -> Unit,
+): Bitmap? {
+    val maxAttempts = if (retryOnFailure) 2 else 1
+    var lastError: Throwable? = null
+    for (attempt in 1..maxAttempts) {
+        Trace.beginSection("absx.base p=$index ${width}x$height")
+        try {
+            val bmp = image.decodeBase(width, height)
+            if (bmp != null) return bmp
+            lastError = IOException("base layer returned null for page $index")
+        } catch (e: CancellationException) {
+            throw e
+        } catch (t: Throwable) {
+            lastError = t
+        } finally {
+            Trace.endSection()
+        }
+        if (attempt < maxAttempts && stillOpen()) {
+            delay(TRANSIENT_PAGE_RETRY_MS)
+        }
+    }
+    if (stillOpen()) {
+        onFailed(lastError ?: IOException("base layer decode failed for page $index"))
+    }
+    return null
+}
 
 /**
  * Applies the user's [appPrefs] cache-size setting to [tileCache] once, then launches (and
@@ -765,18 +895,19 @@ private const val BYTES_PER_MIB = 1024L * 1024
  * mid-book change to the setting still resizes the live cache.
  *
  * Top-level, not a member of [ReaderViewModel]: the class is already at detekt's function-count
- * ceiling, and this needs nothing from it but its two parameters.
+ * ceiling, and this needs nothing from it but its parameters.
  */
-private suspend fun CoroutineScope.applyCacheSizePref(appPrefs: AppPrefsSource, tileCache: TileCache): Job {
-    // The floor is the user-facing one (AppPrefs.MIN_CACHE_MIB — deliberately ~two flagship
-    // pages, see its KDoc), NOT MemoryBudget.FLOOR_BYTES, which bounds the RAM-derived default,
-    // not a value the user picked. Ceiling stays MemoryBudget's — see userCacheBytes.
-    tileCache.resize(userCacheBytes(appPrefs.currentAppPrefs().cacheSizeMiB))
+private suspend fun CoroutineScope.applyCacheSizePref(
+    appPrefs: AppPrefsSource,
+    tileCache: TileCache,
+    totalRamBytes: Long,
+): Job {
+    tileCache.resize(userCacheBytes(appPrefs.currentAppPrefs().cacheSizeMiB, totalRamBytes))
     return launch {
         appPrefs.appPrefs
             .map { it.cacheSizeMiB }
             .distinctUntilChanged()
-            .collect { mib -> tileCache.resize(userCacheBytes(mib)) }
+            .collect { mib -> tileCache.resize(userCacheBytes(mib, totalRamBytes)) }
     }
 }
 

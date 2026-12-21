@@ -19,9 +19,23 @@ object MemoryBudget {
     const val FLOOR_BYTES = 256L * 1024 * 1024
     const val CEILING_BYTES = 4L * 1024 * 1024 * 1024
 
+    /**
+     * Devices at or below 4.5 GiB RAM cap the tile cache at [FLOOR_BYTES] (256 MiB) so
+     * PDFium's native renderer and scanned-image working set do not trigger lmkd kills (#55).
+     */
+    private const val LOW_RAM_DEVICE_THRESHOLD_BYTES = 4608L * 1024 * 1024
+
     /** @param totalRamBytes from ActivityManager.MemoryInfo.totalMem */
     fun defaultCacheBytes(totalRamBytes: Long): Long =
         (totalRamBytes * FRACTION_OF_TOTAL_RAM).toLong().coerceIn(FLOOR_BYTES, CEILING_BYTES)
+
+    /**
+     * Upper bound for the user-configurable tile cache on this device (#55).
+     * Low-RAM devices (<= 4.5 GiB) are capped at [FLOOR_BYTES] (256 MiB); higher-RAM devices
+     * retain [CEILING_BYTES] (4 GiB).
+     */
+    fun maxSafeCacheBytes(totalRamBytes: Long): Long =
+        if (totalRamBytes <= LOW_RAM_DEVICE_THRESHOLD_BYTES) FLOOR_BYTES else CEILING_BYTES
 
     /** A decoded ARGB_8888 page costs 4 bytes per pixel; hardware bitmaps match it closely enough to budget with. */
     fun bytesForPage(width: Int, height: Int): Long = width.toLong() * height.toLong() * 4L

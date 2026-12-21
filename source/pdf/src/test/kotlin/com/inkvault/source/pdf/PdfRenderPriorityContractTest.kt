@@ -132,4 +132,28 @@ class PdfRenderPriorityContractTest {
             src.contains("d->block_epoch[b] == d->active_stage_epoch"),
         )
     }
+
+    @Test fun `Pdfium nativeCancel and RenderedPageSource cancelPending contract exist`() {
+        val jniCancel = Pdfium::class.java.getDeclaredMethod(
+            "nativeCancel",
+            Long::class.javaPrimitiveType,
+        )
+        assertEquals(Void.TYPE, jniCancel.returnType)
+
+        val sourceCancel = RenderedPageSource::class.java.getDeclaredMethod("cancelPending")
+        assertEquals(Void.TYPE, sourceCancel.returnType)
+    }
+
+    @Test fun `pdfium_jni supports lock-free cancel, periodic document recycle, and heap purge`() {
+        val candidates = listOf(
+            java.io.File("src/main/cpp/pdfium_jni.c"),
+            java.io.File("source/pdf/src/main/cpp/pdfium_jni.c"),
+        )
+        val jniFile = candidates.firstOrNull { it.isFile }
+        assertNotNull("pdfium_jni.c must exist", jniFile)
+        val src = jniFile!!.readText()
+        assertTrue("nativeCancel must exist", src.contains("Pdfium_nativeCancel"))
+        assertTrue("periodic document recycle must exist", src.contains("recycle_document_if_needed"))
+        assertTrue("native heap purge must exist", src.contains("purge_native_heap"))
+    }
 }

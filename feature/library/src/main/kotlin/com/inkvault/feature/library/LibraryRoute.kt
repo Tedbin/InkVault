@@ -19,7 +19,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.outlined.Cloud
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -254,7 +253,7 @@ private fun LibraryBody(
                     if (selecting) {
                         SelectionTopBar(state, actions, onOpenBook = onOpenBook)
                     } else {
-                        LibraryTopBar(state.section, onOpenSettings, onOpenRemote, onOpenFile)
+                        LibraryTopBar(state.section, onOpenSettings, onOpenFile)
                     }
                 }
                 AnimatedVisibility(
@@ -289,7 +288,6 @@ private fun LibraryBody(
 private fun LibraryTopBar(
     section: HomeSection,
     onOpenSettings: () -> Unit,
-    onOpenRemote: () -> Unit,
     onOpenFile: () -> Unit,
 ) {
     PageHeader(
@@ -300,13 +298,6 @@ private fun LibraryTopBar(
         },
         actions = {
             val tint = MaterialTheme.colorScheme.onSurfaceVariant
-            IconButton(onClick = onOpenRemote, modifier = Modifier.size(A11y.MinTouchTarget)) {
-                Icon(
-                    imageVector = Icons.Outlined.Cloud,
-                    contentDescription = stringResource(R.string.library_open_remote),
-                    tint = tint,
-                )
-            }
             IconButton(onClick = onOpenFile, modifier = Modifier.size(A11y.MinTouchTarget)) {
                 Icon(
                     imageVector = Icons.Outlined.FolderOpen,

@@ -211,6 +211,12 @@ private fun Root(directUri: Uri? = null, vm: ShellViewModel = hiltViewModel()) {
     var resume by remember { mutableStateOf<Uri?>(null) }
     var openBook by rememberSaveable { mutableStateOf(directUri?.toString()) }
     var settingsOpen by rememberSaveable { mutableStateOf(false) }
+    var readerChromeOpen by remember { mutableStateOf(false) }
+    val closeReader: () -> Unit = {
+        readerChromeOpen = false
+        readerVm.closeBook()
+        openBook = null
+    }
 
     // Covered until a sheet has fully left so the hidden Library grid does not recompose mid-exit.
     var bookCovers by remember { mutableStateOf(openBook != null) }
@@ -265,11 +271,12 @@ private fun Root(directUri: Uri? = null, vm: ShellViewModel = hiltViewModel()) {
             )
         }
 
-        // Unified reader sheet for both local books and SMB remote books (#25).
+        // Unified reader sheet for both local books and SMB remote books (#25, #55, #56).
         OverlaySheet(
             value = openBook?.let(Uri::parse),
-            onClose = { openBook = null },
+            onClose = closeReader,
             onGone = { bookCovers = false },
+            backEnabled = !readerChromeOpen,
         ) { book, isExiting ->
             ReaderDestination(
                 uri = book,
@@ -278,7 +285,8 @@ private fun Root(directUri: Uri? = null, vm: ShellViewModel = hiltViewModel()) {
                 open = openInOverlay,
                 onSettings = { settingsOpen = true },
                 isExiting = isExiting,
-                onBack = { openBook = null },
+                onBack = closeReader,
+                onChromeVisibleChanged = { readerChromeOpen = it },
             )
         }
 
@@ -292,7 +300,7 @@ private fun Root(directUri: Uri? = null, vm: ShellViewModel = hiltViewModel()) {
             SettingsScreen(
                 onOpenRemote = {
                     settingsOpen = false
-                    openBook = null
+                    closeReader()
                     nav.navigate(REMOTE_LIST_ROUTE)
                 },
                 onAddLocation = { folderPicker.launch(null) },

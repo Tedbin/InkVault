@@ -33,6 +33,7 @@ internal fun ReaderDestination(
     onSettings: () -> Unit,
     isExiting: Boolean = false,
     onBack: (() -> Unit)? = null,
+    onChromeVisibleChanged: ((Boolean) -> Unit)? = null,
 ) {
     val readerScope = rememberCoroutineScope()
     val advanceInFlight = remember { AtomicBoolean(false) }
@@ -54,6 +55,7 @@ internal fun ReaderDestination(
             onSettings = onSettings,
             onBack = navigateBack,
             isExiting = isExiting,
+            onChromeVisibleChanged = onChromeVisibleChanged,
             onPrevBook = prevRemote?.let { target -> { open(Uri.parse(target)) } },
             onNextBook = nextRemote?.let { target -> { open(Uri.parse(target)) } },
             onFinished = {

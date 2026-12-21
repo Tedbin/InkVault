@@ -37,6 +37,7 @@ internal object Pdfium {
         errorOut: IntArray,
     ): Long
 
+    @JvmStatic external fun nativeCancel(handle: Long)
     @JvmStatic external fun nativeClose(handle: Long)
     @JvmStatic external fun nativePageCount(handle: Long): Int
 

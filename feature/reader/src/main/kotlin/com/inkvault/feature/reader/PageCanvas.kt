@@ -17,7 +17,9 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
@@ -29,7 +31,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
@@ -57,6 +61,7 @@ import com.inkvault.model.TapZone
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChangedBy
@@ -83,6 +88,15 @@ private const val ZOOM_BUCKETS_PER_UNIT = 4
 
 /** Tiles decoded per batch, so the nearest ones land before the whole ring is done. */
 private const val TILE_FETCH_CHUNK = 4
+
+/** Delay before showing an in-page spinner so cached/fast pages never flash a loader (#57). */
+private const val SPINNER_DELAY_MS = 250L
+
+/** Minimum base width to warrant a fast half-resolution progressive PDF preview (#57). */
+private const val PREVIEW_MIN_WIDTH_PX = 540
+
+/** Stroke width (dp) for the delayed in-page loading spinner (#57). */
+private const val SPINNER_STROKE_DP = 2.5f
 
 private fun floorDiv(a: Int, b: Int): Int = if (a >= 0) a / b else -(((-a) + b - 1) / b)
 
@@ -236,6 +250,8 @@ fun PageCanvas(
     // Bumped when new tiles land, to invalidate the draw phase without touching composition.
     var tileGeneration by remember(pageIndex) { mutableIntStateOf(0) }
     var base by remember(pageIndex) { mutableStateOf<Bitmap?>(null) }
+    var preview by remember(pageIndex) { mutableStateOf<Bitmap?>(null) }
+    var showSpinner by remember(pageIndex) { mutableStateOf(false) }
     var viewport by remember(pageIndex) { mutableStateOf(0 to 0) }
     // Null until first reported, so a page re-entering composition always clears a stale lock.
     var lastReportedLock by remember(pageIndex) { mutableStateOf<Boolean?>(null) }
@@ -412,12 +428,26 @@ fun PageCanvas(
     // the crop decision, so the first paint is already cropped. Keyed on the crop itself too: the
     // decode size follows the fitted (cropped) size, and switching crop off decides nothing new
     // (cropDecided stays true), so without it the base would stay sized for the old crop.
+    LaunchedEffect(pageIndex, base, preview) {
+        if (base != null || preview != null) {
+            showSpinner = false
+        } else {
+            delay(SPINNER_DELAY_MS)
+            if (base == null && preview == null) showSpinner = true
+        }
+    }
+
     LaunchedEffect(pageIndex, viewport, fitMode, cropDecided, crop) {
         if (!cropDecided) return@LaunchedEffect
         val (vw, vh) = viewport
         if (vw <= 0 || vh <= 0) return@LaunchedEffect
         val (tw, th) = baseTarget(vw, vh)
-        base = baseLayer(tw, th)
+        if (base == null && page is PdfPageImage && tw > PREVIEW_MIN_WIDTH_PX) {
+            preview = baseLayer(tw / 2, th / 2)
+        }
+        val rendered = baseLayer(tw, th)
+        base = rendered
+        if (rendered != null) preview = null
         // Success or failure, the page has reached a stable state; reporting only on success left a
         // book whose first base failed never "fully drawn", which starves the startup metric.
         onBaseReady()
@@ -538,8 +568,9 @@ fun PageCanvas(
             }
     }
 
+    Box(modifier = modifier.fillMaxSize()) {
     Canvas(
-        modifier = modifier
+        modifier = Modifier
             .fillMaxSize()
             .onSizeChanged { viewport = it.width to it.height }
             .then(
@@ -695,7 +726,7 @@ fun PageCanvas(
         val atRest = !gestureActive
         val shade = colourPipeline.shouldShade(activeColour, activeUpscaler, atRest)
 
-        val bmp = base ?: return@Canvas
+        val bmp = base ?: preview ?: return@Canvas
         if (contentW() <= 0 || contentH() <= 0) return@Canvas
         // Crop origin and size, read once: every rect below derives from these locals.
         val cox = cropOx()
@@ -796,6 +827,13 @@ fun PageCanvas(
                 Trace.endSection()
             }
         }
+    }
+    if (showSpinner && base == null && preview == null) {
+        CircularProgressIndicator(
+            strokeWidth = SPINNER_STROKE_DP.dp,
+            modifier = Modifier.align(Alignment.Center),
+        )
+    }
     }
 }
 

@@ -37,4 +37,11 @@ class MemoryBudgetTest {
         assertTrue("expected well over the +-10 page prefetch floor", resident >= 20)
         assertTrue("180 pages should NOT all fit in 8GB - prefetch window applies", resident < 180)
     }
+
+    @Test fun `low-RAM 4GB devices cap safe tile cache ceiling at 256 MiB while 8GB stays at 4 GiB`() {
+        assertEquals(MemoryBudget.FLOOR_BYTES, MemoryBudget.maxSafeCacheBytes(4 * gb))
+        assertEquals(MemoryBudget.FLOOR_BYTES, MemoryBudget.maxSafeCacheBytes(3 * gb))
+        assertEquals(MemoryBudget.CEILING_BYTES, MemoryBudget.maxSafeCacheBytes(8 * gb))
+        assertEquals(MemoryBudget.CEILING_BYTES, MemoryBudget.maxSafeCacheBytes(16 * gb))
+    }
 }
