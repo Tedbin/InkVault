@@ -10,7 +10,6 @@ import com.inkvault.model.Page
 import com.inkvault.remote.core.RemoteBookOpener
 import com.inkvault.remote.core.RemoteOpenResult
 import com.inkvault.source.ComicSource
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -20,7 +19,6 @@ import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
-import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -37,7 +35,10 @@ import java.io.Closeable
 import java.io.IOException
 import java.io.InputStream
 import java.net.SocketTimeoutException
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
@@ -74,12 +75,14 @@ class ReaderStabilityPolicyTest {
     }
 
     @Test fun `closeBook resets reader state and closes active source off-thread`() = runTest(mainDispatcher) {
-        val closedOn = CompletableDeferred<String>()
+        val closedLatch = CountDownLatch(1)
+        val closedThread = AtomicReference<String?>(null)
         val source = object : ComicSource {
             override val pages = listOf(Page(0, "001.png"))
             override fun openPage(index: Int): InputStream = ByteArrayInputStream(TINY_PNG)
             override fun close() {
-                closedOn.complete(Thread.currentThread().name)
+                closedThread.set(Thread.currentThread().name)
+                closedLatch.countDown()
             }
         }
         val vm = buildVm(
@@ -98,8 +101,8 @@ class ReaderStabilityPolicyTest {
         assertEquals("", vm.ui.value.bookId)
         assertFalse(vm.ui.value.loading)
         assertTrue(vm.failedPages.value.isEmpty())
-        val threadName = withTimeout(5_000L) { closedOn.await() }
-        assertNotNull(threadName)
+        assertTrue("source.close() should run off-thread", closedLatch.await(5, TimeUnit.SECONDS))
+        assertNotNull(closedThread.get())
     }
 
     @Test fun `remote pageImage retries once on transient IOException and records reason when exhausted`() =

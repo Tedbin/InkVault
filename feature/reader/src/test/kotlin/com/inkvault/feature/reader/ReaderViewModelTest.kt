@@ -170,7 +170,7 @@ class ReaderViewModelTest {
         val vm = ReaderViewModel(
             context = ApplicationProvider.getApplicationContext(),
             progressDao = FakeProgressDao(),
-            totalRamBytes = TOTAL_RAM_BYTES,
+            totalRamBytes = 8L * 1024 * 1024 * 1024,
             prefs = settings,
             rendering = settings,
             appPrefs = settings,
