@@ -205,4 +205,23 @@ class PdfRenderPriorityContractTest {
         assertTrue("must extract raw JPEG stream", src.contains("FPDFImageObj_GetImageDataRaw"))
         assertTrue("must bound fast-path doc recycle by bytes", src.contains("FAST_JPEG_RECYCLE_BYTES"))
     }
+
+    @Test fun `pdfium_jni guards FPDF_LoadPage against mid-parse cancel SIGTRAP`() {
+        val candidates = listOf(
+            java.io.File("src/main/cpp/pdfium_jni.c"),
+            java.io.File("source/pdf/src/main/cpp/pdfium_jni.c"),
+        )
+        val jniFile = candidates.firstOrNull { it.isFile }
+        assertNotNull("pdfium_jni.c must exist", jniFile)
+        val src = jniFile!!.readText()
+        assertTrue("in_load_page guard must exist in PdfDoc", src.contains("in_load_page"))
+        assertTrue(
+            "get_block_remote must not abort on cancel while FPDF_LoadPage is active",
+            src.contains("is_cancelled(d) && !d->in_load_page"),
+        )
+        assertTrue(
+            "jni_read_at_ex must allow in-flight FPDF_LoadPage reads to finish cleanly",
+            src.contains("jni_read_at_ex(d, req_off, chunk, req_len, d->in_load_page)"),
+        )
+    }
 }

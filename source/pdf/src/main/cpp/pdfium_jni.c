@@ -160,6 +160,7 @@ typedef struct {
     FPDF_DOCUMENT   doc;
     int             page_count;
     int             active_preemptible_renders;
+    int             in_load_page; /* 1 while FPDF_LoadPage is executing under g_pdfium (#63) */
     FPDF_PAGE       page;        /* single-entry page cache; NULL when empty */
     int             page_index;
     _Atomic int     cancelled;
@@ -248,9 +249,10 @@ static int get_block(void *param, unsigned long position, unsigned char *buf,
 
 /* Calls JVM PdfBlockReader.readAt(offset, size) and copies into buf.
  * Returns 1 on full read success, 0 on failure. Must NOT hold cache_lock. */
-static int jni_read_at(PdfDoc *d, size_t position, unsigned char *buf, size_t size) {
+static int jni_read_at_ex(PdfDoc *d, size_t position, unsigned char *buf, size_t size,
+                          int allow_when_cancelled) {
     if (size == 0) return 1;
-    if (is_cancelled(d)) return 0;
+    if (!allow_when_cancelled && is_cancelled(d)) return 0;
     if (d->jvm == NULL || d->callback == NULL || d->read_at_mid == NULL) return 0;
 
     JNIEnv *env = NULL;
@@ -325,6 +327,10 @@ static int jni_read_at(PdfDoc *d, size_t position, unsigned char *buf, size_t si
         (*d->jvm)->DetachCurrentThread(d->jvm);
     }
     return ok;
+}
+
+static int jni_read_at(PdfDoc *d, size_t position, unsigned char *buf, size_t size) {
+    return jni_read_at_ex(d, position, buf, size, 0);
 }
 
 static inline int should_preempt_stage(PdfDoc *d) {
@@ -671,7 +677,7 @@ static int get_block_remote(void *param, unsigned long position, unsigned char *
                             unsigned long size) {
     if (size == 0) return 1;
     PdfDoc *d = (PdfDoc *) param;
-    if (is_cancelled(d) || d->blocks == NULL || position >= d->file_len) return 0;
+    if (d == NULL || d->blocks == NULL || position >= d->file_len) return 0;
     if ((size_t) size > d->file_len - (size_t) position) return 0;
 
     size_t pos = (size_t) position;
@@ -707,7 +713,7 @@ static int get_block_remote(void *param, unsigned long position, unsigned char *
     int ok = 1;
 
     while (rem > 0) {
-        if (is_cancelled(d)) {
+        if (is_cancelled(d) && !d->in_load_page) {
             ok = 0;
             break;
         }
@@ -766,7 +772,7 @@ static int get_block_remote(void *param, unsigned long position, unsigned char *
             chunk = next;
             chunk_cap = req_len;
         }
-        if (!jni_read_at(d, req_off, chunk, req_len)) {
+        if (!jni_read_at_ex(d, req_off, chunk, req_len, d->in_load_page)) {
             ok = 0;
             break;
         }
@@ -787,13 +793,17 @@ static int get_block_remote(void *param, unsigned long position, unsigned char *
 /* Caller must hold g_pdfium. Keeps the most recent page loaded: tiles arrive in bursts for
  * one page, so a single-entry cache turns an N-tile pan into one FPDF_LoadPage, not N. */
 static FPDF_PAGE ensure_page(PdfDoc *d, int index) {
+    if (is_cancelled(d)) return NULL;
     if (d->page != NULL && d->page_index == index) return d->page;
     if (d->page != NULL) {
         FPDF_ClosePage(d->page);
         d->page = NULL;
         d->page_index = -1;
     }
+    /* Guard FPDF_LoadPage so concurrent nativeCancel cannot fail m_GetBlock mid-parse (#63). */
+    d->in_load_page = 1;
     FPDF_PAGE p = FPDF_LoadPage(d->doc, index);
+    d->in_load_page = 0;
     if (p == NULL) return NULL;
     d->page = p;
     d->page_index = index;
@@ -1346,7 +1356,12 @@ Java_com_inkvault_source_pdf_Pdfium_nativeRenderTile(JNIEnv *env, jclass clazz, 
         pthread_mutex_lock(&g_pdfium);
         if (ensure_doc_locked(d)) {
             d->active_preemptible_renders++;
-            FPDF_PAGE page = FPDF_LoadPage(d->doc, pageIndex);
+            FPDF_PAGE page = NULL;
+            if (!is_cancelled(d)) {
+                d->in_load_page = 1;
+                page = FPDF_LoadPage(d->doc, pageIndex);
+                d->in_load_page = 0;
+            }
             if (page != NULL) {
                 FPDF_BITMAP bmp = FPDFBitmap_CreateEx((int) info.width, (int) info.height,
                                                       FPDFBitmap_BGRA, pixels, (int) info.stride);
@@ -1536,7 +1551,7 @@ Java_com_inkvault_source_pdf_Pdfium_nativeExtractSingleJpeg(JNIEnv *env, jclass 
     lock_pdfium_high();
     if (ensure_doc_locked(d)) {
         FPDF_PAGE page = ensure_page(d, pageIndex);
-        if (page != NULL && FPDFPage_CountObjects(page) == 1) {
+        if (page != NULL && !is_cancelled(d) && FPDFPage_CountObjects(page) == 1) {
             FPDF_PAGEOBJECT obj = FPDFPage_GetObject(page, 0);
             if (obj != NULL &&
                 inspect_single_jpeg_transform(page, obj, &rot, &flip_x, &flip_y)) {
