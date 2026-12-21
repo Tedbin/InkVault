@@ -35,6 +35,21 @@ android {
     // Falls back to the debug keystore when release credentials are absent so local/CI
     // release APKs remain signed and installable; release.yml still rejects debug certs.
     signingConfigs {
+        getByName("debug") {
+            val envDebugStore = System.getenv("DEBUG_KEYSTORE_FILE")?.takeIf { it.isNotBlank() }?.let(::file)
+            val repoDebugStore = file("debug.keystore")
+            val chosen = when {
+                envDebugStore != null && envDebugStore.isFile -> envDebugStore
+                repoDebugStore.isFile -> repoDebugStore
+                else -> null
+            }
+            if (chosen != null) {
+                storeFile = chosen
+                storePassword = System.getenv("DEBUG_KEYSTORE_PASSWORD")?.takeIf { it.isNotBlank() } ?: "android"
+                keyAlias = System.getenv("DEBUG_KEY_ALIAS")?.takeIf { it.isNotBlank() } ?: "androiddebugkey"
+                keyPassword = System.getenv("DEBUG_KEY_PASSWORD")?.takeIf { it.isNotBlank() } ?: "android"
+            }
+        }
         create("release") {
             val storeFilePath = System.getenv("KEYSTORE_FILE")?.takeIf { it.isNotBlank() }
                 ?: (findProperty("RELEASE_STORE_FILE") as String?)?.takeIf { it.isNotBlank() }?.let { file(it).absolutePath }

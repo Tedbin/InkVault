@@ -26,7 +26,23 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v6.5.0
 
+      - name: Prepare debug keystore (optional)
+        env:
+          DEBUG_KEYSTORE_B64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$DEBUG_KEYSTORE_B64" ]; then
+            printf '%s' "$DEBUG_KEYSTORE_B64" | base64 --decode > "$RUNNER_TEMP/debug.keystore"
+            echo "DEBUG_KEYSTORE_FILE=$RUNNER_TEMP/debug.keystore" >> "$GITHUB_ENV"
+            echo "Using repository secret debug keystore for nightly debug APK signing."
+          else
+            echo "Using committed deterministic app/debug.keystore for nightly debug APK signing."
+          fi
+
       - name: Assemble Debug APK (arm64-v8a)
+        env:
+          DEBUG_KEYSTORE_PASSWORD: ${{ secrets.DEBUG_KEYSTORE_PASSWORD }}
+          DEBUG_KEY_ALIAS: ${{ secrets.DEBUG_KEY_ALIAS }}
+          DEBUG_KEY_PASSWORD: ${{ secrets.DEBUG_KEY_PASSWORD }}
         run: ./gradlew :app:assembleDebug
 
       - name: Stage APK and SHA-256
@@ -47,3 +63,7 @@ jobs:
             --prerelease \
             --title "InkVault Nightly (${SHORT_SHA})" \
             --notes "Automated rolling nightly debug build from \`main\` @ \`${SHORT_SHA}\`."
+
+      - name: Remove keystore
+        if: always()
+        run: rm -f "$RUNNER_TEMP/debug.keystore"

@@ -277,8 +277,25 @@ jobs:
         if: success() || failure()
         run: ./gradlew --continue test testDebugUnitTest
 
+      - name: Prepare debug keystore (optional)
+        if: success() || failure()
+        env:
+          DEBUG_KEYSTORE_B64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$DEBUG_KEYSTORE_B64" ]; then
+            printf '%s' "$DEBUG_KEYSTORE_B64" | base64 --decode > "$RUNNER_TEMP/debug.keystore"
+            echo "DEBUG_KEYSTORE_FILE=$RUNNER_TEMP/debug.keystore" >> "$GITHUB_ENV"
+            echo "Using repository secret debug keystore for debug APK signing."
+          else
+            echo "Using committed deterministic app/debug.keystore for debug APK signing."
+          fi
+
       - name: Assemble debug
         if: success() || failure()
+        env:
+          DEBUG_KEYSTORE_PASSWORD: ${{ secrets.DEBUG_KEYSTORE_PASSWORD }}
+          DEBUG_KEY_ALIAS: ${{ secrets.DEBUG_KEY_ALIAS }}
+          DEBUG_KEY_PASSWORD: ${{ secrets.DEBUG_KEY_PASSWORD }}
         run: ./gradlew :app:assembleDebug
 
       - name: Prepare release keystore (optional)
@@ -365,4 +382,4 @@ jobs:
 
       - name: Remove keystore
         if: always()
-        run: rm -f "$RUNNER_TEMP/release.jks"
+        run: rm -f "$RUNNER_TEMP/release.jks" "$RUNNER_TEMP/debug.keystore"
