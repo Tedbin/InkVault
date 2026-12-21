@@ -16,6 +16,11 @@ class Phase3ReaderPolicyTest {
         assertTrue("Expected <= 174dp in 412dp landscape, got $landscapeMax", landscapeMax <= 174)
         val portraitMax = readerPanelMaxHeightDp(screenHeightDp = 892, isLandscape = false)
         assertTrue(portraitMax > landscapeMax)
+        val highDpiPortraitMax = readerPanelMaxHeightDp(screenHeightDp = 792, isLandscape = false)
+        assertTrue(
+            "Expected >= 480dp on 640 dpi 792dp viewport, got $highDpiPortraitMax",
+            highDpiPortraitMax >= 480,
+        )
     }
 
     @Test

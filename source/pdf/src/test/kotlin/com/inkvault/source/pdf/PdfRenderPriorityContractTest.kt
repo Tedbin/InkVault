@@ -156,4 +156,20 @@ class PdfRenderPriorityContractTest {
         assertTrue("periodic document recycle must exist", src.contains("recycle_document_if_needed"))
         assertTrue("native heap purge must exist", src.contains("purge_native_heap"))
     }
+
+    @Test fun `pdfium_jni pins doc blocks, guards preemptible recycle, recovers doc, and logs decode errors`() {
+        val candidates = listOf(
+            java.io.File("src/main/cpp/pdfium_jni.c"),
+            java.io.File("source/pdf/src/main/cpp/pdfium_jni.c"),
+        )
+        val jniFile = candidates.firstOrNull { it.isFile }
+        assertNotNull("pdfium_jni.c must exist", jniFile)
+        val src = jniFile!!.readText()
+        assertTrue("doc blocks must be pinned across recycles", src.contains("block_pinned"))
+        assertTrue("preemptible renders must guard recycle", src.contains("active_preemptible_renders"))
+        assertTrue("huge PDFs must recycle every 1 page", src.contains("RECYCLE_INTERVAL_HUGE"))
+        assertTrue("null doc recovery must exist", src.contains("ensure_doc_locked"))
+        assertTrue("nativeRenderTile must log structured failure diagnostics", src.contains("nativeRenderTile failed"))
+        assertTrue("jni_read_at must log Java exceptions", src.contains("jni_read_at exception"))
+    }
 }

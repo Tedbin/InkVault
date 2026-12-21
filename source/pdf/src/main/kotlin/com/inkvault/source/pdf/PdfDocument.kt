@@ -3,6 +3,7 @@ package com.inkvault.source.pdf
 import android.graphics.Bitmap
 import android.graphics.Rect
 import android.os.ParcelFileDescriptor
+import android.util.Log
 import java.io.Closeable
 import java.io.IOException
 import java.util.concurrent.locks.ReentrantReadWriteLock
@@ -31,7 +32,10 @@ class PdfDocument private constructor(
         requirePageInRange(pageIndex)
         val out = FloatArray(2)
         val ok = withHandle { Pdfium.nativePageSize(it, pageIndex, out) }
-        if (!ok) throw IOException("unreadable page $pageIndex")
+        if (!ok) {
+            Log.e(TAG, "pageSize failed page=$pageIndex/$pageCount")
+            throw IOException("unreadable page $pageIndex")
+        }
         return PdfPageSize(out[0], out[1])
     }
 
@@ -86,7 +90,16 @@ class PdfDocument private constructor(
                 bitmap,
             )
         }
-        if (!ok) throw IOException("failed to render page $pageIndex tile $tile at scale $scale")
+        if (!ok) {
+            if (!preemptible) {
+                Log.e(
+                    TAG,
+                    "renderTile failed page=$pageIndex/$pageCount tile=$tile scale=$scale " +
+                        "scaled=${scaledWidth}x$scaledHeight flags=$flags",
+                )
+            }
+            throw IOException("failed to render page $pageIndex tile $tile at scale $scale")
+        }
     }
 
     override fun prefetchPage(pageIndex: Int) {
@@ -131,6 +144,8 @@ class PdfDocument private constructor(
     }
 
     companion object {
+        private const val TAG = "PdfDocument"
+
         /**
          * Opens a local PDF from a [ParcelFileDescriptor].
          */

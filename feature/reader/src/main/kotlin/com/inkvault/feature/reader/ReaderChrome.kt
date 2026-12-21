@@ -125,7 +125,7 @@ private const val LANDSCAPE_SHORT_HEIGHT_DP = 500
 private const val LANDSCAPE_CHROME_RESERVE_DP = 196
 private const val MIN_LANDSCAPE_PANEL_HEIGHT_DP = 112
 private const val MAX_LANDSCAPE_PANEL_FRACTION = 0.42f
-private const val PORTRAIT_PANEL_FRACTION = 0.56f
+private const val PORTRAIT_PANEL_FRACTION = 0.62f
 private const val MIN_PORTRAIT_PANEL_HEIGHT_DP = 180
 
 /**
@@ -566,8 +566,10 @@ private fun BottomReaderChrome(
                     Column(
                         modifier = Modifier
                             .verticalScroll(panelScroll)
-                            .padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 32.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                            .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 20.dp),
+                        verticalArrangement = Arrangement.spacedBy(
+                            if (activePanel == ReaderPanel.DISPLAY) 6.dp else 10.dp,
+                        ),
                     ) {
                     when (activePanel) {
                         ReaderPanel.LAYOUT -> LayoutQuickPanel(

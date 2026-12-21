@@ -48,10 +48,14 @@
  * Aligned to SMB's 256 KiB read buffer (SmbConfigFactory) to cut serial RTTs by 4x,
  * with a strict 64 MiB Native Heap ceiling so long scanned PDFs never balloon to GBs. */
 #define REMOTE_BLOCK_SIZE      (256u * 1024u)
-#define MAX_FETCH_CHUNK        (1024u * 1024u)
+#define MAX_FETCH_CHUNK        (2048u * 1024u)
 #define REMOTE_CACHE_MAX_BYTES (32u * 1024u * 1024u)
+#define REMOTE_PIN_MAX_BYTES   (4u * 1024u * 1024u)
 #define AVAIL_MAX_ROUNDS       256
+#define HUGE_PDF_THRESHOLD     (256u * 1024u * 1024u)
+#define HUGE_AVG_PAGE_BYTES    (4u * 1024u * 1024u)
 #define LARGE_PDF_THRESHOLD    (64u * 1024u * 1024u)
+#define RECYCLE_INTERVAL_HUGE  1
 #define RECYCLE_INTERVAL_LARGE 4
 #define RECYCLE_INTERVAL_SMALL 16
 
@@ -135,15 +139,22 @@ typedef struct {
     uint8_t       **blocks;
     uint64_t       *block_lru;
     uint64_t       *block_epoch;
+    uint8_t        *block_pinned; /* document header/xref/trailer blocks pinned across recycles */
+    size_t          pinned_bytes;
+    int             pin_active_stage;
     uint64_t        active_stage_epoch;
     uint64_t        next_stage_epoch;
     uint64_t        lru_clock;
     size_t          cached_bytes;
     size_t          num_blocks;
+    uint64_t        eviction_count;
+    uint64_t        total_bytes_read;
     FX_FILEAVAIL    file_avail;
     FPDF_AVAIL      avail;
     FPDF_FILEACCESS access;
     FPDF_DOCUMENT   doc;
+    int             page_count;
+    int             active_preemptible_renders;
     FPDF_PAGE       page;        /* single-entry page cache; NULL when empty */
     int             page_index;
     _Atomic int     cancelled;
@@ -252,7 +263,38 @@ static int jni_read_at(PdfDoc *d, size_t position, unsigned char *buf, size_t si
     jbyteArray arr = (jbyteArray) (*env)->CallObjectMethod(
         env, d->callback, d->read_at_mid, (jlong) position, (jint) size);
     if ((*env)->ExceptionCheck(env)) {
+        jthrowable exc = (*env)->ExceptionOccurred(env);
         (*env)->ExceptionClear(env);
+        if (exc != NULL && !is_cancelled(d)) {
+            char msg_buf[256] = "unknown Java exception";
+            jclass thr_cls = (*env)->GetObjectClass(env, exc);
+            if (thr_cls != NULL) {
+                jmethodID to_str = (*env)->GetMethodID(env, thr_cls, "toString", "()Ljava/lang/String;");
+                if (to_str != NULL) {
+                    jstring jstr = (jstring) (*env)->CallObjectMethod(env, exc, to_str);
+                    if ((*env)->ExceptionCheck(env)) {
+                        (*env)->ExceptionClear(env);
+                        jstr = NULL;
+                    }
+                    if (jstr != NULL) {
+                        const char *utf = (*env)->GetStringUTFChars(env, jstr, NULL);
+                        if (utf != NULL) {
+                            snprintf(msg_buf, sizeof(msg_buf), "%s", utf);
+                            (*env)->ReleaseStringUTFChars(env, jstr, utf);
+                        }
+                        (*env)->DeleteLocalRef(env, jstr);
+                    }
+                }
+                (*env)->DeleteLocalRef(env, thr_cls);
+            }
+            (*env)->DeleteLocalRef(env, exc);
+            LOGE("jni_read_at exception offset=%zu size=%zu file_len=%zu cached=%zuB evictions=%llu read=%lluB err=%s",
+                 position, size, d->file_len, d->cached_bytes,
+                 (unsigned long long) d->eviction_count,
+                 (unsigned long long) d->total_bytes_read, msg_buf);
+        } else if (exc != NULL) {
+            (*env)->DeleteLocalRef(env, exc);
+        }
         arr = NULL;
     }
     if (arr != NULL) {
@@ -261,9 +303,14 @@ static int jni_read_at(PdfDoc *d, size_t position, unsigned char *buf, size_t si
             (*env)->GetByteArrayRegion(env, arr, 0, (jsize) size, (jbyte *) buf);
             if (!(*env)->ExceptionCheck(env)) {
                 ok = 1;
+                d->total_bytes_read += (uint64_t) size;
             } else {
                 (*env)->ExceptionClear(env);
+                LOGE("jni_read_at GetByteArrayRegion failed offset=%zu size=%zu", position, size);
             }
+        } else if (!is_cancelled(d)) {
+            LOGE("jni_read_at short read offset=%zu wanted=%zu got=%d file_len=%zu",
+                 position, size, (int) got, d->file_len);
         }
         (*env)->DeleteLocalRef(env, arr);
     }
@@ -312,6 +359,13 @@ static FPDF_BOOL is_data_avail_remote(FX_FILEAVAIL *pThis, size_t offset, size_t
         if (d->block_epoch != NULL && d->active_stage_epoch != 0) {
             d->block_epoch[b] = d->active_stage_epoch;
         }
+        if (d->pin_active_stage && d->block_pinned != NULL && !d->block_pinned[b]) {
+            size_t blen = block_valid_len(d, b);
+            if (d->pinned_bytes + blen <= REMOTE_PIN_MAX_BYTES) {
+                d->block_pinned[b] = 1;
+                d->pinned_bytes += blen;
+            }
+        }
     }
     pthread_mutex_unlock(&d->cache_lock);
     return avail;
@@ -340,7 +394,9 @@ static void evict_lru_blocks_locked(PdfDoc *d, size_t incoming_bytes,
                 continue;
             }
             uint64_t tick = d->block_lru[b];
-            if (b == 0 || b == tail_blk) {
+            int pinned = (b == 0 || b == tail_blk ||
+                          (d->block_pinned != NULL && d->block_pinned[b] != 0));
+            if (pinned) {
                 if (tick < fallback_tick) {
                     fallback_tick = tick;
                     fallback = b;
@@ -357,7 +413,12 @@ static void evict_lru_blocks_locked(PdfDoc *d, size_t incoming_bytes,
         d->blocks[victim] = NULL;
         d->block_lru[victim] = 0;
         size_t freed = block_valid_len(d, victim);
+        if (d->block_pinned != NULL && d->block_pinned[victim]) {
+            d->block_pinned[victim] = 0;
+            d->pinned_bytes = (d->pinned_bytes >= freed) ? (d->pinned_bytes - freed) : 0;
+        }
         d->cached_bytes = (d->cached_bytes >= freed) ? (d->cached_bytes - freed) : 0;
+        d->eviction_count++;
     }
 }
 
@@ -398,6 +459,11 @@ static int store_blocks_cached(PdfDoc *d, size_t first_blk, size_t blk_count,
         if (d->block_lru != NULL) d->block_lru[blk] = ++d->lru_clock;
         if (d->block_epoch != NULL && d->active_stage_epoch != 0) {
             d->block_epoch[blk] = d->active_stage_epoch;
+        }
+        if (d->pin_active_stage && d->block_pinned != NULL && !d->block_pinned[blk] &&
+            d->pinned_bytes + need <= REMOTE_PIN_MAX_BYTES) {
+            d->block_pinned[blk] = 1;
+            d->pinned_bytes += need;
         }
         d->cached_bytes += need;
         added++;
@@ -497,6 +563,7 @@ static int stage_doc_avail_locked(PdfDoc *d) {
     if (is_cancelled(d)) return PDF_DATA_NOTAVAIL;
     pthread_mutex_lock(&d->cache_lock);
     d->active_stage_epoch = ++d->next_stage_epoch;
+    d->pin_active_stage = 1;
     pthread_mutex_unlock(&d->cache_lock);
 
     int status = PDF_DATA_NOTAVAIL;
@@ -525,6 +592,7 @@ static int stage_doc_avail_locked(PdfDoc *d) {
 
     pthread_mutex_lock(&d->cache_lock);
     d->active_stage_epoch = 0;
+    d->pin_active_stage = 0;
     pthread_mutex_unlock(&d->cache_lock);
     return status;
 }
@@ -624,38 +692,89 @@ static int get_block_remote(void *param, unsigned long position, unsigned char *
     pthread_mutex_unlock(&d->cache_lock);
     if (all_cached) return 1;
 
-    /* Unhinted miss fallback (e.g. nativePageSize / nativeOutline). */
-    size_t last  = ((size_t) position + (size_t) size - 1) / REMOTE_BLOCK_SIZE;
-    if (last >= d->num_blocks) return 0;
-    HintSegment seg = { (size_t) position, (size_t) size };
-    HintList hl;
-    memset(&hl, 0, sizeof(hl));
-    hl.items = &seg;
-    hl.count = 1;
-    hl.cap = 1;
-    if (fetch_hints_unlocked(d, &hl, 0) < 0) return 0;
-
-    pos = (size_t) position;
-    rem = (size_t) size;
-    dst_off = 0;
+    /* Streaming miss fallback: copies directly into buf as each uncached run arrives while
+     * opportunistically caching blocks, so reads exceeding REMOTE_CACHE_MAX_BYTES or racing
+     * LRU eviction can never self-evict and fail (#59). */
+    size_t max_blocks_per_chunk = MAX_FETCH_CHUNK / REMOTE_BLOCK_SIZE;
+    unsigned char *chunk = NULL;
+    size_t chunk_cap = 0;
     int ok = 1;
-    pthread_mutex_lock(&d->cache_lock);
+
     while (rem > 0) {
-        size_t blk = pos / REMOTE_BLOCK_SIZE;
-        size_t blk_off = pos % REMOTE_BLOCK_SIZE;
-        size_t avail = block_valid_len(d, blk) - blk_off;
-        size_t take = rem < avail ? rem : avail;
-        if (blk >= d->num_blocks || d->blocks[blk] == NULL) {
+        if (is_cancelled(d)) {
             ok = 0;
             break;
         }
-        memcpy(buf + dst_off, d->blocks[blk] + blk_off, take);
-        if (d->block_lru != NULL) d->block_lru[blk] = ++d->lru_clock;
-        pos += take;
-        dst_off += take;
-        rem -= take;
+        size_t blk = pos / REMOTE_BLOCK_SIZE;
+        size_t blk_off = pos % REMOTE_BLOCK_SIZE;
+        if (blk >= d->num_blocks) {
+            ok = 0;
+            break;
+        }
+        size_t avail = block_valid_len(d, blk) - blk_off;
+        size_t take = rem < avail ? rem : avail;
+
+        int hit = 0;
+        size_t run_end = blk;
+        size_t last_needed = (pos + rem - 1) / REMOTE_BLOCK_SIZE;
+        if (last_needed >= d->num_blocks) last_needed = d->num_blocks - 1;
+
+        pthread_mutex_lock(&d->cache_lock);
+        if (d->blocks[blk] != NULL) {
+            memcpy(buf + dst_off, d->blocks[blk] + blk_off, take);
+            if (d->block_lru != NULL) d->block_lru[blk] = ++d->lru_clock;
+            hit = 1;
+        } else {
+            run_end = blk + 1;
+            while (run_end <= last_needed &&
+                   (run_end - blk) < max_blocks_per_chunk &&
+                   d->blocks[run_end] == NULL) {
+                run_end++;
+            }
+        }
+        pthread_mutex_unlock(&d->cache_lock);
+
+        if (hit) {
+            pos += take;
+            dst_off += take;
+            rem -= take;
+            continue;
+        }
+
+        size_t run_count = run_end - blk;
+        size_t req_off = blk * REMOTE_BLOCK_SIZE;
+        size_t req_len = 0;
+        for (size_t k = blk; k < run_end; k++) {
+            req_len += block_valid_len(d, k);
+        }
+        if (req_len == 0) {
+            ok = 0;
+            break;
+        }
+        if (req_len > chunk_cap) {
+            unsigned char *next = realloc(chunk, req_len);
+            if (next == NULL) {
+                ok = 0;
+                break;
+            }
+            chunk = next;
+            chunk_cap = req_len;
+        }
+        if (!jni_read_at(d, req_off, chunk, req_len)) {
+            ok = 0;
+            break;
+        }
+        size_t span_off = pos - req_off;
+        size_t span_avail = req_len - span_off;
+        size_t copy_len = rem < span_avail ? rem : span_avail;
+        memcpy(buf + dst_off, chunk + span_off, copy_len);
+        store_blocks_cached(d, blk, run_count, chunk, req_len);
+        pos += copy_len;
+        dst_off += copy_len;
+        rem -= copy_len;
     }
-    pthread_mutex_unlock(&d->cache_lock);
+
+    free(chunk);
     return ok;
 }
 
@@ -675,13 +794,39 @@ static FPDF_PAGE ensure_page(PdfDoc *d, int index) {
     return p;
 }
 
+static int recycle_interval_for(const PdfDoc *d) {
+    if (d->file_len >= HUGE_PDF_THRESHOLD) return RECYCLE_INTERVAL_HUGE;
+    if (d->page_count > 0 && (d->file_len / (size_t) d->page_count) >= HUGE_AVG_PAGE_BYTES) {
+        return RECYCLE_INTERVAL_HUGE;
+    }
+    if (d->file_len >= LARGE_PDF_THRESHOLD) return RECYCLE_INTERVAL_LARGE;
+    return RECYCLE_INTERVAL_SMALL;
+}
+
+/* Caller must hold g_pdfium. Recovers d->doc if a prior recycle hit a transient failure so
+ * subsequent pages never stay permanently poisoned (#59). */
+static int ensure_doc_locked(PdfDoc *d) {
+    if (is_cancelled(d)) return 0;
+    if (d->doc != NULL) return 1;
+    d->doc = FPDF_LoadCustomDocument(&d->access, d->password);
+    if (d->doc == NULL) {
+        LOGE("ensure_doc_locked recovery failed err=%lu cached=%zuB evictions=%llu read=%lluB",
+             FPDF_GetLastError(), d->cached_bytes,
+             (unsigned long long) d->eviction_count,
+             (unsigned long long) d->total_bytes_read);
+        return 0;
+    }
+    return 1;
+}
+
 /* Periodically recycles FPDF_DOCUMENT to drop PDFium's unbounded CPDF_IndirectObjectHolder
- * cache of parsed scanned page image streams (#55). Must be called with NO locks held. */
+ * cache of parsed scanned page image streams (#55, #59). Keeps g_pdfium held across close
+ * and reopen (using pinned doc-structure blocks) so concurrent nativePageSize/nativeRenderTile
+ * calls never observe d->doc == NULL, and skips while preemptible renders hold a page handle.
+ * Must be called with NO locks held. */
 static void recycle_document_if_needed(PdfDoc *d) {
     if (is_cancelled(d)) return;
-    int interval = (d->file_len >= LARGE_PDF_THRESHOLD)
-        ? RECYCLE_INTERVAL_LARGE
-        : RECYCLE_INTERVAL_SMALL;
+    int interval = recycle_interval_for(d);
     if (d->pages_since_recycle < interval) return;
 
     int locked_avail = 0;
@@ -690,9 +835,10 @@ static void recycle_document_if_needed(PdfDoc *d) {
         locked_avail = 1;
     }
 
-    int use_avail = 0;
     pthread_mutex_lock(&g_pdfium);
-    int should_recycle = !is_cancelled(d) && d->doc != NULL && d->pages_since_recycle >= interval;
+    int should_recycle = !is_cancelled(d) && d->doc != NULL &&
+                         d->active_preemptible_renders == 0 &&
+                         d->pages_since_recycle >= interval;
     if (should_recycle) {
         if (d->page != NULL) {
             FPDF_ClosePage(d->page);
@@ -704,36 +850,31 @@ static void recycle_document_if_needed(PdfDoc *d) {
         if (d->is_remote && d->avail != NULL) {
             FPDFAvail_Destroy(d->avail);
             d->avail = FPDFAvail_Create(&d->file_avail, &d->access);
-            use_avail = (d->avail != NULL);
-        }
-    }
-    pthread_mutex_unlock(&g_pdfium);
-
-    if (should_recycle) {
-        if (use_avail) {
-            int doc_avail = stage_doc_avail_locked(d);
-            pthread_mutex_lock(&g_pdfium);
-            if (!is_cancelled(d)) {
-                if (doc_avail == PDF_DATA_AVAIL && d->avail != NULL) {
+            if (d->avail != NULL) {
+                HintList hints;
+                memset(&hints, 0, sizeof(hints));
+                hints.base.version = 1;
+                hints.base.AddSegment = add_segment_hint;
+                int doc_avail = FPDFAvail_IsDocAvail(d->avail, &hints.base);
+                free(hints.items);
+                if (doc_avail == PDF_DATA_AVAIL) {
                     d->doc = FPDFAvail_GetDocument(d->avail, d->password);
                 }
-                if (d->doc == NULL) {
-                    d->doc = FPDF_LoadCustomDocument(&d->access, d->password);
-                }
             }
-            d->pages_since_recycle = 0;
-            d->last_rendered_page = -1;
-            pthread_mutex_unlock(&g_pdfium);
-        } else {
-            pthread_mutex_lock(&g_pdfium);
-            if (!is_cancelled(d)) {
-                d->doc = FPDF_LoadCustomDocument(&d->access, d->password);
-            }
-            d->pages_since_recycle = 0;
-            d->last_rendered_page = -1;
-            pthread_mutex_unlock(&g_pdfium);
         }
+        if (d->doc == NULL && !is_cancelled(d)) {
+            d->doc = FPDF_LoadCustomDocument(&d->access, d->password);
+            if (d->doc == NULL) {
+                LOGE("recycle_document reopen failed err=%lu cached=%zuB evictions=%llu read=%lluB",
+                     FPDF_GetLastError(), d->cached_bytes,
+                     (unsigned long long) d->eviction_count,
+                     (unsigned long long) d->total_bytes_read);
+            }
+        }
+        d->pages_since_recycle = 0;
+        d->last_rendered_page = -1;
     }
+    pthread_mutex_unlock(&g_pdfium);
 
     if (locked_avail) {
         pthread_mutex_unlock(&d->avail_lock);
@@ -816,6 +957,7 @@ Java_com_inkvault_source_pdf_Pdfium_nativeOpen(JNIEnv *env, jclass clazz,
     pthread_mutex_lock(&g_pdfium);
     d->doc = FPDF_LoadCustomDocument(&d->access, password);
     unsigned long err = (d->doc == NULL) ? FPDF_GetLastError() : FPDF_ERR_SUCCESS;
+    if (d->doc != NULL) d->page_count = FPDF_GetPageCount(d->doc);
     pthread_mutex_unlock(&g_pdfium);
 
     d->password = password;
@@ -849,6 +991,12 @@ static void free_remote_resources(JNIEnv *env, PdfDoc *d) {
         free(d->block_epoch);
         d->block_epoch = NULL;
     }
+    if (d->block_pinned != NULL) {
+        free(d->block_pinned);
+        d->block_pinned = NULL;
+    }
+    d->pinned_bytes = 0;
+    d->pin_active_stage = 0;
     d->active_stage_epoch = 0;
     d->cached_bytes = 0;
     d->lru_clock = 0;
@@ -909,7 +1057,8 @@ Java_com_inkvault_source_pdf_Pdfium_nativeOpenCallback(JNIEnv *env, jclass clazz
     d->blocks = calloc(d->num_blocks, sizeof(uint8_t *));
     d->block_lru = calloc(d->num_blocks, sizeof(uint64_t));
     d->block_epoch = calloc(d->num_blocks, sizeof(uint64_t));
-    if (d->blocks == NULL || d->block_lru == NULL || d->block_epoch == NULL) {
+    d->block_pinned = calloc(d->num_blocks, sizeof(uint8_t));
+    if (d->blocks == NULL || d->block_lru == NULL || d->block_epoch == NULL || d->block_pinned == NULL) {
         free_remote_resources(env, d);
         free(d);
         set_open_error(env, jerr, FPDF_ERR_UNKNOWN);
@@ -990,6 +1139,11 @@ Java_com_inkvault_source_pdf_Pdfium_nativeOpenCallback(JNIEnv *env, jclass clazz
         pthread_mutex_lock(&g_pdfium);
         d->doc = FPDF_LoadCustomDocument(&d->access, password);
         err = (d->doc == NULL) ? FPDF_GetLastError() : FPDF_ERR_SUCCESS;
+        pthread_mutex_unlock(&g_pdfium);
+    }
+    if (d->doc != NULL) {
+        pthread_mutex_lock(&g_pdfium);
+        d->page_count = FPDF_GetPageCount(d->doc);
         pthread_mutex_unlock(&g_pdfium);
     }
 
@@ -1073,12 +1227,26 @@ Java_com_inkvault_source_pdf_Pdfium_nativePageSize(JNIEnv *env, jclass clazz,
     if ((*env)->GetArrayLength(env, out) < 2) return JNI_FALSE;
 
     FS_SIZEF size;
+    unsigned long fpdf_err = FPDF_ERR_SUCCESS;
+    int doc_null = 0;
     pthread_mutex_lock(&g_pdfium);
-    int ok = (!is_cancelled(d) && d->doc != NULL)
-        ? FPDF_GetPageSizeByIndexF(d->doc, index, &size)
-        : 0;
+    int ok = 0;
+    if (ensure_doc_locked(d)) {
+        ok = FPDF_GetPageSizeByIndexF(d->doc, index, &size);
+        if (!ok) fpdf_err = FPDF_GetLastError();
+    } else {
+        doc_null = (d->doc == NULL);
+    }
     pthread_mutex_unlock(&g_pdfium);
-    if (!ok) return JNI_FALSE;
+    if (!ok) {
+        if (!is_cancelled(d)) {
+            LOGE("nativePageSize failed page=%d doc_null=%d fpdf_err=%lu cached=%zuB evictions=%llu read=%lluB",
+                 (int) index, doc_null, fpdf_err, d->cached_bytes,
+                 (unsigned long long) d->eviction_count,
+                 (unsigned long long) d->total_bytes_read);
+        }
+        return JNI_FALSE;
+    }
 
     jfloat wh[2] = { size.width, size.height };
     (*env)->SetFloatArrayRegion(env, out, 0, 2, wh);
@@ -1129,11 +1297,19 @@ Java_com_inkvault_source_pdf_Pdfium_nativeRenderTile(JNIEnv *env, jclass clazz, 
     }
     if (info.width == 0 || info.height == 0) return JNI_FALSE;
 
+    /* Before loading a different page on huge PDFs, recycle FPDF_DOCUMENT first so the
+     * previous page's decompressed image stream (~100-200 MB) is freed before allocating
+     * the new page's stream, bounding active Native Heap to one page (#59). */
+    if (preemptible == JNI_FALSE && d->last_rendered_page != -1 && d->last_rendered_page != pageIndex) {
+        recycle_document_if_needed(d);
+    }
+
     /* For remote PDFs, stage all page bytes outside g_pdfium before acquiring the render lock.
      * If a preemptible background render (e.g. crop thumbnail) yielded to a visible page, abort
      * immediately instead of falling through to synchronous get_block_remote I/O under g_pdfium. */
+    int stage_status = PDF_DATA_AVAIL;
     if (d->is_remote && d->avail != NULL) {
-        int stage_status = stage_page_avail(d, pageIndex, preemptible == JNI_TRUE);
+        stage_status = stage_page_avail(d, pageIndex, preemptible == JNI_TRUE);
         if (is_cancelled(d)) return JNI_FALSE;
         if (preemptible == JNI_TRUE && stage_status == PDF_DATA_NOTAVAIL && should_preempt_stage(d)) {
             return JNI_FALSE;
@@ -1142,49 +1318,62 @@ Java_com_inkvault_source_pdf_Pdfium_nativeRenderTile(JNIEnv *env, jclass clazz, 
 
     void *pixels = NULL;
     if (AndroidBitmap_lockPixels(env, bitmap, &pixels) != ANDROID_BITMAP_RESULT_SUCCESS) {
-        LOGE("AndroidBitmap_lockPixels failed");
+        LOGE("AndroidBitmap_lockPixels failed page=%d", (int) pageIndex);
         return JNI_FALSE;
     }
 
     jboolean ok = JNI_FALSE;
+    unsigned long fpdf_err = FPDF_ERR_SUCCESS;
+    int doc_null = 0;
     if (preemptible == JNI_TRUE) {
         /* Preemptible progressive render: uses an owned local FPDF_PAGE handle so another
          * thread calling ensure_page(d, otherIndex) while g_pdfium is released cannot close
-         * the page mid-render. */
+         * the page mid-render. active_preemptible_renders blocks recycle while page is live. */
         IFSDK_PAUSE pause;
         pause.version = 1;
         pause.NeedToPauseNow = need_to_pause_now;
         pause.user = &d->cancelled;
 
         pthread_mutex_lock(&g_pdfium);
-        FPDF_PAGE page = (!is_cancelled(d) && d->doc != NULL) ? FPDF_LoadPage(d->doc, pageIndex) : NULL;
-        if (page != NULL) {
-            FPDF_BITMAP bmp = FPDFBitmap_CreateEx((int) info.width, (int) info.height,
-                                                  FPDFBitmap_BGRA, pixels, (int) info.stride);
-            if (bmp != NULL) {
-                FPDFBitmap_FillRect(bmp, 0, 0, (int) info.width, (int) info.height, 0xFFFFFFFF);
-                int status = FPDF_RenderPageBitmap_Start(
-                    bmp, page, -tileLeft, -tileTop, scaledWidth, scaledHeight,
-                    0 /* no extra rotation; page /Rotate is already applied */,
-                    flags | FPDF_REVERSE_BYTE_ORDER, &pause);
-                while (status == FPDF_RENDER_TOBECONTINUED && !is_cancelled(d)) {
-                    pthread_mutex_unlock(&g_pdfium);
-                    /* Yield so waiting high-priority visible/zoom renders acquire g_pdfium first. */
-                    sched_yield();
-                    pthread_mutex_lock(&g_pdfium);
-                    if (is_cancelled(d)) break;
-                    status = FPDF_RenderPage_Continue(page, &pause);
+        if (ensure_doc_locked(d)) {
+            d->active_preemptible_renders++;
+            FPDF_PAGE page = FPDF_LoadPage(d->doc, pageIndex);
+            if (page != NULL) {
+                FPDF_BITMAP bmp = FPDFBitmap_CreateEx((int) info.width, (int) info.height,
+                                                      FPDFBitmap_BGRA, pixels, (int) info.stride);
+                if (bmp != NULL) {
+                    FPDFBitmap_FillRect(bmp, 0, 0, (int) info.width, (int) info.height, 0xFFFFFFFF);
+                    int status = FPDF_RenderPageBitmap_Start(
+                        bmp, page, -tileLeft, -tileTop, scaledWidth, scaledHeight,
+                        0 /* no extra rotation; page /Rotate is already applied */,
+                        flags | FPDF_REVERSE_BYTE_ORDER, &pause);
+                    while (status == FPDF_RENDER_TOBECONTINUED && !is_cancelled(d)) {
+                        pthread_mutex_unlock(&g_pdfium);
+                        /* Yield so waiting high-priority visible/zoom renders acquire g_pdfium first. */
+                        sched_yield();
+                        pthread_mutex_lock(&g_pdfium);
+                        if (is_cancelled(d)) break;
+                        status = FPDF_RenderPage_Continue(page, &pause);
+                    }
+                    FPDF_RenderPage_Close(page);
+                    FPDFBitmap_Destroy(bmp);
+                    ok = (status == FPDF_RENDER_DONE) ? JNI_TRUE : JNI_FALSE;
                 }
-                FPDF_RenderPage_Close(page);
-                FPDFBitmap_Destroy(bmp);
-                ok = (status == FPDF_RENDER_DONE) ? JNI_TRUE : JNI_FALSE;
+                FPDF_ClosePage(page);
+                if (d->last_rendered_page != pageIndex) {
+                    d->pages_since_recycle++;
+                }
+            } else {
+                fpdf_err = FPDF_GetLastError();
             }
-            FPDF_ClosePage(page);
+            d->active_preemptible_renders--;
+        } else {
+            doc_null = (d->doc == NULL);
         }
         pthread_mutex_unlock(&g_pdfium);
     } else {
         lock_pdfium_high();
-        if (!is_cancelled(d) && d->doc != NULL) {
+        if (ensure_doc_locked(d)) {
             FPDF_PAGE page = ensure_page(d, pageIndex);
             if (page != NULL) {
                 FPDF_BITMAP bmp = FPDFBitmap_CreateEx((int) info.width, (int) info.height,
@@ -1201,17 +1390,29 @@ Java_com_inkvault_source_pdf_Pdfium_nativeRenderTile(JNIEnv *env, jclass clazz, 
                         d->pages_since_recycle++;
                     }
                 }
+            } else {
+                fpdf_err = FPDF_GetLastError();
             }
+        } else {
+            doc_null = (d->doc == NULL);
         }
         pthread_mutex_unlock(&g_pdfium);
     }
 
     AndroidBitmap_unlockPixels(env, bitmap);
+    if (ok != JNI_TRUE && !is_cancelled(d)) {
+        LOGE("nativeRenderTile failed page=%d preempt=%d stage=%d doc_null=%d fpdf_err=%lu cached=%zuB evictions=%llu read=%lluB",
+             (int) pageIndex, (preemptible == JNI_TRUE) ? 1 : 0, stage_status, doc_null,
+             fpdf_err, d->cached_bytes, (unsigned long long) d->eviction_count,
+             (unsigned long long) d->total_bytes_read);
+    }
     if (ok == JNI_TRUE && preemptible == JNI_FALSE) {
         if (d->is_remote) {
             trim_remote_cache(d);
         }
-        recycle_document_if_needed(d);
+        if (recycle_interval_for(d) > RECYCLE_INTERVAL_HUGE) {
+            recycle_document_if_needed(d);
+        }
     }
     return ok;
 }

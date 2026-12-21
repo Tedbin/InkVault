@@ -92,9 +92,6 @@ private const val TILE_FETCH_CHUNK = 4
 /** Delay before showing an in-page spinner so cached/fast pages never flash a loader (#57). */
 private const val SPINNER_DELAY_MS = 250L
 
-/** Minimum base width to warrant a fast half-resolution progressive PDF preview (#57). */
-private const val PREVIEW_MIN_WIDTH_PX = 540
-
 /** Stroke width (dp) for the delayed in-page loading spinner (#57). */
 private const val SPINNER_STROKE_DP = 2.5f
 
@@ -250,7 +247,6 @@ fun PageCanvas(
     // Bumped when new tiles land, to invalidate the draw phase without touching composition.
     var tileGeneration by remember(pageIndex) { mutableIntStateOf(0) }
     var base by remember(pageIndex) { mutableStateOf<Bitmap?>(null) }
-    var preview by remember(pageIndex) { mutableStateOf<Bitmap?>(null) }
     var showSpinner by remember(pageIndex) { mutableStateOf(false) }
     var viewport by remember(pageIndex) { mutableStateOf(0 to 0) }
     // Null until first reported, so a page re-entering composition always clears a stale lock.
@@ -428,26 +424,25 @@ fun PageCanvas(
     // the crop decision, so the first paint is already cropped. Keyed on the crop itself too: the
     // decode size follows the fitted (cropped) size, and switching crop off decides nothing new
     // (cropDecided stays true), so without it the base would stay sized for the old crop.
-    LaunchedEffect(pageIndex, base, preview) {
-        if (base != null || preview != null) {
+    LaunchedEffect(pageIndex, base) {
+        if (base != null) {
             showSpinner = false
         } else {
             delay(SPINNER_DELAY_MS)
-            if (base == null && preview == null) showSpinner = true
+            if (base == null) showSpinner = true
         }
     }
 
     LaunchedEffect(pageIndex, viewport, fitMode, cropDecided, crop) {
-        if (!cropDecided) return@LaunchedEffect
+        // Remote/large PDFs decode their full image stream per render, so gating the first base
+        // render behind a preemptible crop thumbnail or doing a redundant half-res preview pass
+        // causes multi-second black screens on reopen (#59). Render the target base immediately.
+        if (!cropDecided && page !is PdfPageImage) return@LaunchedEffect
         val (vw, vh) = viewport
         if (vw <= 0 || vh <= 0) return@LaunchedEffect
         val (tw, th) = baseTarget(vw, vh)
-        if (base == null && page is PdfPageImage && tw > PREVIEW_MIN_WIDTH_PX) {
-            preview = baseLayer(tw / 2, th / 2)
-        }
         val rendered = baseLayer(tw, th)
         base = rendered
-        if (rendered != null) preview = null
         // Success or failure, the page has reached a stable state; reporting only on success left a
         // book whose first base failed never "fully drawn", which starves the startup metric.
         onBaseReady()
@@ -726,7 +721,7 @@ fun PageCanvas(
         val atRest = !gestureActive
         val shade = colourPipeline.shouldShade(activeColour, activeUpscaler, atRest)
 
-        val bmp = base ?: preview ?: return@Canvas
+        val bmp = base ?: return@Canvas
         if (contentW() <= 0 || contentH() <= 0) return@Canvas
         // Crop origin and size, read once: every rect below derives from these locals.
         val cox = cropOx()
@@ -828,7 +823,7 @@ fun PageCanvas(
             }
         }
     }
-    if (showSpinner && base == null && preview == null) {
+    if (showSpinner && base == null) {
         CircularProgressIndicator(
             strokeWidth = SPINNER_STROKE_DP.dp,
             modifier = Modifier.align(Alignment.Center),
