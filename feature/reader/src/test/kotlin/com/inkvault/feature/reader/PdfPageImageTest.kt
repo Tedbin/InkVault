@@ -5,11 +5,13 @@ import android.graphics.Rect
 import com.inkvault.core.decode.MemoryBudget
 import com.inkvault.core.decode.Tile
 import com.inkvault.core.decode.TileGrid
+import com.inkvault.source.pdf.PdfFastJpeg
 import com.inkvault.source.pdf.PdfOutlineEntry
 import com.inkvault.source.pdf.PdfPageSize
 import com.inkvault.source.pdf.RenderedPageSource
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -22,6 +24,7 @@ class PdfPageImageTest {
 
     private class RecordingPdfSource(
         private val size: PdfPageSize = PdfPageSize(595f, 842f), // A4 in points
+        private val fastJpeg: PdfFastJpeg? = null,
     ) : RenderedPageSource {
         data class RenderCall(
             val pageIndex: Int,
@@ -49,6 +52,8 @@ class PdfPageImageTest {
             calls += RenderCall(pageIndex, Rect(tile), scale, preemptible)
             return Bitmap.createBitmap(tile.width(), tile.height(), Bitmap.Config.ARGB_8888)
         }
+
+        override fun extractSingleJpeg(pageIndex: Int): PdfFastJpeg? = fastJpeg
 
         override fun outline(): List<PdfOutlineEntry> = emptyList()
 
@@ -132,5 +137,49 @@ class PdfPageImageTest {
 
         assertNotNull(page.decodeBase(1080, 1920))
         assertTrue("visible base render must remain high priority", !source.calls.last().preemptible)
+    }
+
+    @Test fun `single-image JPEG fast path activates and respects rotation dimensions`() {
+        val fakeBytes = ByteArray(1024) { it.toByte() }
+        val source0 = RecordingPdfSource(fastJpeg = PdfFastJpeg(fakeBytes, rotationDegrees = 0))
+        val page0 = PdfPageImage.open(source0, 0) { 5689 to 8000 }
+        assertTrue("eligible single-image JPEG page must use fast path", page0.isFastJpeg)
+        assertEquals(5689, page0.width)
+        assertEquals(8000, page0.height)
+        assertTrue(page0.estimatedResidentBytes >= fakeBytes.size.toLong())
+
+        val source90 = RecordingPdfSource(fastJpeg = PdfFastJpeg(fakeBytes, rotationDegrees = 90))
+        val page90 = PdfPageImage.open(source90, 0) { 5689 to 8000 }
+        assertTrue(page90.isFastJpeg)
+        assertEquals(8000, page90.width)
+        assertEquals(5689, page90.height)
+    }
+
+    @Test fun `ineligible or corrupt JPEG falls back cleanly to PDFium virtual grid`() {
+        val plainSource = RecordingPdfSource(fastJpeg = null)
+        val plainPage = PdfPageImage.open(plainSource, 0)
+        assertFalse(plainPage.isFastJpeg)
+
+        val corruptSource = RecordingPdfSource(fastJpeg = PdfFastJpeg(byteArrayOf(1, 2, 3, 4), 0))
+        val fallbackPage = PdfPageImage.open(corruptSource, 0) { null }
+        assertFalse("corrupt JPEG bounds must fall back to PDFium", fallbackPage.isFastJpeg)
+        assertTrue(fallbackPage.width > 0 && fallbackPage.height > 0)
+    }
+
+    @Test fun `mapDisplayRectToRaw maps 0, 90, 180, and 270 degree tile rects accurately`() {
+        val r0 = PdfPageImage.mapDisplayRectToRaw(Rect(10, 20, 110, 220), 1000, 2000, 0)
+        assertEquals(Rect(10, 20, 110, 220), r0)
+
+        // 90 deg CW: display (2000x1000), raw (1000x2000) -> top-left display [0,100]x[0,200] = raw [0,200]x[1900,2000]
+        val r90 = PdfPageImage.mapDisplayRectToRaw(Rect(0, 0, 100, 200), 1000, 2000, 90)
+        assertEquals(Rect(0, 1900, 200, 2000), r90)
+
+        // 180 deg: display [10,110]x[20,220] -> raw [890,990]x[1780,1980]
+        val r180 = PdfPageImage.mapDisplayRectToRaw(Rect(10, 20, 110, 220), 1000, 2000, 180)
+        assertEquals(Rect(890, 1780, 990, 1980), r180)
+
+        // 270 deg CW: display [0,100]x[0,200] -> raw [800,1000]x[0,100]
+        val r270 = PdfPageImage.mapDisplayRectToRaw(Rect(0, 0, 100, 200), 1000, 2000, 270)
+        assertEquals(Rect(800, 0, 1000, 100), r270)
     }
 }

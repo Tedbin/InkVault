@@ -56,6 +56,16 @@ internal object Pdfium {
         bitmap: Bitmap,
     ): Boolean
 
+    /**
+     * Extracts raw compressed JPEG bytes for an eligible single-image DCTDecode page (#61).
+     * Writes `[rotationDegrees, flipX, flipY]` into [transformOut]; returns null to fall back.
+     */
+    @JvmStatic external fun nativeExtractSingleJpeg(
+        handle: Long,
+        pageIndex: Int,
+        transformOut: IntArray,
+    ): ByteArray?
+
     /** Warms remote SMB blocks for [pageIndex] into the bounded native LRU cache (#49). */
     @JvmStatic external fun nativePrefetchPage(handle: Long, pageIndex: Int): Boolean
 

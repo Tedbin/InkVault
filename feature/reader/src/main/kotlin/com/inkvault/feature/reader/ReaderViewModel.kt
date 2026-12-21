@@ -295,6 +295,12 @@ class ReaderViewModel internal constructor(
      * Built lazily (see [ThumbPipelineHolder]), not in [open]: a book's first page never needs one.
      */
     private val thumbs = ThumbPipelineHolder(context.cacheDir)
+    private val snapshots = ReaderSnapshotCache(context.cacheDir)
+    private val _reopenSnapshot = MutableStateFlow<LoadedSnapshot?>(null)
+    val reopenSnapshot: StateFlow<LoadedSnapshot?> = _reopenSnapshot.asStateFlow()
+    private val completedBases = ConcurrentHashMap<Int, Bitmap>()
+    @Volatile private var reopenBaseReady = false
+    @Volatile private var lastSavedSnapshot: Pair<String, Int>? = null
     private var bookId: String = ""
     /** The Uri currently open, for the same-book check. Distinct from [bookId], the book's identity. */
     private var openedUri: String = ""
@@ -395,10 +401,20 @@ class ReaderViewModel internal constructor(
         pageImages.values.forEach { runCatching { it.close() } }
         pageImages.clear()
         bases.clear()
+        completedBases.clear()
+        reopenBaseReady = false
+        lastSavedSnapshot = null
+        _reopenSnapshot.value = null
         _failedPages.value = emptySet()
         _failedPageReasons.value = emptyMap()
         _ui.value = ReaderUiState(loading = true)
         openJob = viewModelScope.launch {
+            launch(Dispatchers.IO) {
+                val snap = runCatching { snapshots.loadForUri(uri.toString()) }.getOrNull()
+                if (snap != null && generation == openGeneration.get() && !reopenBaseReady) {
+                    _reopenSnapshot.value = snap
+                }
+            }
             // Apply the user's cache-size setting before the book opens, and keep applying it
             // for the rest of this scope (see cacheSizeJob's own KDoc for why a mid-book change
             // still has to land).
@@ -544,6 +560,7 @@ class ReaderViewModel internal constructor(
     fun invalidatePage(index: Int) {
         pageImages.remove(index)?.let { runCatching { it.close() } }
         bases.keys.removeIf { it.page == index }
+        completedBases.remove(index)
         _failedPages.value -= index
         _failedPageReasons.value -= index
     }
@@ -584,7 +601,14 @@ class ReaderViewModel internal constructor(
             // more than once while still in the window — a multi-window drag, a foldable
             // fold/unfold, a rotation — must not keep one ~9 MB bitmap per size it was ever
             // measured at.
-            bases.keys.retainAll(baseKeysToKeep(bases.keys, settledPage, BASE_WINDOW, key))
+            val keep = baseKeysToKeep(bases.keys, settledPage, BASE_WINDOW, key)
+            bases.keys.retainAll(keep)
+            completedBases[index] = bitmap
+            val keepPages = keep.mapTo(HashSet()) { it.page }
+            completedBases.keys.retainAll(keepPages)
+            if (index == settledPage && bookId.isNotEmpty()) {
+                persistSnapshotAsync(bookId, index, openedUri, bitmap)
+            }
         }
         return bitmap
     }
@@ -598,6 +622,31 @@ class ReaderViewModel internal constructor(
      * than top-level like [openAttempt]) because only the class may write its own state — the room
      * for it comes from [evictFarPages] moving the other way.
      */
+    /** Loads a cached disk snapshot for ([bookId], [pageIndex]), reusing any in-memory reopen hit (#62). */
+    suspend fun loadSnapshot(bookId: String, pageIndex: Int): Bitmap? {
+        val current = _reopenSnapshot.value
+        if (current != null && current.bookId == bookId && current.pageIndex == pageIndex) {
+            return current.bitmap
+        }
+        return withContext(Dispatchers.IO) {
+            runCatching { snapshots.load(bookId, pageIndex) }.getOrNull()
+        }
+    }
+
+    /** Releases the in-memory reopen snapshot once the live base layer has painted (#62). */
+    fun clearReopenSnapshot() {
+        reopenBaseReady = true
+        _reopenSnapshot.value = null
+    }
+
+    private fun persistSnapshotAsync(id: String, pageIndex: Int, uri: String, bitmap: Bitmap) {
+        if (lastSavedSnapshot == (id to pageIndex)) return
+        lastSavedSnapshot = id to pageIndex
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching { snapshots.save(id, pageIndex, uri, bitmap) }
+        }
+    }
+
     fun cancelPasswordPrompt() {
         if (_ui.value.passwordRequired) {
             _ui.value = ReaderUiState()
@@ -625,6 +674,22 @@ class ReaderViewModel internal constructor(
                 runCatching { progressDao.upsert(progress) }
             }
         }
+        val exitBookId = bookId
+        val exitPage = settledPage
+        val exitUri = openedUri
+        val exitBitmap = if (exitBookId.isNotEmpty() && lastSavedSnapshot != (exitBookId to exitPage)) {
+            completedBases[exitPage]
+        } else null
+        if (exitBitmap != null && !exitBitmap.isRecycled) {
+            lastSavedSnapshot = exitBookId to exitPage
+            CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+                runCatching { snapshots.save(exitBookId, exitPage, exitUri, exitBitmap) }
+            }
+        }
+        reopenBaseReady = true
+        _reopenSnapshot.value = null
+        lastSavedSnapshot = null
+        completedBases.clear()
         prefetch.dropAll()
         bases.values.forEach { it.cancel() }
         bases.clear()
@@ -655,6 +720,13 @@ class ReaderViewModel internal constructor(
     fun onPageChanged(index: Int) {
         if (index == settledPage) return
         settledPage = index
+        reopenBaseReady = true
+        _reopenSnapshot.value = null
+        if (bookId.isNotEmpty()) {
+            completedBases[index]?.let { ready ->
+                persistSnapshotAsync(bookId, index, openedUri, ready)
+            }
+        }
         // Prefetch reacts to the settle: cancels behind-work on a reversal, plans the
         // window ahead in the reading direction, inside the shared budget.
         prefetch.onSettled(

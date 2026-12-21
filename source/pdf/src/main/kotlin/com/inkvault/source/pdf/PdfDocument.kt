@@ -102,6 +102,15 @@ class PdfDocument private constructor(
         }
     }
 
+    override fun extractSingleJpeg(pageIndex: Int): PdfFastJpeg? {
+        requirePageInRange(pageIndex)
+        val transform = IntArray(TRANSFORM_OUT_LEN)
+        val bytes = withHandle { Pdfium.nativeExtractSingleJpeg(it, pageIndex, transform) }
+            ?: return null
+        if (transform[1] != 0 || transform[2] != 0) return null
+        return PdfFastJpeg(bytes = bytes, rotationDegrees = transform[0])
+    }
+
     override fun prefetchPage(pageIndex: Int) {
         if (pageIndex !in 0 until pageCount) return
         runCatching {
@@ -145,6 +154,7 @@ class PdfDocument private constructor(
 
     companion object {
         private const val TAG = "PdfDocument"
+        private const val TRANSFORM_OUT_LEN = 3
 
         /**
          * Opens a local PDF from a [ParcelFileDescriptor].

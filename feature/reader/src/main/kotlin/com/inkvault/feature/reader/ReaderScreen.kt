@@ -35,7 +35,11 @@ import android.graphics.Bitmap
 import android.os.Trace
 import android.net.Uri
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import kotlinx.coroutines.delay
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -143,6 +147,7 @@ fun ReaderScreen(
     vm: ReaderViewModel = hiltViewModel(),
 ) {
     val ui by vm.ui.collectAsStateWithLifecycle()
+    val reopenSnapshot by vm.reopenSnapshot.collectAsStateWithLifecycle()
     val global by vm.readerPrefs.collectAsStateWithLifecycle()
     val rendering by vm.renderingPrefs.collectAsStateWithLifecycle()
     // A book's own choices win over the global ones (§5.2), and only for this book.
@@ -187,7 +192,19 @@ fun ReaderScreen(
         contentAlignment = Alignment.Center,
     ) {
         when {
-            ui.loading -> CircularProgressIndicator()
+            ui.loading -> {
+                val snap = reopenSnapshot?.bitmap?.takeUnless { it.isRecycled }
+                if (snap != null) {
+                    Image(
+                        bitmap = snap.asImageBitmap(),
+                        contentDescription = null,
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier.fillMaxSize().darkPages(prefs.darkPages),
+                    )
+                } else {
+                    CircularProgressIndicator()
+                }
+            }
             ui.textEpub -> TextEpubReader(uri, ui.title, onSettings)
             // Generic string from the ViewModel — never a raw Uri or entry name.
             ui.error != null && ui.remoteErrorKind != null -> RemoteReaderErrorView(
@@ -668,6 +685,20 @@ private fun PageSlot(
     var image by remember(index) { mutableStateOf<PageImage?>(null) }
     var attempts by remember(index) { mutableIntStateOf(0) }
     var loading by remember(index) { mutableStateOf(true) }
+    var baseLanded by remember(bookId, index) { mutableStateOf(false) }
+    var snapshot by remember(bookId, index) {
+        mutableStateOf(
+            vm.reopenSnapshot.value
+                ?.takeIf { it.bookId == bookId && it.pageIndex == index }
+                ?.bitmap,
+        )
+    }
+    LaunchedEffect(bookId, index) {
+        if (snapshot == null && !baseLanded && bookId.isNotEmpty()) {
+            val loaded = vm.loadSnapshot(bookId, index)
+            if (!baseLanded) snapshot = loaded
+        }
+    }
     LaunchedEffect(index, attempts, decodeNow) {
         if (!decodeNow) return@LaunchedEffect
         loading = true
@@ -686,12 +717,20 @@ private fun PageSlot(
         img = img, loading = loading, fit = fit, bookId = bookId, index = index,
         vm = vm, rightToLeft = rightToLeft, pagerVertical = pagerVertical,
         onPagerLockChanged = onPagerLockChanged, onEdgeSwipe = onEdgeSwipe, onTapZone = onTapZone,
-        spreadSide = spreadSide, onBaseReady = onBaseReady, zoomSteps = zoomSteps,
+        spreadSide = spreadSide,
+        onBaseReady = {
+            baseLanded = true
+            snapshot = null
+            vm.clearReopenSnapshot()
+            onBaseReady()
+        },
+        zoomSteps = zoomSteps,
         onCropDecided = onCropDecided, onBackgroundColour = onBackgroundColour,
         onInvalidate = { vm.invalidatePage(index); attempts++ }, dark = prefs.darkPages, strip = strip,
         onLongPressPage = onLongPressPage,
         lockedScale = lockedScale,
         onScaleSettled = onScaleSettled,
+        snapshot = if (baseLanded) null else snapshot,
     )
 }
 
@@ -726,6 +765,7 @@ private fun PageSlotContent(
     onLongPressPage: ((Int) -> Unit)? = null,
     lockedScale: Float? = null,
     onScaleSettled: ((Float) -> Unit)? = null,
+    snapshot: Bitmap? = null,
 ) {
     // Draw-observed colour state for §4. The colour is NEVER read in composition: one
     // lifecycle-aware collector writes it into draw-observed state, so a slider drag
@@ -776,9 +816,20 @@ private fun PageSlotContent(
             onDoubleTapInWindow = strip?.onDoubleTap,
             onTapInWindow = strip?.onTap,
             maxBaseWidth = strip?.maxBaseWidth,
+            placeholder = snapshot,
         )
         loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            CircularProgressIndicator()
+            val snap = snapshot?.takeUnless { it.isRecycled }
+            if (snap != null) {
+                Image(
+                    bitmap = snap.asImageBitmap(),
+                    contentDescription = null,
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.fillMaxSize().darkPages(dark),
+                )
+            } else {
+                DelayedPageSpinner()
+            }
         }
         // A settled load with no image must not spin forever: say so, and offer a retry
         // that clears both the cached entry and the failure mark.
@@ -839,5 +890,21 @@ private fun ReaderLoadBackHandler(
     BackHandler(enabled = canExitImmediately) {
         onClose()
         onBack?.invoke()
+    }
+}
+
+private const val COLD_LOAD_SPINNER_DELAY_MS = 250L
+private const val COLD_LOAD_SPINNER_STROKE_DP = 2.5f
+
+/** Subtle centered spinner shown only when an uncached page load exceeds 250ms (#62). */
+@Composable
+private fun DelayedPageSpinner() {
+    var visible by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        delay(COLD_LOAD_SPINNER_DELAY_MS)
+        visible = true
+    }
+    if (visible) {
+        CircularProgressIndicator(strokeWidth = COLD_LOAD_SPINNER_STROKE_DP.dp)
     }
 }

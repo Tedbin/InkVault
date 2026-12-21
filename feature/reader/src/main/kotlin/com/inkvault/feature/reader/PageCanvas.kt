@@ -4,6 +4,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.Job
 import com.inkvault.core.ui.Motion
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.animate
 import android.app.Activity
@@ -94,6 +95,9 @@ private const val SPINNER_DELAY_MS = 250L
 
 /** Stroke width (dp) for the delayed in-page loading spinner (#57). */
 private const val SPINNER_STROKE_DP = 2.5f
+/** Duration (ms) for crossfading from a disk-cached reopen snapshot to the live base layer (#62). */
+private const val BASE_CROSSFADE_MS = 180
+private const val FULL_ALPHA = 255
 
 private fun floorDiv(a: Int, b: Int): Int = if (a >= 0) a / b else -(((-a) + b - 1) / b)
 
@@ -222,6 +226,7 @@ fun PageCanvas(
     maxBaseWidth: Int? = null,
     lockedScale: Float? = null,
     onScaleSettled: ((Float) -> Unit)? = null,
+    placeholder: Bitmap? = null,
 ) {
     var scale by remember(pageIndex) {
         mutableFloatStateOf(lockedScale?.coerceIn(MIN_SCALE, MAX_SCALE) ?: 1f)
@@ -424,12 +429,17 @@ fun PageCanvas(
     // the crop decision, so the first paint is already cropped. Keyed on the crop itself too: the
     // decode size follows the fitted (cropped) size, and switching crop off decides nothing new
     // (cropDecided stays true), so without it the base would stay sized for the old crop.
-    LaunchedEffect(pageIndex, base) {
-        if (base != null) {
+    val baseAlpha by animateFloatAsState(
+        targetValue = if (base != null) 1f else 0f,
+        animationSpec = tween(BASE_CROSSFADE_MS),
+        label = "baseCrossfade",
+    )
+    LaunchedEffect(pageIndex, base, placeholder) {
+        if (base != null || placeholder != null) {
             showSpinner = false
         } else {
             delay(SPINNER_DELAY_MS)
-            if (base == null) showSpinner = true
+            if (base == null && placeholder == null) showSpinner = true
         }
     }
 
@@ -721,7 +731,9 @@ fun PageCanvas(
         val atRest = !gestureActive
         val shade = colourPipeline.shouldShade(activeColour, activeUpscaler, atRest)
 
-        val bmp = base ?: return@Canvas
+        val bmp = base
+        val snap = placeholder?.takeUnless { it.isRecycled }
+        if (bmp == null && snap == null) return@Canvas
         if (contentW() <= 0 || contentH() <= 0) return@Canvas
         // Crop origin and size, read once: every rect below derives from these locals.
         val cox = cropOx()
@@ -738,11 +750,23 @@ fun PageCanvas(
         val originX = (vw - drawW) / 2f + ox + spreadSide.gutter * max(0f, (vw - drawW) / 2f)
         val originY = (vh - drawH) / 2f + oy
 
-        val traceFirstDraw = firstDraw[0]
+        val traceFirstDraw = bmp != null && firstDraw[0]
         if (traceFirstDraw) Trace.beginSection("absx.firstDraw")
         try {
         drawIntoCanvas { canvas ->
             val native = canvas.nativeCanvas
+            dst.set(
+                originX.toInt(), originY.toInt(),
+                (originX + drawW).toInt(), (originY + drawH).toInt(),
+            )
+            // Instant reopen placeholder (#62): draw cached disk snapshot while live base decodes
+            // or during the brief crossfade so reopening a huge SMB PDF never shows a black screen.
+            if (snap != null && (bmp == null || baseAlpha < 1f)) {
+                src.set(0, 0, snap.width, snap.height)
+                paint.alpha = FULL_ALPHA
+                native.drawBitmap(snap, src, dst, paint)
+            }
+            if (bmp == null) return@drawIntoCanvas
 
             // Base layer always paints first, so a missing tile reveals a lower-res version of
             // the right pixels rather than a hole. Source is the crop region in base pixels;
@@ -751,15 +775,17 @@ fun PageCanvas(
                 cox * bmp.width / page.width, coy * bmp.height / page.height,
                 (cox + cw) * bmp.width / page.width, (coy + ch) * bmp.height / page.height,
             )
-            dst.set(
-                originX.toInt(), originY.toInt(),
-                (originX + drawW).toInt(), (originY + drawH).toInt(),
-            )
+            paint.alpha = if (snap != null && baseAlpha < 1f) {
+                (baseAlpha * FULL_ALPHA).toInt().coerceIn(0, FULL_ALPHA)
+            } else {
+                FULL_ALPHA
+            }
             if (shade) {
                 drawShaded(native, colourPipeline, activeColour, bmp, src, dst, paint, activeUpscaler, atRest)
             } else {
                 native.drawBitmap(bmp, src, dst, paint)
             }
+            paint.alpha = FULL_ALPHA
 
             // The base layer's own resolution decides, read off the bitmap: no allocation here.
             if (bmp.width >= cw) return@drawIntoCanvas
@@ -823,7 +849,7 @@ fun PageCanvas(
             }
         }
     }
-    if (showSpinner && base == null) {
+    if (showSpinner && base == null && placeholder == null) {
         CircularProgressIndicator(
             strokeWidth = SPINNER_STROKE_DP.dp,
             modifier = Modifier.align(Alignment.Center),

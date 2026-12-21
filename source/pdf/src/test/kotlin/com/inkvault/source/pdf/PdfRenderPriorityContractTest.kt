@@ -172,4 +172,37 @@ class PdfRenderPriorityContractTest {
         assertTrue("nativeRenderTile must log structured failure diagnostics", src.contains("nativeRenderTile failed"))
         assertTrue("jni_read_at must log Java exceptions", src.contains("jni_read_at exception"))
     }
+
+    @Test fun `Pdfium nativeExtractSingleJpeg and RenderedPageSource extractSingleJpeg contract exist`() {
+        val jni = Pdfium::class.java.getDeclaredMethod(
+            "nativeExtractSingleJpeg",
+            Long::class.javaPrimitiveType,
+            Int::class.javaPrimitiveType,
+            IntArray::class.java,
+        )
+        assertEquals(ByteArray::class.java, jni.returnType)
+
+        val rps = RenderedPageSource::class.java.getDeclaredMethod(
+            "extractSingleJpeg",
+            Int::class.javaPrimitiveType,
+        )
+        assertEquals(PdfFastJpeg::class.java, rps.returnType)
+    }
+
+    @Test fun `pdfium_jni implements single-image DCTDecode fast path with eligibility checks and byte recycle cap`() {
+        val candidates = listOf(
+            java.io.File("src/main/cpp/pdfium_jni.c"),
+            java.io.File("source/pdf/src/main/cpp/pdfium_jni.c"),
+        )
+        val jniFile = candidates.firstOrNull { it.isFile }
+        assertNotNull("pdfium_jni.c must exist", jniFile)
+        val src = jniFile!!.readText()
+        assertTrue("nativeExtractSingleJpeg must exist", src.contains("Pdfium_nativeExtractSingleJpeg"))
+        assertTrue("must verify single page object", src.contains("FPDFPage_CountObjects"))
+        assertTrue("must verify DCTDecode filter", src.contains(""DCTDecode""))
+        assertTrue("must reject transparent/soft-mask objects", src.contains("FPDFPageObj_HasTransparency"))
+        assertTrue("must inspect image matrix", src.contains("FPDFPageObj_GetMatrix"))
+        assertTrue("must extract raw JPEG stream", src.contains("FPDFImageObj_GetImageDataRaw"))
+        assertTrue("must bound fast-path doc recycle by bytes", src.contains("FAST_JPEG_RECYCLE_BYTES"))
+    }
 }

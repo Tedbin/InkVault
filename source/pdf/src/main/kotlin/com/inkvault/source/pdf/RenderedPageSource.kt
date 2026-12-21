@@ -72,9 +72,26 @@ interface RenderedPageSource : Closeable {
      */
     fun cancelPending() = Unit
 
+    /**
+     * Extracts raw compressed JPEG bytes when [pageIndex] consists solely of a single opaque
+     * DCTDecode image covering the page bounds (#61). Returns null for any mixed/non-JPEG
+     * page so callers fall back seamlessly to [renderTile].
+     */
+    fun extractSingleJpeg(pageIndex: Int): PdfFastJpeg? = null
+
     /** Empty when the document declares no outline. */
     fun outline(): List<PdfOutlineEntry>
 }
 
 /** Page dimensions in PostScript points. */
 data class PdfPageSize(val width: Float, val height: Float)
+
+/**
+ * Raw single-image JPEG stream extracted from a PDF page for native subsampled decoding (#61).
+ * [rotationDegrees] is the clockwise display rotation (0, 90, 180, or 270) from the image matrix
+ * and page `/Rotate` entry combined.
+ */
+class PdfFastJpeg(
+    val bytes: ByteArray,
+    val rotationDegrees: Int = 0,
+)

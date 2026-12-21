@@ -1,41 +1,52 @@
 package com.inkvault.feature.reader
 
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.BitmapRegionDecoder
+import android.graphics.ImageDecoder
+import android.graphics.Matrix
 import android.graphics.Rect
 import com.inkvault.core.decode.MemoryBudget
 import com.inkvault.core.decode.PageImage
 import com.inkvault.core.decode.Tile
+import com.inkvault.source.pdf.PdfFastJpeg
 import com.inkvault.source.pdf.RenderedPageSource
+import java.nio.ByteBuffer
 import kotlin.math.ceil
 import kotlin.math.sqrt
 
 /**
- * A PDF page as the reader's [PageImage]: drawn by PDFium on demand instead of decoded from bytes.
- *
- * A PDF page has no pixels of its own, so it is given a high virtual raster grid at [SOURCE_DPI]
- * (covering 8x-16x deep vector zoom). The tile grid and sample sizes work identically to a comic
- * archive, while [estimatedResidentBytes] bills only the screen-sized base layer so the high DPI
- * virtual canvas never starves [com.inkvault.core.decode.PrefetchEngine].
+ * A PDF page as the reader's [PageImage]: either a single-image JPEG fast path decoded directly
+ * with Android's subsampled [ImageDecoder] / [BitmapRegionDecoder] (#61), or drawn by PDFium on
+ * demand onto a high virtual raster grid at [SOURCE_DPI] (covering 8x-16x deep vector zoom).
  */
 internal class PdfPageImage private constructor(
     private val document: RenderedPageSource,
     private val pageIndex: Int,
     override val width: Int,
     override val height: Int,
+    private val fast: FastJpegState? = null,
 ) : PageImage {
+
+    /** True when this page uses the single-image JPEG XObject fast path (#61). */
+    internal val isFastJpeg: Boolean get() = fast != null
 
     override val estimatedResidentBytes: Long
         get() {
             val (baseW, baseH) = PageImage.fitInside(width, height, BASE_BUDGET_WIDTH, BASE_BUDGET_HEIGHT)
-            return MemoryBudget.bytesForPage(baseW, baseH)
+            val baseBytes = MemoryBudget.bytesForPage(baseW, baseH)
+            return baseBytes + (fast?.jpeg?.bytes?.size?.toLong() ?: 0L)
         }
 
     override fun decodeBase(targetWidth: Int, targetHeight: Int): Bitmap {
         val (w, h) = PageImage.fitInside(width, height, targetWidth, targetHeight)
-        return document.renderTile(pageIndex, Rect(0, 0, w, h), SCALE * w / width).uploadForDraw()
+        fast?.decodeBase(w, h)?.let { return it }
+        val renderScale = pdfiumScaleForWidth(w)
+        return document.renderTile(pageIndex, Rect(0, 0, w, h), renderScale).uploadForDraw()
     }
 
     override fun decodeTile(tile: Tile): Bitmap? {
+        fast?.decodeTile(tile)?.let { return it }
         val n = tile.sampleSize.coerceAtLeast(1)
         val rawLeft = tile.left / n
         val rawTop = tile.top / n
@@ -43,7 +54,7 @@ internal class PdfPageImage private constructor(
         val rawBottom = ceilDiv(tile.bottom, n)
         val rawW = (rawRight - rawLeft).coerceAtLeast(1)
         val rawH = (rawBottom - rawTop).coerceAtLeast(1)
-        val baseScale = SCALE / n
+        val baseScale = pdfiumVirtualScale() / n
         val area = rawW.toLong() * rawH.toLong()
         val (region, renderScale) = if (area > MAX_TILE_PIXELS) {
             val factor = sqrt(MAX_TILE_PIXELS.toDouble() / area.toDouble()).toFloat()
@@ -58,19 +69,33 @@ internal class PdfPageImage private constructor(
         return runCatching { document.renderTile(pageIndex, region, renderScale).uploadForDraw() }.getOrNull()
     }
 
-    /** Crop-detection thumbnail: PDFium renders to a software bitmap, so no readback stall. */
+    /** Crop-detection thumbnail: software bitmap so the crop path can read pixels without a GPU stall. */
     override fun decodeThumbnail(targetEdge: Int): Bitmap? {
-        // Deliberately NOT uploadForDraw: the crop path reads these pixels back with getPixels,
-        // which a HARDWARE bitmap cannot serve without a GPU stall (or at all). Display pixels
-        // upload once; thumbnails are read back every time.
         val (w, h) = PageImage.fitInside(width, height, targetEdge, targetEdge)
+        fast?.decodeThumbnail(w, h)?.let { return it }
+        val renderScale = pdfiumScaleForWidth(w)
         return runCatching {
-            document.renderTile(pageIndex, Rect(0, 0, w, h), SCALE * w / width, flags = 0, preemptible = true)
+            document.renderTile(pageIndex, Rect(0, 0, w, h), renderScale, flags = 0, preemptible = true)
         }.getOrNull()
     }
 
-    /** The document owns every native resource; a page holds none. */
-    override fun close() = Unit
+    override fun close() {
+        fast?.close()
+    }
+
+    private fun pdfiumVirtualScale(): Float {
+        if (fast == null) return SCALE
+        val size = document.pageSize(pageIndex)
+        return if (size.width > 0f) width.toFloat() / size.width else SCALE
+    }
+
+    private fun pdfiumScaleForWidth(targetWidth: Int): Float =
+        if (fast == null) {
+            SCALE * targetWidth / width
+        } else {
+            val size = document.pageSize(pageIndex)
+            if (size.width > 0f) targetWidth.toFloat() / size.width else SCALE * targetWidth / width
+        }
 
     companion object {
         /** High virtual vector resolution: crisp text through 8x-16x deep zoom on phones. */
@@ -85,12 +110,94 @@ internal class PdfPageImage private constructor(
         /** Hard per-tile pixel ceiling (1 MP = 4 MB ARGB_8888) to prevent OOM on oversized tiles. */
         internal const val MAX_TILE_PIXELS = 1024L * 1024L
 
-        /** Reads the page size, which is the only work opening a page does. Throws for a bad page. */
-        fun open(document: RenderedPageSource, pageIndex: Int): PdfPageImage {
+        internal const val ROT_90 = 90
+        internal const val ROT_180 = 180
+        internal const val ROT_270 = 270
+        private const val FULL_CIRCLE = 360
+
+        /**
+         * Opens a PDF page, taking the single-image JPEG fast path when eligible (#61) and
+         * falling back seamlessly to PDFium's virtual raster grid otherwise.
+         */
+        fun open(
+            document: RenderedPageSource,
+            pageIndex: Int,
+            parseJpegBounds: (ByteArray) -> Pair<Int, Int>? = ::decodeJpegBounds,
+        ): PdfPageImage {
+            val fastJpeg = runCatching { document.extractSingleJpeg(pageIndex) }.getOrNull()
+            if (fastJpeg != null) {
+                val bounds = parseJpegBounds(fastJpeg.bytes)
+                if (bounds != null && bounds.first > 0 && bounds.second > 0) {
+                    val rot = normalizeRotation(fastJpeg.rotationDegrees)
+                    val (dispW, dispH) = if (rot == ROT_90 || rot == ROT_270) {
+                        bounds.second to bounds.first
+                    } else {
+                        bounds.first to bounds.second
+                    }
+                    return PdfPageImage(
+                        document = document,
+                        pageIndex = pageIndex,
+                        width = dispW,
+                        height = dispH,
+                        fast = FastJpegState(
+                            jpeg = PdfFastJpeg(fastJpeg.bytes, rot),
+                            rawWidth = bounds.first,
+                            rawHeight = bounds.second,
+                        ),
+                    )
+                }
+            }
             val size = document.pageSize(pageIndex)
             return PdfPageImage(
-                document, pageIndex, ceil(size.width * SCALE).toInt(), ceil(size.height * SCALE).toInt(),
+                document = document,
+                pageIndex = pageIndex,
+                width = ceil(size.width * SCALE).toInt(),
+                height = ceil(size.height * SCALE).toInt(),
             )
+        }
+
+        internal fun normalizeRotation(degrees: Int): Int =
+            when (((degrees % FULL_CIRCLE) + FULL_CIRCLE) % FULL_CIRCLE) {
+                ROT_90 -> ROT_90
+                ROT_180 -> ROT_180
+                ROT_270 -> ROT_270
+                else -> 0
+            }
+
+        /**
+         * Maps a tile rectangle in upright display pixel coordinates back to raw unrotated JPEG
+         * pixel coordinates for [BitmapRegionDecoder.decodeRegion].
+         */
+        internal fun mapDisplayRectToRaw(
+            rect: Rect,
+            rawWidth: Int,
+            rawHeight: Int,
+            rotationDegrees: Int,
+        ): Rect {
+            val rot = normalizeRotation(rotationDegrees)
+            val coords = when (rot) {
+                ROT_90 -> intArrayOf(rect.top, rawHeight - rect.right, rect.bottom, rawHeight - rect.left)
+                ROT_180 -> intArrayOf(
+                    rawWidth - rect.right,
+                    rawHeight - rect.bottom,
+                    rawWidth - rect.left,
+                    rawHeight - rect.top,
+                )
+                ROT_270 -> intArrayOf(rawWidth - rect.bottom, rect.left, rawWidth - rect.top, rect.right)
+                else -> intArrayOf(rect.left, rect.top, rect.right, rect.bottom)
+            }
+            return Rect(
+                coords[0].coerceIn(0, rawWidth),
+                coords[1].coerceIn(0, rawHeight),
+                coords[2].coerceIn(0, rawWidth),
+                coords[3].coerceIn(0, rawHeight),
+            )
+        }
+
+        private fun decodeJpegBounds(bytes: ByteArray): Pair<Int, Int>? {
+            val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
+            return if (opts.outWidth > 0 && opts.outHeight > 0) opts.outWidth to opts.outHeight else null
         }
 
         private fun ceilDiv(a: Int, b: Int) = (a + b - 1) / b
@@ -98,22 +205,123 @@ internal class PdfPageImage private constructor(
 }
 
 /**
+ * Holds a single-image JPEG XObject's compressed bytes and lazy [BitmapRegionDecoder] for native
+ * subsampled base and viewport-tile decoding without invoking PDFium's full-page rasteriser (#61).
+ */
+private class FastJpegState(
+    val jpeg: PdfFastJpeg,
+    private val rawWidth: Int,
+    private val rawHeight: Int,
+) {
+    private var regionDecoder: BitmapRegionDecoder? = null
+    private var regionDecoderTried = false
+    private var closed = false
+
+    fun decodeBase(targetWidth: Int, targetHeight: Int): Bitmap? {
+        val rot = jpeg.rotationDegrees
+        val (rawTargetW, rawTargetH) = if (rot == PdfPageImage.ROT_90 || rot == PdfPageImage.ROT_270) {
+            targetHeight to targetWidth
+        } else {
+            targetWidth to targetHeight
+        }
+        return runCatching {
+            val src = ImageDecoder.createSource(ByteBuffer.wrap(jpeg.bytes))
+            val decoded = ImageDecoder.decodeBitmap(src) { decoder, _, _ ->
+                decoder.setTargetSize(rawTargetW, rawTargetH)
+                decoder.allocator = if (rot == 0) {
+                    ImageDecoder.ALLOCATOR_HARDWARE
+                } else {
+                    ImageDecoder.ALLOCATOR_SOFTWARE
+                }
+                decoder.isMutableRequired = false
+            }
+            if (rot == 0) decoded else rotateBitmap(decoded, rot).uploadForDraw()
+        }.getOrNull()
+    }
+
+    fun decodeThumbnail(targetWidth: Int, targetHeight: Int): Bitmap? {
+        val rot = jpeg.rotationDegrees
+        val (rawTargetW, rawTargetH) = if (rot == PdfPageImage.ROT_90 || rot == PdfPageImage.ROT_270) {
+            targetHeight to targetWidth
+        } else {
+            targetWidth to targetHeight
+        }
+        return runCatching {
+            val src = ImageDecoder.createSource(ByteBuffer.wrap(jpeg.bytes))
+            val decoded = ImageDecoder.decodeBitmap(src) { decoder, _, _ ->
+                decoder.setTargetSize(rawTargetW, rawTargetH)
+                decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+                decoder.isMutableRequired = false
+            }
+            if (rot == 0) decoded else rotateBitmap(decoded, rot)
+        }.getOrNull()
+    }
+
+    fun decodeTile(tile: Tile): Bitmap? {
+        val rot = jpeg.rotationDegrees
+        val rawRect = PdfPageImage.mapDisplayRectToRaw(
+            rect = Rect(tile.left, tile.top, tile.right, tile.bottom),
+            rawWidth = rawWidth,
+            rawHeight = rawHeight,
+            rotationDegrees = rot,
+        )
+        if (rawRect.isEmpty) return null
+        return synchronized(this) {
+            if (closed) return@synchronized null
+            val rd = ensureRegionDecoderLocked() ?: return@synchronized null
+            val sample = tile.sampleSize.coerceAtLeast(1)
+            val preferred = if (rot == 0) Bitmap.Config.HARDWARE else Bitmap.Config.ARGB_8888
+            val decoded = runCatching {
+                rd.decodeRegion(
+                    rawRect,
+                    BitmapFactory.Options().apply {
+                        inSampleSize = sample
+                        inPreferredConfig = preferred
+                    },
+                )
+            }.getOrElse {
+                runCatching {
+                    rd.decodeRegion(
+                        rawRect,
+                        BitmapFactory.Options().apply {
+                            inSampleSize = sample
+                            inPreferredConfig = Bitmap.Config.ARGB_8888
+                        },
+                    )
+                }.getOrNull()
+            } ?: return@synchronized null
+            if (rot == 0) decoded else rotateBitmap(decoded, rot).uploadForDraw()
+        }
+    }
+
+    fun close() {
+        synchronized(this) {
+            closed = true
+            regionDecoder?.recycle()
+            regionDecoder = null
+        }
+    }
+
+    private fun ensureRegionDecoderLocked(): BitmapRegionDecoder? {
+        if (!regionDecoderTried) {
+            regionDecoderTried = true
+            regionDecoder = runCatching {
+                BitmapRegionDecoder.newInstance(jpeg.bytes, 0, jpeg.bytes.size)
+            }.getOrNull()
+        }
+        return regionDecoder
+    }
+
+    private fun rotateBitmap(source: Bitmap, rotationDegrees: Int): Bitmap {
+        val matrix = Matrix().apply { postRotate(rotationDegrees.toFloat()) }
+        val rotated = Bitmap.createBitmap(source, 0, 0, source.width, source.height, matrix, true)
+        if (rotated !== source) source.recycle()
+        return rotated
+    }
+}
+
+/**
  * Hands a freshly rendered PDF tile to the GPU on the calling thread, returning what to draw.
- *
- * PDFium renders into CPU memory — the JNI layer can only `lockPixels` a mutable software
- * bitmap, so unlike the archive path (which decodes straight to `ALLOCATOR_HARDWARE`) every
- * PDF tile starts life as software. Drawing software pixels uploads them on the frame that
- * first needs them, which is what `dumpsys gfxinfo` counts as a slow bitmap upload and what
- * janks page turns. Copying to `HARDWARE` here instead performs that same upload on the
- * decode thread that just rendered the tile, so the frame only binds an already resident
- * texture; [Bitmap.prepareToDraw] primes it before the tile reaches the base cache or tile
- * cache. Takes ownership of [this]: the software original is recycled once the copy lands,
- * since a base layer is several MB and holding both would double every PDF page.
- *
- * Two paths deliberately bypass this: [PdfDocument.renderTileInto] requires a mutable
- * software bitmap for the caller's pool, and thumbnails stay software because the crop path
- * reads them back. When the hardware copy fails the software original is returned untouched —
- * a slow upload beats no tile.
  *
  * @param copyToHardware the allocation itself, a parameter only so tests can fail it on the
  *   JVM where every allocation succeeds; callers always take the default.

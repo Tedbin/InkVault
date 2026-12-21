@@ -34,6 +34,7 @@
 #include <fpdf_doc.h>
 #include <fpdf_dataavail.h>
 #include <fpdf_progressive.h>
+#include <fpdf_edit.h>
 
 #define LOG_TAG "absolutex.pdf"
 #define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, LOG_TAG, __VA_ARGS__)
@@ -58,6 +59,10 @@
 #define RECYCLE_INTERVAL_HUGE  1
 #define RECYCLE_INTERVAL_LARGE 4
 #define RECYCLE_INTERVAL_SMALL 16
+#define FAST_JPEG_MAX_BYTES         (64u * 1024u * 1024u)
+#define FAST_JPEG_RECYCLE_BYTES     (64u * 1024u * 1024u)
+#define FAST_JPEG_BOUNDS_TOLERANCE  0.02f
+#define FAST_JPEG_MATRIX_EPS        1e-3f
 
 static pthread_mutex_t g_pdfium = PTHREAD_MUTEX_INITIALIZER;
 static pthread_once_t  g_init_once = PTHREAD_ONCE_INIT;
@@ -161,6 +166,7 @@ typedef struct {
     char           *password;    /* NUL-terminated UTF-8 copy for doc recycle; zeroed on close */
     int             last_rendered_page;
     int             pages_since_recycle;
+    size_t          fast_path_bytes_since_recycle;
 } PdfDoc;
 
 static inline int is_cancelled(const PdfDoc *d) {
@@ -827,7 +833,8 @@ static int ensure_doc_locked(PdfDoc *d) {
 static void recycle_document_if_needed(PdfDoc *d) {
     if (is_cancelled(d)) return;
     int interval = recycle_interval_for(d);
-    if (d->pages_since_recycle < interval) return;
+    if (d->pages_since_recycle < interval &&
+        d->fast_path_bytes_since_recycle < FAST_JPEG_RECYCLE_BYTES) return;
 
     int locked_avail = 0;
     if (d->is_remote && d->avail_lock_init) {
@@ -838,7 +845,8 @@ static void recycle_document_if_needed(PdfDoc *d) {
     pthread_mutex_lock(&g_pdfium);
     int should_recycle = !is_cancelled(d) && d->doc != NULL &&
                          d->active_preemptible_renders == 0 &&
-                         d->pages_since_recycle >= interval;
+                         (d->pages_since_recycle >= interval ||
+                          d->fast_path_bytes_since_recycle >= FAST_JPEG_RECYCLE_BYTES);
     if (should_recycle) {
         if (d->page != NULL) {
             FPDF_ClosePage(d->page);
@@ -872,6 +880,7 @@ static void recycle_document_if_needed(PdfDoc *d) {
             }
         }
         d->pages_since_recycle = 0;
+        d->fast_path_bytes_since_recycle = 0;
         d->last_rendered_page = -1;
     }
     pthread_mutex_unlock(&g_pdfium);
@@ -1415,6 +1424,158 @@ Java_com_inkvault_source_pdf_Pdfium_nativeRenderTile(JNIEnv *env, jclass clazz, 
         }
     }
     return ok;
+}
+
+static inline float absf_val(float v) {
+    return v < 0.0f ? -v : v;
+}
+
+/* Verifies that a PDF page consists solely of a single opaque, standard-colorspace
+ * DCTDecode (JPEG) image XObject covering the page bounds with a pure axis-aligned
+ * 0/90/180/270-degree transform (no shear or mirror flips). Returns 1 and writes
+ * clockwise display rotation (0/90/180/270) when eligible, 0 to fall back to PDFium (#61). */
+static int inspect_single_jpeg_transform(FPDF_PAGE page, FPDF_PAGEOBJECT obj,
+                                         int *rot_out, int *flip_x_out, int *flip_y_out) {
+    if (FPDFPageObj_GetType(obj) != FPDF_PAGEOBJ_IMAGE) return 0;
+    if (FPDFPageObj_HasTransparency(obj)) return 0;
+
+    if (FPDFImageObj_GetImageFilterCount(obj) != 1) return 0;
+    char filter_name[64];
+    memset(filter_name, 0, sizeof(filter_name));
+    unsigned long flen = FPDFImageObj_GetImageFilter(obj, 0, filter_name, sizeof(filter_name));
+    if (flen == 0 || flen >= sizeof(filter_name)) return 0;
+    if (strcmp(filter_name, "DCTDecode") != 0) return 0;
+
+    FPDF_IMAGEOBJ_METADATA meta;
+    memset(&meta, 0, sizeof(meta));
+    if (!FPDFImageObj_GetImageMetadata(obj, page, &meta)) return 0;
+    if (meta.width == 0 || meta.height == 0) return 0;
+    int cs = meta.colorspace;
+    int cs_ok = (cs == FPDF_COLORSPACE_DEVICERGB ||
+                 cs == FPDF_COLORSPACE_DEVICEGRAY ||
+                 cs == FPDF_COLORSPACE_CALRGB ||
+                 cs == FPDF_COLORSPACE_CALGRAY ||
+                 (cs == FPDF_COLORSPACE_ICCBASED &&
+                  (meta.bits_per_pixel == 24 || meta.bits_per_pixel == 8)));
+    if (!cs_ok) return 0;
+
+    float page_w = FPDF_GetPageWidthF(page);
+    float page_h = FPDF_GetPageHeightF(page);
+    if (page_w <= 0.0f || page_h <= 0.0f) return 0;
+    int page_rot = FPDFPage_GetRotation(page);
+    if (page_rot < 0) page_rot = 0;
+    page_rot &= 3;
+    float unrot_w = (page_rot == 1 || page_rot == 3) ? page_h : page_w;
+    float unrot_h = (page_rot == 1 || page_rot == 3) ? page_w : page_h;
+
+    float left = 0.0f, bottom = 0.0f, right = 0.0f, top = 0.0f;
+    if (!FPDFPageObj_GetBounds(obj, &left, &bottom, &right, &top)) return 0;
+    float obj_w = right - left;
+    float obj_h = top - bottom;
+    float tol_w = unrot_w * FAST_JPEG_BOUNDS_TOLERANCE;
+    float tol_h = unrot_h * FAST_JPEG_BOUNDS_TOLERANCE;
+    if (obj_w < unrot_w - tol_w || obj_w > unrot_w + tol_w) return 0;
+    if (obj_h < unrot_h - tol_h || obj_h > unrot_h + tol_h) return 0;
+    if (absf_val(left) > tol_w || absf_val(bottom) > tol_h) return 0;
+
+    FS_MATRIX m;
+    if (!FPDFPageObj_GetMatrix(obj, &m)) return 0;
+    float max_dim = unrot_w > unrot_h ? unrot_w : unrot_h;
+    float eps = max_dim * FAST_JPEG_MATRIX_EPS;
+    int obj_rot = 0;
+    if (absf_val(m.b) <= eps && absf_val(m.c) <= eps) {
+        if (m.a > eps && m.d > eps) {
+            obj_rot = 0;
+        } else if (m.a < -eps && m.d < -eps) {
+            obj_rot = 180;
+        } else {
+            return 0;
+        }
+    } else if (absf_val(m.a) <= eps && absf_val(m.d) <= eps) {
+        if (m.b < -eps && m.c > eps) {
+            obj_rot = 90;
+        } else if (m.b > eps && m.c < -eps) {
+            obj_rot = 270;
+        } else {
+            return 0;
+        }
+    } else {
+        return 0;
+    }
+
+    *rot_out = (obj_rot + page_rot * 90) % 360;
+    *flip_x_out = 0;
+    *flip_y_out = 0;
+    return 1;
+}
+
+/* Extracts raw compressed JPEG bytes from an eligible single-image DCTDecode page without
+ * invoking PDFium's full-resolution CFX_DIBitmap software decode (#61). Returns NULL on
+ * any ineligible or mixed-content page so callers fall back seamlessly to PDFium. */
+JNIEXPORT jbyteArray JNICALL
+Java_com_inkvault_source_pdf_Pdfium_nativeExtractSingleJpeg(JNIEnv *env, jclass clazz,
+                                                            jlong handle, jint pageIndex,
+                                                            jintArray transformOut) {
+    (void) clazz;
+    PdfDoc *d = (PdfDoc *) (intptr_t) handle;
+    if (d == NULL || is_cancelled(d) || transformOut == NULL) return NULL;
+    if ((*env)->GetArrayLength(env, transformOut) < 3) return NULL;
+
+    if (d->is_remote && d->avail != NULL) {
+        stage_page_avail(d, pageIndex, 0);
+        if (is_cancelled(d)) return NULL;
+    }
+
+    uint8_t *raw_buf = NULL;
+    unsigned long raw_got = 0;
+    int rot = 0;
+    int flip_x = 0;
+    int flip_y = 0;
+    int valid = 0;
+
+    lock_pdfium_high();
+    if (ensure_doc_locked(d)) {
+        FPDF_PAGE page = ensure_page(d, pageIndex);
+        if (page != NULL && FPDFPage_CountObjects(page) == 1) {
+            FPDF_PAGEOBJECT obj = FPDFPage_GetObject(page, 0);
+            if (obj != NULL &&
+                inspect_single_jpeg_transform(page, obj, &rot, &flip_x, &flip_y)) {
+                unsigned long raw_len = FPDFImageObj_GetImageDataRaw(obj, NULL, 0);
+                if (raw_len >= 4 && raw_len <= FAST_JPEG_MAX_BYTES) {
+                    raw_buf = (uint8_t *) malloc(raw_len);
+                    if (raw_buf != NULL) {
+                        raw_got = FPDFImageObj_GetImageDataRaw(obj, raw_buf, raw_len);
+                        if (raw_got >= 4 && raw_buf[0] == 0xFF && raw_buf[1] == 0xD8) {
+                            d->fast_path_bytes_since_recycle += (size_t) raw_got;
+                            valid = 1;
+                        } else {
+                            free(raw_buf);
+                            raw_buf = NULL;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    pthread_mutex_unlock(&g_pdfium);
+
+    if (!valid || raw_buf == NULL) return NULL;
+
+    if (d->is_remote) {
+        trim_remote_cache(d);
+    }
+    if (d->fast_path_bytes_since_recycle >= FAST_JPEG_RECYCLE_BYTES) {
+        recycle_document_if_needed(d);
+    }
+
+    jbyteArray out = (*env)->NewByteArray(env, (jsize) raw_got);
+    if (out != NULL) {
+        (*env)->SetByteArrayRegion(env, out, 0, (jsize) raw_got, (const jbyte *) raw_buf);
+        jint tf[3] = { (jint) rot, (jint) flip_x, (jint) flip_y };
+        (*env)->SetIntArrayRegion(env, transformOut, 0, 3, tf);
+    }
+    free(raw_buf);
+    return out;
 }
 
 /* Pre-stages a remote PDF page's blocks into the bounded LRU cache outside g_pdfium so
