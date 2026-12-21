@@ -175,22 +175,22 @@ internal class PdfPageImage private constructor(
             rotationDegrees: Int,
         ): Rect {
             val rot = normalizeRotation(rotationDegrees)
-            val coords = when (rot) {
-                ROT_90 -> intArrayOf(rect.top, rawHeight - rect.right, rect.bottom, rawHeight - rect.left)
-                ROT_180 -> intArrayOf(
+            val mapped = when (rot) {
+                ROT_90 -> Rect(rect.top, rawHeight - rect.right, rect.bottom, rawHeight - rect.left)
+                ROT_180 -> Rect(
                     rawWidth - rect.right,
                     rawHeight - rect.bottom,
                     rawWidth - rect.left,
                     rawHeight - rect.top,
                 )
-                ROT_270 -> intArrayOf(rawWidth - rect.bottom, rect.left, rawWidth - rect.top, rect.right)
-                else -> intArrayOf(rect.left, rect.top, rect.right, rect.bottom)
+                ROT_270 -> Rect(rawWidth - rect.bottom, rect.left, rawWidth - rect.top, rect.right)
+                else -> Rect(rect.left, rect.top, rect.right, rect.bottom)
             }
             return Rect(
-                coords[0].coerceIn(0, rawWidth),
-                coords[1].coerceIn(0, rawHeight),
-                coords[2].coerceIn(0, rawWidth),
-                coords[3].coerceIn(0, rawHeight),
+                mapped.left.coerceIn(0, rawWidth),
+                mapped.top.coerceIn(0, rawHeight),
+                mapped.right.coerceIn(0, rawWidth),
+                mapped.bottom.coerceIn(0, rawHeight),
             )
         }
 

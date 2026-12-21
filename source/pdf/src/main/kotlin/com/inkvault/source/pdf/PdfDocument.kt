@@ -106,9 +106,11 @@ class PdfDocument private constructor(
         requirePageInRange(pageIndex)
         val transform = IntArray(TRANSFORM_OUT_LEN)
         val bytes = withHandle { Pdfium.nativeExtractSingleJpeg(it, pageIndex, transform) }
-            ?: return null
-        if (transform[1] != 0 || transform[2] != 0) return null
-        return PdfFastJpeg(bytes = bytes, rotationDegrees = transform[0])
+        return if (bytes != null && transform[1] == 0 && transform[2] == 0) {
+            PdfFastJpeg(bytes = bytes, rotationDegrees = transform[0])
+        } else {
+            null
+        }
     }
 
     override fun prefetchPage(pageIndex: Int) {

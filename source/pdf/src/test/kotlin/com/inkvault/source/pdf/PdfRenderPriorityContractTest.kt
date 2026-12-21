@@ -199,7 +199,7 @@ class PdfRenderPriorityContractTest {
         val src = jniFile!!.readText()
         assertTrue("nativeExtractSingleJpeg must exist", src.contains("Pdfium_nativeExtractSingleJpeg"))
         assertTrue("must verify single page object", src.contains("FPDFPage_CountObjects"))
-        assertTrue("must verify DCTDecode filter", src.contains(""DCTDecode""))
+        assertTrue("must verify DCTDecode filter", src.contains("\"DCTDecode\""))
         assertTrue("must reject transparent/soft-mask objects", src.contains("FPDFPageObj_HasTransparency"))
         assertTrue("must inspect image matrix", src.contains("FPDFPageObj_GetMatrix"))
         assertTrue("must extract raw JPEG stream", src.contains("FPDFImageObj_GetImageDataRaw"))
