@@ -175,13 +175,7 @@ fun ReaderScreen(
     LaunchedEffect(chromeState.value) { onChromeVisibleChanged?.invoke(chromeState.value) }
     DisposableEffect(Unit) { onDispose { onChromeVisibleChanged?.invoke(false) } }
     // Allow immediate non-blocking Back exit while a slow remote PDF is still loading or errored (#56).
-    BackHandler(
-        enabled = onBack != null && !ui.passwordRequired &&
-            (ui.loading || ui.error != null || ui.pageCount == 0),
-    ) {
-        vm.closeBook()
-        onBack?.invoke()
-    }
+    ReaderLoadBackHandler(onBack = onBack, ui = ui, onClose = vm::closeBook)
 
     Box(
         modifier
@@ -832,4 +826,18 @@ internal fun rotationLockToOrientation(lock: RotationLock): Int = when (lock) {
     RotationLock.SYSTEM -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
     RotationLock.PORTRAIT -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
     RotationLock.LANDSCAPE -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+}
+
+@Composable
+private fun ReaderLoadBackHandler(
+    onBack: (() -> Unit)?,
+    ui: ReaderUiState,
+    onClose: () -> Unit,
+) {
+    val canExitImmediately = onBack != null && !ui.passwordRequired &&
+        (ui.loading || ui.error != null || ui.pageCount == 0)
+    BackHandler(enabled = canExitImmediately) {
+        onClose()
+        onBack?.invoke()
+    }
 }

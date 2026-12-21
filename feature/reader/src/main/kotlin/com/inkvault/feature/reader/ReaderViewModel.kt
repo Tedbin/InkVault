@@ -73,8 +73,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withContext
 import java.io.IOException
-import java.io.InterruptedIOException
-import java.net.SocketTimeoutException
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
@@ -87,12 +85,6 @@ private const val THUMB_HEIGHT_LIMIT = 4
 
 /** Conservative pages-per-book estimate for seeding the running-max page byte budget. */
 private const val PAGES_PER_BOOK_ESTIMATE = 1000
-
-/** Classifies per-page read failures so the UI can show actionable hints (#57). */
-enum class PageReadError {
-    NETWORK_TIMEOUT,
-    DECODE_ERROR,
-}
 
 data class ReaderUiState(
     val loading: Boolean = false,
@@ -487,7 +479,7 @@ class ReaderViewModel internal constructor(
         val maxAttempts = if (src is PdfDocument || sourceIsRemote) 2 else 1
         var attempt = 0
         var decoded: PageImage? = null
-        while (attempt < maxAttempts) {
+        while (attempt < maxAttempts && decoded == null) {
             attempt++
             try {
                 decoded = if (src is PdfDocument) {
@@ -505,15 +497,14 @@ class ReaderViewModel internal constructor(
                     }
                     withContext(DecodeDispatchers.decode) { PageImage.from(bytes) }
                 }
-                break
             } catch (e: CancellationException) {
                 throw e
             } catch (e: IOException) {
                 if (attempt < maxAttempts && source === src) {
                     delay(TRANSIENT_PAGE_RETRY_MS)
-                    continue
+                } else {
+                    return recordPageFailure(index, e, sourceIsRemote, _failedPages, _failedPageReasons)
                 }
-                return recordPageFailure(index, e, sourceIsRemote, _failedPages, _failedPageReasons)
             } catch (e: RuntimeException) {
                 return recordPageFailure(index, e, sourceIsRemote, _failedPages, _failedPageReasons)
             } catch (e: OutOfMemoryError) {
@@ -813,81 +804,6 @@ private fun userCacheBytes(mib: Int, totalRamBytes: Long): Long =
     )
 
 private const val BYTES_PER_MIB = 1024L * 1024
-private const val TRANSIENT_PAGE_RETRY_MS = 150L
-
-private fun recordPageFailure(
-    index: Int,
-    cause: Throwable,
-    isRemote: Boolean,
-    failedPages: MutableStateFlow<Set<Int>>,
-    failedReasons: MutableStateFlow<Map<Int, PageReadError>>,
-): PageImage? {
-    Log.e(TAG, "page $index unreadable", cause)
-    failedReasons.value += index to classifyPageReadError(cause, isRemote)
-    failedPages.value += index
-    return null
-}
-
-/** Classifies a per-page read/decode failure into network timeout vs. decode error (#57). */
-internal fun classifyPageReadError(cause: Throwable, isRemote: Boolean): PageReadError {
-    var cursor: Throwable? = cause
-    while (cursor != null) {
-        if (cursor is SocketTimeoutException || cursor is InterruptedIOException) {
-            return PageReadError.NETWORK_TIMEOUT
-        }
-        val msg = cursor.message?.lowercase().orEmpty()
-        if (isRemote && (
-                "timeout" in msg ||
-                    "timed out" in msg ||
-                    "connection" in msg ||
-                    "reset" in msg ||
-                    "broken pipe" in msg ||
-                    "unreachable" in msg ||
-                    "smb" in msg ||
-                    "network" in msg
-                )
-        ) {
-            return PageReadError.NETWORK_TIMEOUT
-        }
-        cursor = cursor.cause
-    }
-    return PageReadError.DECODE_ERROR
-}
-
-@Suppress("TooGenericExceptionCaught", "LongParameterList")
-private suspend fun decodeBaseWithRetry(
-    index: Int,
-    image: PageImage,
-    width: Int,
-    height: Int,
-    retryOnFailure: Boolean,
-    stillOpen: () -> Boolean,
-    onFailed: (Throwable) -> Unit,
-): Bitmap? {
-    val maxAttempts = if (retryOnFailure) 2 else 1
-    var lastError: Throwable? = null
-    for (attempt in 1..maxAttempts) {
-        Trace.beginSection("absx.base p=$index ${width}x$height")
-        try {
-            val bmp = image.decodeBase(width, height)
-            if (bmp != null) return bmp
-            lastError = IOException("base layer returned null for page $index")
-        } catch (e: CancellationException) {
-            throw e
-        } catch (t: Throwable) {
-            lastError = t
-        } finally {
-            Trace.endSection()
-        }
-        if (attempt < maxAttempts && stillOpen()) {
-            delay(TRANSIENT_PAGE_RETRY_MS)
-        }
-    }
-    if (stillOpen()) {
-        onFailed(lastError ?: IOException("base layer decode failed for page $index"))
-    }
-    return null
-}
 
 /**
  * Applies the user's [appPrefs] cache-size setting to [tileCache] once, then launches (and

@@ -1,26 +1,20 @@
 package com.inkvault.feature.reader
 
-import android.content.Context
 import android.net.Uri
+import androidx.test.core.app.ApplicationProvider
+import com.inkvault.core.data.PageView
 import com.inkvault.core.data.ProgressDao
 import com.inkvault.core.data.ReadingProgress
-import com.inkvault.core.data.settings.AppPrefs
-import com.inkvault.core.data.settings.AppPrefsSource
-import com.inkvault.core.data.settings.ReaderPrefs
-import com.inkvault.core.data.settings.ReaderPrefsSource
-import com.inkvault.core.data.settings.RenderingPrefs
-import com.inkvault.core.data.settings.RenderingPrefsSource
+import com.inkvault.core.data.settings.InMemorySettings
+import com.inkvault.model.Page
 import com.inkvault.remote.core.RemoteBookOpener
 import com.inkvault.remote.core.RemoteOpenResult
-import com.inkvault.source.ComicPage
 import com.inkvault.source.ComicSource
-import io.mockk.mockk
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
@@ -37,6 +31,7 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 import java.io.ByteArrayInputStream
 import java.io.Closeable
 import java.io.IOException
@@ -46,6 +41,7 @@ import java.util.concurrent.atomic.AtomicInteger
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
 class ReaderStabilityPolicyTest {
 
     private val mainDispatcher = StandardTestDispatcher()
@@ -77,10 +73,10 @@ class ReaderStabilityPolicyTest {
         )
     }
 
-    @Test fun `closeBook resets reader state and closes active source off-thread`() = runTest {
+    @Test fun `closeBook resets reader state and closes active source off-thread`() = runTest(mainDispatcher) {
         val closedOn = CompletableDeferred<String>()
         val source = object : ComicSource {
-            override val pages = listOf(ComicPage(0, "001.png"))
+            override val pages = listOf(Page(0, "001.png"))
             override fun openPage(index: Int): InputStream = ByteArrayInputStream(TINY_PNG)
             override fun close() {
                 closedOn.complete(Thread.currentThread().name)
@@ -90,7 +86,6 @@ class ReaderStabilityPolicyTest {
             totalRamBytes = 4L * 1024 * 1024 * 1024,
             opener = object : BookOpener {
                 override suspend fun open(uri: Uri, password: String?): Pair<Closeable, String> = source to "book-1"
-                override fun titleOf(uri: Uri): String = "Test Book"
             },
         )
         vm.open(Uri.parse("file:///tmp/test.cbz"))
@@ -107,97 +102,87 @@ class ReaderStabilityPolicyTest {
         assertNotNull(threadName)
     }
 
-    @Test fun `remote pageImage retries once on transient IOException and records reason when exhausted`() = runTest {
-        val page0Attempts = AtomicInteger(0)
-        val page1Attempts = AtomicInteger(0)
-        val source = object : ComicSource {
-            override val pages = listOf(ComicPage(0, "001.png"), ComicPage(1, "002.png"))
-            override fun openPage(index: Int): InputStream = when (index) {
-                0 -> {
-                    if (page0Attempts.incrementAndGet() == 1) {
-                        throw SocketTimeoutException("transient SMB timeout")
+    @Test fun `remote pageImage retries once on transient IOException and records reason when exhausted`() =
+        runTest(mainDispatcher) {
+            val page0Attempts = AtomicInteger(0)
+            val page1Attempts = AtomicInteger(0)
+            val source = object : ComicSource {
+                override val pages = listOf(Page(0, "001.png"), Page(1, "002.png"))
+                override fun openPage(index: Int): InputStream = when (index) {
+                    0 -> {
+                        if (page0Attempts.incrementAndGet() == 1) {
+                            throw SocketTimeoutException("transient SMB timeout")
+                        }
+                        ByteArrayInputStream(TINY_PNG)
                     }
-                    ByteArrayInputStream(TINY_PNG)
+                    else -> {
+                        page1Attempts.incrementAndGet()
+                        throw SocketTimeoutException("persistent SMB timeout")
+                    }
                 }
-                else -> {
-                    page1Attempts.incrementAndGet()
-                    throw SocketTimeoutException("persistent SMB timeout")
-                }
+                override fun close() = Unit
             }
-            override fun close() = Unit
+            val vm = buildVm(
+                totalRamBytes = 8L * 1024 * 1024 * 1024,
+                remoteOpener = object : RemoteBookOpener {
+                    override suspend fun open(uri: String): RemoteOpenResult =
+                        RemoteOpenResult.Ready(source, "remote-1", "test.cbz", 128L)
+                },
+            )
+            vm.open(Uri.parse("inkvault-remote://srv/share/test.cbz"))
+            advanceUntilIdle()
+
+            val p0 = vm.pageImage(0)
+            assertNotNull("page 0 should succeed on automatic retry", p0)
+            assertEquals(2, page0Attempts.get())
+            assertFalse(0 in vm.failedPages.value)
+
+            val p1 = vm.pageImage(1)
+            assertNull("page 1 should fail after exhausting retry", p1)
+            assertEquals(2, page1Attempts.get())
+            assertTrue(1 in vm.failedPages.value)
+            assertEquals(PageReadError.NETWORK_TIMEOUT, vm.failedPageReasons.value[1])
+
+            vm.invalidatePage(1)
+            assertFalse(1 in vm.failedPages.value)
+            assertNull(vm.failedPageReasons.value[1])
         }
-        val vm = buildVm(
-            totalRamBytes = 8L * 1024 * 1024 * 1024,
-            remoteOpener = object : RemoteBookOpener {
-                override suspend fun open(uri: String): RemoteOpenResult =
-                    RemoteOpenResult.Ready(source, "remote-1", "test.cbz", 128L)
-            },
-        )
-        vm.open(Uri.parse("inkvault-remote://srv/share/test.cbz"))
-        advanceUntilIdle()
-
-        val p0 = vm.pageImage(0)
-        assertNotNull("page 0 should succeed on automatic retry", p0)
-        assertEquals(2, page0Attempts.get())
-        assertFalse(0 in vm.failedPages.value)
-
-        val p1 = vm.pageImage(1)
-        assertNull("page 1 should fail after exhausting retry", p1)
-        assertEquals(2, page1Attempts.get())
-        assertTrue(1 in vm.failedPages.value)
-        assertEquals(PageReadError.NETWORK_TIMEOUT, vm.failedPageReasons.value[1])
-
-        vm.invalidatePage(1)
-        assertFalse(1 in vm.failedPages.value)
-        assertNull(vm.failedPageReasons.value[1])
-    }
 
     private fun buildVm(
         totalRamBytes: Long,
         opener: BookOpener = object : BookOpener {
             override suspend fun open(uri: Uri, password: String?): Pair<Closeable, String> =
                 throw IOException("unused")
-            override fun titleOf(uri: Uri): String = "Unused"
         },
         remoteOpener: RemoteBookOpener = object : RemoteBookOpener {
             override suspend fun open(uri: String): RemoteOpenResult =
                 throw IOException("unused")
         },
     ): ReaderViewModel {
-        val context = mockk<Context>(relaxed = true)
+        val settings = InMemorySettings()
         val dao = object : ProgressDao {
             override suspend fun get(bookId: String): ReadingProgress? = null
+            override fun observe(bookId: String): Flow<ReadingProgress?> = flowOf(null)
             override suspend fun upsert(progress: ReadingProgress) = Unit
-            override fun observeAll(): Flow<List<ReadingProgress>> = emptyFlow()
-            override suspend fun delete(bookId: String) = Unit
-            override suspend fun recordOpened(bookId: String, pageCount: Int, openedAt: Long): ReadingProgress =
-                ReadingProgress(bookId, 0, pageCount, openedAt)
-        }
-        val prefs = object : ReaderPrefsSource {
-            override val readerPrefs: Flow<ReaderPrefs> = MutableStateFlow(ReaderPrefs())
-        }
-        val rendering = object : RenderingPrefsSource {
-            override val renderingPrefs: Flow<RenderingPrefs> = MutableStateFlow(RenderingPrefs())
-        }
-        val appPrefs = object : AppPrefsSource {
-            private val state = MutableStateFlow(AppPrefs())
-            override val appPrefs: Flow<AppPrefs> = state
-            override suspend fun currentAppPrefs(): AppPrefs = state.value
+            override suspend fun clearOpening(bookId: String) = Unit
+            override suspend fun recordOpening(view: PageView) = Unit
+            override suspend fun clear(bookId: String) = Unit
+            override suspend fun mostRecent(): ReadingProgress? = null
+            override fun observeAll(): Flow<List<ReadingProgress>> = flowOf(emptyList())
         }
         return ReaderViewModel(
-            context = context,
+            context = ApplicationProvider.getApplicationContext(),
             progressDao = dao,
             totalRamBytes = totalRamBytes,
-            prefs = prefs,
-            rendering = rendering,
-            appPrefs = appPrefs,
+            prefs = settings,
+            rendering = settings,
+            appPrefs = settings,
             bookOpener = opener,
             remoteBookOpener = remoteOpener,
         )
     }
 
     companion object {
-        // Minimal valid 1x1 PNG
         private val TINY_PNG = byteArrayOf(
             0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A,
             0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52,
