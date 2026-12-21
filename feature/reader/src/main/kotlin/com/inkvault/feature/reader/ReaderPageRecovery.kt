@@ -3,6 +3,7 @@ package com.inkvault.feature.reader
 import android.graphics.Bitmap
 import android.os.Trace
 import android.util.Log
+import com.inkvault.core.decode.PageImage
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
