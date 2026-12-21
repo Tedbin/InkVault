@@ -48,7 +48,7 @@ smbj                 = "0.15.0"
 # Feb 2025) was published by Gradle 8.12.1 and predates the Gradle 9 API removals; 2.0.0-alpha.6
 # was published by Gradle 9.6.1 and declares configuration-cache support. It is an alpha,
 # and that is the tradeoff: it is the only detekt built for the toolchain this repo is on.
-detekt               = "2.0.0-alpha.6"
+detekt               = "2.0.0-alpha.8"
 # commons-net: verified 2026-09-15 against live Maven Central, not from memory.
 # Version: maven-metadata.xml reports <latest>3.13.0</latest>/<release>3.13.0</release>.
 # Licence: Apache-2.0 — declared by the Central POM's Apache header plus its parent chain
