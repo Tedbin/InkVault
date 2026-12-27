@@ -32,7 +32,7 @@ uiautomator          = "2.4.1"
 robolectric          = "4.18.1"
 # roborazzi: JVM Compose screenshot & layout regression tests over Robolectric RNG.
 # Resolved 2026-12-19 against Maven Central (Apache-2.0).
-roborazzi            = "1.82.0"
+roborazzi            = "1.83.0"
 # Glance (home-screen widget): 1.2.0 verified 2026-09-15 as newest stable via
 # curl https://dl.google.com/dl/android/maven2/androidx/glance/glance-appwidget/maven-metadata.xml
 # (1.3.0-alpha02 is newest overall but alpha-only; the 1.2.0 POM and AAR both return HTTP 200).
