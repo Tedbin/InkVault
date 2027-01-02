@@ -39,6 +39,31 @@ interface PageImage : Closeable {
     fun decodeThumbnail(targetEdge: Int): Bitmap?
 
     companion object {
+        /**
+         * Hard safety limits for a single whole-page base bitmap: keeps every base texture within
+         * mobile GPU `GL_MAX_TEXTURE_SIZE` (4096 px) and well below Android `RecordingCanvas`'s
+         * 100 MiB draw ceiling (8 MP ARGB_8888 = 32 MiB). Ultra-tall webtoon pages stay crisp via
+         * viewport-clipped [TileGrid] tiles.
+         */
+        const val MAX_SAFE_BASE_EDGE = 4096
+        const val MAX_SAFE_BASE_PIXELS = 8L * 1024L * 1024L
+
+        /** Clamps (w, h) proportionally so neither edge nor total pixel area exceeds safe canvas limits. */
+        fun clampSafeBase(w: Int, h: Int): Pair<Int, Int> {
+            if (w <= 0 || h <= 0) return w to h
+            var scale = 1.0
+            val longest = maxOf(w, h)
+            if (longest > MAX_SAFE_BASE_EDGE) {
+                scale = minOf(scale, MAX_SAFE_BASE_EDGE.toDouble() / longest)
+            }
+            val pixels = w.toLong() * h.toLong()
+            if (pixels > MAX_SAFE_BASE_PIXELS) {
+                scale = minOf(scale, kotlin.math.sqrt(MAX_SAFE_BASE_PIXELS.toDouble() / pixels))
+            }
+            if (scale >= 1.0) return w to h
+            return maxOf(1, (w * scale).toInt()) to maxOf(1, (h * scale).toInt())
+        }
+
         /** Scales (w,h) to fit inside the target box, preserving aspect ratio. */
         fun fitInside(w: Int, h: Int, boxW: Int, boxH: Int): Pair<Int, Int> {
             if (w <= 0 || h <= 0 || boxW <= 0 || boxH <= 0) return w to h
@@ -93,7 +118,8 @@ private class EncodedPageImage(
         try {
             val src = ImageDecoder.createSource(ByteBuffer.wrap(bytes))
             return ImageDecoder.decodeBitmap(src) { decoder, info, _ ->
-                val (w, h) = PageImage.fitInside(info.size.width, info.size.height, targetWidth, targetHeight)
+                val (fitW, fitH) = PageImage.fitInside(info.size.width, info.size.height, targetWidth, targetHeight)
+                val (w, h) = PageImage.clampSafeBase(fitW, fitH)
                 decoder.setTargetSize(w, h)
                 // Hardware allocation is unchanged; correction remains a draw-time shader.
                 decoder.allocator = ImageDecoder.ALLOCATOR_HARDWARE

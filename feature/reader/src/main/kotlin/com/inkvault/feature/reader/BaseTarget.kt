@@ -1,5 +1,6 @@
 package com.inkvault.feature.reader
 
+import com.inkvault.core.decode.PageImage
 import com.inkvault.model.FitGeometry
 import com.inkvault.model.FitMode
 import kotlin.math.max
@@ -13,9 +14,9 @@ internal const val MAX_BASE_EDGE = 1.25f
 
 /**
  * Size the base layer decodes at: what the page is drawn at for [fitMode] at zoom 1, never above
- * source resolution, capped by [MAX_BASE_EDGE]. Decoding at the viewport box instead left fit
- * height and full size upscaled from a smaller bitmap and permanently soft, since tiles only
- * start once the user zooms.
+ * source resolution, capped by [MAX_BASE_EDGE] and [PageImage.clampSafeBase] (4096 px max edge /
+ * 8 MP = 32 MiB ARGB_8888 ceiling so ultra-tall webtoon pages in `CONTINUOUS_VERTICAL` mode never
+ * exceed Android `RecordingCanvas`'s 100 MiB bitmap draw limit or GPU texture bounds).
  *
  * [contentW] x [contentH] is the size the page is fitted at: the crop's, or the page's own when
  * uncropped. The decoded bitmap is always the whole page ([pageW] x [pageH]) scaled by one factor,
@@ -40,5 +41,7 @@ internal fun baseTargetSize(
     val cap = MAX_BASE_EDGE * max(viewportW, viewportH)
     val fit = capped * if (longest > cap) cap / longest else 1f
     val k = maxBaseWidth?.let { min(fit, it.toFloat() / pageW) } ?: fit
-    return max(1, (pageW * k).toInt()) to max(1, (pageH * k).toInt())
+    val rawW = max(1, (pageW * k).toInt())
+    val rawH = max(1, (pageH * k).toInt())
+    return PageImage.clampSafeBase(rawW, rawH)
 }

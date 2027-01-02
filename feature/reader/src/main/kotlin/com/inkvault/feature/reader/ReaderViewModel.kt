@@ -462,9 +462,16 @@ class ReaderViewModel internal constructor(
                         }
                     } else 0
                     if (remote) {
-                        openedBooks?.recordRemoteHistory(
-                            uri, attempt.remoteDisplayName, attempt.remoteSizeBytes, bookId, count,
-                        )
+                        val historyBookId = bookId
+                        val historyDisplayName = attempt.remoteDisplayName
+                        val historySizeBytes = attempt.remoteSizeBytes
+                        viewModelScope.launch(Dispatchers.IO) {
+                            runCatching {
+                                openedBooks?.recordRemoteHistory(
+                                    uri, historyDisplayName, historySizeBytes, historyBookId, count,
+                                )
+                            }
+                        }
                     }
                     // The previous book's settled page would otherwise stand in until the pager settles.
                     settledPage = resume.coerceIn(0, (count - 1).coerceAtLeast(0))

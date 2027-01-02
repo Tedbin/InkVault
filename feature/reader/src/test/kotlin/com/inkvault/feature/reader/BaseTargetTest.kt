@@ -109,4 +109,23 @@ class BaseTargetTest {
         aspects.cropped(0, null)
         assertEquals(0.5f, aspects[0]!!, 1e-6f)
     }
+
+    @Test fun `ultra-tall webtoon page in continuous strip stays safely below 100 MiB canvas cap`() {
+        // Reproduces 008.pdf (1439 x 29262 in CONTINUOUS_VERTICAL LazyColumn where viewportH=29280)
+        // which previously produced a 168 MB bitmap and crashed RecordingCanvas.throwIfCannotDraw.
+        val (w, h) = baseTargetSize(
+            fitMode = FitMode.FIT_WIDTH,
+            viewportW = 1440,
+            viewportH = 29_280,
+            pageW = 1439,
+            pageH = 29_262,
+            contentW = 1439,
+            contentH = 29_262,
+            maxBaseWidth = 1800,
+        )
+        assertTrue("longest edge $h must be <= 4096", maxOf(w, h) <= 4096)
+        val bytes = w.toLong() * h.toLong() * 4L
+        assertTrue("bitmap bytes $bytes must stay well under 100 MiB RecordingCanvas cap", bytes <= 32L * 1024L * 1024L)
+        assertTrue("positive dimensions required: ${w}x$h", w >= 1 && h >= 1)
+    }
 }

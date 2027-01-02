@@ -204,13 +204,19 @@ fun ReaderScreen(
         when {
             ui.loading -> {
                 val snap = reopenSnapshot?.bitmap?.takeUnless { it.isRecycled }
+                val isStrip = prefs.pageLayout == PageLayout.CONTINUOUS_VERTICAL
                 if (snap != null) {
-                    Image(
-                        bitmap = snap.asImageBitmap(),
-                        contentDescription = null,
-                        contentScale = ContentScale.Fit,
-                        modifier = Modifier.fillMaxSize().darkPages(prefs.darkPages),
-                    )
+                    Box(
+                        Modifier.fillMaxSize(),
+                        contentAlignment = if (isStrip) Alignment.TopCenter else Alignment.Center,
+                    ) {
+                        Image(
+                            bitmap = snap.asImageBitmap(),
+                            contentDescription = null,
+                            contentScale = if (isStrip) ContentScale.FillWidth else ContentScale.Fit,
+                            modifier = Modifier.fillMaxSize().darkPages(prefs.darkPages),
+                        )
+                    }
                 } else {
                     CircularProgressIndicator()
                 }
@@ -507,6 +513,7 @@ private fun Strip(
                         spreadSide = SpreadSide.NONE, onBaseReady = { if (index == startPage) firstPageDrawn = true },
                         decodeNow = true, zoomSteps = null,
                         onLoaded = { aspects.loaded(index, it.width, it.height) },
+                        onSnapshotAspect = { w, h -> aspects.seedFromSnapshot(index, w, h) },
                         onCropDecided = { crop -> aspects.cropped(index, crop) },
                         onBackgroundColour = { pageBackgrounds[index] = it },
                         strip = stripPage,
@@ -696,6 +703,8 @@ private fun PageSlot(
     zoomSteps: Flow<Float>?,
     /** The page's header is read: its dimensions are known. Only valid (non-empty) pages. */
     onLoaded: (PageImage) -> Unit = {},
+    /** Fires as soon as a disk reopen snapshot is available, so a strip lays out full-width on frame 0. */
+    onSnapshotAspect: ((Int, Int) -> Unit)? = null,
     /** Fires once when the page's border crop is decided (or null if uncropped / crop disabled). */
     onCropDecided: ((CropRect?) -> Unit)? = null,
     /** Fires once per load with this page's sampled edge colour (§4, §5.2, milestone 5). */
@@ -717,6 +726,10 @@ private fun PageSlot(
                 ?.takeIf { it.bookId == bookId && it.pageIndex == index }
                 ?.bitmap,
         )
+    }
+    LaunchedEffect(snapshot) {
+        val snap = snapshot?.takeUnless { it.isRecycled } ?: return@LaunchedEffect
+        onSnapshotAspect?.invoke(snap.width, snap.height)
     }
     LaunchedEffect(bookId, index) {
         if (snapshot == null && !baseLanded && bookId.isNotEmpty()) {
@@ -846,13 +859,16 @@ private fun PageSlotContent(
             placeholder = snapshot,
             isOffscreen = isOffscreen,
         )
-        loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        loading -> Box(
+            Modifier.fillMaxSize(),
+            contentAlignment = if (strip != null) Alignment.TopCenter else Alignment.Center,
+        ) {
             val snap = snapshot?.takeUnless { it.isRecycled }
             if (snap != null) {
                 Image(
                     bitmap = snap.asImageBitmap(),
                     contentDescription = null,
-                    contentScale = ContentScale.Fit,
+                    contentScale = if (strip != null) ContentScale.FillWidth else ContentScale.Fit,
                     modifier = Modifier.fillMaxSize().darkPages(dark),
                 )
             } else {

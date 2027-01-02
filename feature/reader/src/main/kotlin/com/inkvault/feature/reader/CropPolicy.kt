@@ -79,6 +79,15 @@ internal class StripAspects {
 
     /** The page's header is read: it is laid out uncropped until a crop lands. */
     fun loaded(index: Int, width: Int, height: Int) {
+        if (width <= 0 || height <= 0) return
+        val aspect = width.toFloat() / height
+        full[index] = aspect
+        shown[index] = aspect
+    }
+
+    /** Seeds the aspect from a disk reopen snapshot before the full page header finishes loading. */
+    fun seedFromSnapshot(index: Int, width: Int, height: Int) {
+        if (index in shown || width <= 0 || height <= 0) return
         val aspect = width.toFloat() / height
         full[index] = aspect
         shown[index] = aspect

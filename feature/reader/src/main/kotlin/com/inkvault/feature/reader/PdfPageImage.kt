@@ -39,7 +39,8 @@ internal class PdfPageImage private constructor(
         }
 
     override fun decodeBase(targetWidth: Int, targetHeight: Int): Bitmap {
-        val (w, h) = PageImage.fitInside(width, height, targetWidth, targetHeight)
+        val (fitW, fitH) = PageImage.fitInside(width, height, targetWidth, targetHeight)
+        val (w, h) = PageImage.clampSafeBase(fitW, fitH)
         fast?.decodeBase(w, h)?.let { return it }
         val renderScale = pdfiumScaleForWidth(w)
         return document.renderTile(pageIndex, Rect(0, 0, w, h), renderScale).uploadForDraw()
@@ -67,6 +68,35 @@ internal class PdfPageImage private constructor(
             Rect(rawLeft, rawTop, rawRight, rawBottom) to baseScale
         }
         return runCatching { document.renderTile(pageIndex, region, renderScale).uploadForDraw() }.getOrNull()
+    }
+
+    /**
+     * Renders one full-width horizontal strip band at exact screen density ([renderWidth] px wide)
+     * in a single PDFium call, avoiding power-of-two oversampling and multi-column image
+     * re-decompression on tall webtoon PDFs.
+     */
+    internal fun decodeStripBand(
+        bandTop: Int,
+        bandHeight: Int,
+        renderWidth: Int,
+    ): Bitmap? {
+        if (renderWidth <= 0 || bandHeight <= 0) return null
+        val fastState = fast
+        return if (fastState != null) {
+            val srcTop = (bandTop.toLong() * width / renderWidth).toInt().coerceIn(0, height)
+            val srcBottom = ((bandTop + bandHeight).toLong() * width / renderWidth).toInt()
+                .coerceIn(srcTop, height)
+            if (srcBottom <= srcTop) {
+                null
+            } else {
+                val sample = (width / renderWidth).coerceAtLeast(1).takeHighestOneBit()
+                fastState.decodeTile(Tile(0, bandTop, 0, srcTop, width, srcBottom, sample))
+            }
+        } else {
+            val renderScale = pdfiumScaleForWidth(renderWidth)
+            val region = Rect(0, bandTop, renderWidth, bandTop + bandHeight)
+            runCatching { document.renderTile(pageIndex, region, renderScale).uploadForDraw() }.getOrNull()
+        }
     }
 
     /** Crop-detection thumbnail: software bitmap so the crop path can read pixels without a GPU stall. */

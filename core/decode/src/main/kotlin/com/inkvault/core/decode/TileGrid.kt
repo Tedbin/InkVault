@@ -45,22 +45,23 @@ object TileGrid {
         return sample.coerceAtLeast(1)
     }
 
-    fun columns(imageWidth: Int): Int = ceilDiv(imageWidth, TILE_SIZE)
-    fun rows(imageHeight: Int): Int = ceilDiv(imageHeight, TILE_SIZE)
+    /** Source pixels spanned by one tile at [sampleSize] so each decoded tile is <= [tileSize] output px. */
+    fun sourceSpan(sampleSize: Int, tileSize: Int = TILE_SIZE): Int =
+        tileSize * sampleSize.coerceAtLeast(1)
+
+    fun columns(imageWidth: Int, sampleSize: Int = 1, tileSize: Int = TILE_SIZE): Int =
+        ceilDiv(imageWidth, sourceSpan(sampleSize, tileSize))
+
+    fun rows(imageHeight: Int, sampleSize: Int = 1, tileSize: Int = TILE_SIZE): Int =
+        ceilDiv(imageHeight, sourceSpan(sampleSize, tileSize))
 
     /**
      * Tiles intersecting the viewport, in source pixel coordinates.
      *
-     * @param viewport visible region in SOURCE pixel space (already un-transformed by pan/zoom)
-     * @param overscan extra rings of tiles to fetch beyond the viewport, hiding pop-in when
-     *   panning. 1 ring is the right default: 0 pops visibly, 2 doubles decode work.
-     *
-     * Note (phase 2): gesture buckets that key tile fetches must also be computed in SOURCE
-     * space — i.e. (offset / effective / TILE_SIZE), not (offset / TILE_SIZE). Screen-space
-     * bucketing re-fetches the same source tiles at every zoom step; source-space bucketing
-     * keeps a fixed source region on a fixed bucket at any scale. Callers converting a
-     * viewport width to source pixels should add +1 after (vw / effective).toInt() to cover
-     * truncation (done in PageCanvas; the API here stays in source ints).
+     * Each tile spans `TILE_SIZE * sampleSize` source pixels so that after subsampling by
+     * `sampleSize` every decoded tile is ~512x512 output pixels (~1 MB). This prevents
+     * high-DPI virtual grids (e.g. 1200 DPI PDF pages at scale 0.125 / sampleSize 8) from
+     * exploding into 1,000+ tiny 64x64 micro-tiles per screen.
      */
     fun visibleTiles(
         imageWidth: Int,
@@ -71,31 +72,33 @@ object TileGrid {
         viewBottom: Int,
         scale: Float,
         overscan: Int = 1,
+        tileSize: Int = TILE_SIZE,
     ): List<Tile> {
         if (imageWidth <= 0 || imageHeight <= 0) return emptyList()
         // Empty or inverted viewport asks for nothing rather than the whole page.
         if (viewRight <= viewLeft || viewBottom <= viewTop) return emptyList()
 
-        val maxCol = columns(imageWidth) - 1
-        val maxRow = rows(imageHeight) - 1
-
-        val c0 = (floorDiv(viewLeft, TILE_SIZE) - overscan).coerceIn(0, maxCol)
-        val c1 = (floorDiv(viewRight - 1, TILE_SIZE) + overscan).coerceIn(0, maxCol)
-        val r0 = (floorDiv(viewTop, TILE_SIZE) - overscan).coerceIn(0, maxRow)
-        val r1 = (floorDiv(viewBottom - 1, TILE_SIZE) + overscan).coerceIn(0, maxRow)
-
         val sample = sampleSizeFor(scale)
+        val span = sourceSpan(sample, tileSize)
+        val maxCol = columns(imageWidth, sample, tileSize) - 1
+        val maxRow = rows(imageHeight, sample, tileSize) - 1
+
+        val c0 = (floorDiv(viewLeft, span) - overscan).coerceIn(0, maxCol)
+        val c1 = (floorDiv(viewRight - 1, span) + overscan).coerceIn(0, maxCol)
+        val r0 = (floorDiv(viewTop, span) - overscan).coerceIn(0, maxRow)
+        val r1 = (floorDiv(viewBottom - 1, span) + overscan).coerceIn(0, maxRow)
+
         val out = ArrayList<Tile>((c1 - c0 + 1) * (r1 - r0 + 1))
         for (row in r0..r1) {
             for (col in c0..c1) {
                 out += Tile(
                     col = col,
                     row = row,
-                    left = col * TILE_SIZE,
-                    top = row * TILE_SIZE,
+                    left = col * span,
+                    top = row * span,
                     // Edge tiles are clipped to the image, never past it.
-                    right = ((col + 1) * TILE_SIZE).coerceAtMost(imageWidth),
-                    bottom = ((row + 1) * TILE_SIZE).coerceAtMost(imageHeight),
+                    right = ((col + 1) * span).coerceAtMost(imageWidth),
+                    bottom = ((row + 1) * span).coerceAtMost(imageHeight),
                     sampleSize = sample,
                 )
             }

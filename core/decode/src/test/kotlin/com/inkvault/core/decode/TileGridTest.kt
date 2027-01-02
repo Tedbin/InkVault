@@ -87,4 +87,33 @@ class TileGridTest {
         assertTrue("resident tile bytes ${bytes / 1048576} MB too high", bytes < 64L * 1024 * 1024)
         assertTrue("expected a real tile set, got ${tiles.size}", tiles.size in 10..60)
     }
+
+    @Test fun `high-DPI virtual PDF page at small scale uses sample-scaled spans instead of micro-tiles`() {
+        // Reproduces 008.pdf (1200 DPI virtual grid: 11520 x 234000, displayed at 1440 x 3168,
+        // effective scale = 0.125, sampleSize = 4). Sample-scaled spans keep one screen to ~20
+        // crisp ~512x512 tiles instead of 800+ tiny micro-tiles.
+        val pageW = 11_520
+        val pageH = 234_000
+        val scale = 1440f / pageW
+        val viewH = (3168f / scale).toInt()
+        val tiles = TileGrid.visibleTiles(pageW, pageH, 0, 50_000, pageW, 50_000 + viewH, scale, overscan = 1)
+        assertTrue("expected compact tile count (<= 60), got ${tiles.size}", tiles.size in 12..60)
+        assertTrue("every tile must stay <= 512px output edge", tiles.all {
+            it.width <= TileGrid.TILE_SIZE * it.sampleSize && it.height <= TileGrid.TILE_SIZE * it.sampleSize
+        })
+    }
+
+    @Test fun `1024px PDF tile size cuts per-screen tile count for webtoon scrolling`() {
+        val pageW = 11_520
+        val pageH = 234_000
+        val scale = 1440f / pageW
+        val viewH = (3168f / scale).toInt()
+        val tiles = TileGrid.visibleTiles(
+            pageW, pageH, 0, 50_000, pageW, 50_000 + viewH, scale, overscan = 0, tileSize = 1024,
+        )
+        assertTrue("expected <= 16 tiles at 1024px tileSize, got ${tiles.size}", tiles.size in 4..16)
+        assertTrue("every tile must stay <= 1024px output edge", tiles.all {
+            it.width <= 1024 * it.sampleSize && it.height <= 1024 * it.sampleSize
+        })
+    }
 }
