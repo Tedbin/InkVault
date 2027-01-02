@@ -6,6 +6,7 @@ import android.os.ParcelFileDescriptor
 import android.util.Log
 import java.io.Closeable
 import java.io.IOException
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.locks.ReentrantReadWriteLock
 import kotlin.concurrent.read
 import kotlin.concurrent.write
@@ -22,6 +23,7 @@ class PdfDocument private constructor(
 ) : RenderedPageSource {
 
     private val lifecycle = ReentrantReadWriteLock()
+    private val pageSizeCache = ConcurrentHashMap<Int, PdfPageSize>()
     private var closed = false
 
     private inline fun <T> withHandle(block: (Long) -> T): T = lifecycle.read {
@@ -31,13 +33,14 @@ class PdfDocument private constructor(
 
     override fun pageSize(pageIndex: Int): PdfPageSize {
         requirePageInRange(pageIndex)
+        pageSizeCache[pageIndex]?.let { return it }
         val out = FloatArray(2)
         val ok = withHandle { Pdfium.nativePageSize(it, pageIndex, out) }
         if (!ok) {
             Log.e(TAG, "pageSize failed page=$pageIndex/$pageCount")
             throw IOException("unreadable page $pageIndex")
         }
-        return PdfPageSize(out[0], out[1])
+        return PdfPageSize(out[0], out[1]).also { pageSizeCache[pageIndex] = it }
     }
 
     override fun renderTile(pageIndex: Int, tile: Rect, scale: Float, flags: Int): Bitmap =

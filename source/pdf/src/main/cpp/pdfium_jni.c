@@ -74,6 +74,7 @@
 #define MIDRANGE_CACHE_THRESHOLD_BYTES   (48u * 1024u * 1024u)
 #define FAST_JPEG_BOUNDS_TOLERANCE  0.02f
 #define FAST_JPEG_MATRIX_EPS        1e-3f
+#define SINGLE_IMAGE_CACHE_MAX_BYTES (192u * 1024u * 1024u)
 
 static _Atomic size_t g_remote_cache_max_bytes  = REMOTE_CACHE_MAX_BYTES;
 static _Atomic size_t g_prefetch_chunk_blocks   = DEFAULT_PREFETCH_BLOCKS;
@@ -179,6 +180,9 @@ typedef struct {
     int             in_load_page; /* 1 while FPDF_LoadPage is executing under g_pdfium (#63) */
     FPDF_PAGE       page;        /* single-entry page cache; NULL when empty */
     int             page_index;
+    FPDF_BITMAP     cached_img_bmp;   /* single-entry decoded image cache for Flate/JPX pages */
+    int             cached_img_page;  /* -1 when empty */
+    int             cached_img_tried; /* last page index inspected for single-image cache */
     _Atomic int     cancelled;
     char           *password;    /* NUL-terminated UTF-8 copy for doc recycle; zeroed on close */
     int             last_rendered_page;
@@ -811,11 +815,22 @@ static int get_block_remote(void *param, unsigned long position, unsigned char *
     return ok;
 }
 
+/* Caller must hold g_pdfium. Releases the single-entry decoded image bitmap cache. */
+static void clear_cached_image_locked(PdfDoc *d) {
+    if (d->cached_img_bmp != NULL) {
+        FPDFBitmap_Destroy(d->cached_img_bmp);
+        d->cached_img_bmp = NULL;
+    }
+    d->cached_img_page = -1;
+    d->cached_img_tried = -1;
+}
+
 /* Caller must hold g_pdfium. Keeps the most recent page loaded: tiles arrive in bursts for
  * one page, so a single-entry cache turns an N-tile pan into one FPDF_LoadPage, not N. */
 static FPDF_PAGE ensure_page(PdfDoc *d, int index) {
     if (is_cancelled(d)) return NULL;
     if (d->page != NULL && d->page_index == index) return d->page;
+    clear_cached_image_locked(d);
     if (d->page != NULL) {
         FPDF_ClosePage(d->page);
         d->page = NULL;
@@ -881,6 +896,7 @@ static void recycle_document_if_needed(PdfDoc *d) {
                          (d->pages_since_recycle >= interval ||
                           d->fast_path_bytes_since_recycle >= fast_cap);
     if (should_recycle) {
+        clear_cached_image_locked(d);
         if (d->page != NULL) {
             FPDF_ClosePage(d->page);
             d->page = NULL;
@@ -962,6 +978,8 @@ Java_com_inkvault_source_pdf_Pdfium_nativeOpen(JNIEnv *env, jclass clazz,
     PdfDoc *d = calloc(1, sizeof(PdfDoc));
     if (d == NULL) { set_open_error(env, jerr, FPDF_ERR_UNKNOWN); return 0; }
     d->page_index = -1;
+    d->cached_img_page = -1;
+    d->cached_img_tried = -1;
     d->last_rendered_page = -1;
     atomic_init(&d->cancelled, 0);
 
@@ -1075,6 +1093,8 @@ Java_com_inkvault_source_pdf_Pdfium_nativeOpenCallback(JNIEnv *env, jclass clazz
     d->fd = -1;
     d->is_remote = 1;
     d->page_index = -1;
+    d->cached_img_page = -1;
+    d->cached_img_tried = -1;
     d->last_rendered_page = -1;
     atomic_init(&d->cancelled, 0);
     d->file_len = (size_t) file_len;
@@ -1226,6 +1246,7 @@ Java_com_inkvault_source_pdf_Pdfium_nativeClose(JNIEnv *env, jclass clazz, jlong
     atomic_store_explicit(&d->cancelled, 1, memory_order_release);
 
     pthread_mutex_lock(&g_pdfium);
+    clear_cached_image_locked(d);
     if (d->page != NULL) FPDF_ClosePage(d->page);
     if (d->doc != NULL) FPDF_CloseDocument(d->doc);
     if (d->avail != NULL) FPDFAvail_Destroy(d->avail);
@@ -1280,6 +1301,25 @@ Java_com_inkvault_source_pdf_Pdfium_nativePageSize(JNIEnv *env, jclass clazz,
         doc_null = (d->doc == NULL);
     }
     pthread_mutex_unlock(&g_pdfium);
+
+    /* In FPDFAvail streaming mode, FPDF_GetPageSizeByIndexF returns 0 (with fpdf_err=0)
+     * whenever the page dictionary block is unstaged or was evicted from d->blocks[].
+     * Stage the page outside g_pdfium and retry once so evicted pages never fail spuriously. */
+    if (!ok && !is_cancelled(d) && d->is_remote && d->avail != NULL) {
+        stage_page_avail(d, index, 0);
+        if (!is_cancelled(d)) {
+            pthread_mutex_lock(&g_pdfium);
+            if (ensure_doc_locked(d)) {
+                ok = FPDF_GetPageSizeByIndexF(d->doc, index, &size);
+                if (!ok) fpdf_err = FPDF_GetLastError();
+                doc_null = 0;
+            } else {
+                doc_null = (d->doc == NULL);
+            }
+            pthread_mutex_unlock(&g_pdfium);
+        }
+    }
+
     if (!ok) {
         if (!is_cancelled(d)) {
             LOGE("nativePageSize failed page=%d doc_null=%d fpdf_err=%lu cached=%zuB evictions=%llu read=%lluB",
@@ -1293,6 +1333,185 @@ Java_com_inkvault_source_pdf_Pdfium_nativePageSize(JNIEnv *env, jclass clazz,
     jfloat wh[2] = { size.width, size.height };
     (*env)->SetFloatArrayRegion(env, out, 0, 2, wh);
     return JNI_TRUE;
+}
+
+static inline float absf_inline(float v) {
+    return v < 0.0f ? -v : v;
+}
+
+/* Caller must hold g_pdfium. Checks whether `page` consists solely of a single upright,
+ * opaque image object covering the page bounds (e.g. a FlateDecode/JPX webtoon PDF like
+ * 008.pdf) and caches its decoded FPDF_BITMAP once per page so subsequent strip bands blit
+ * in ~2-5 ms instead of re-decompressing a 50 MB zlib stream on every scroll band. */
+static FPDF_BITMAP ensure_cached_single_image_locked(PdfDoc *d, FPDF_PAGE page, int pageIndex) {
+    if (d->cached_img_page == pageIndex && d->cached_img_bmp != NULL) {
+        return d->cached_img_bmp;
+    }
+    if (d->cached_img_tried == pageIndex) {
+        return NULL;
+    }
+    d->cached_img_tried = pageIndex;
+
+    if (FPDFPage_CountObjects(page) != 1) return NULL;
+    FPDF_PAGEOBJECT obj = FPDFPage_GetObject(page, 0);
+    if (obj == NULL || FPDFPageObj_GetType(obj) != FPDF_PAGEOBJ_IMAGE) return NULL;
+    if (FPDFPageObj_HasTransparency(obj)) return NULL;
+
+    int page_rot = FPDFPage_GetRotation(page);
+    if (page_rot < 0) page_rot = 0;
+    if ((page_rot & 3) != 0) return NULL;
+
+    FPDF_IMAGEOBJ_METADATA meta;
+    memset(&meta, 0, sizeof(meta));
+    if (!FPDFImageObj_GetImageMetadata(obj, page, &meta)) return NULL;
+    if (meta.width == 0 || meta.height == 0) return NULL;
+    uint64_t approx_bytes = (uint64_t) meta.width * (uint64_t) meta.height * 4ull;
+    if (approx_bytes == 0 || approx_bytes > (uint64_t) SINGLE_IMAGE_CACHE_MAX_BYTES) return NULL;
+
+    float page_w = FPDF_GetPageWidthF(page);
+    float page_h = FPDF_GetPageHeightF(page);
+    if (page_w <= 0.0f || page_h <= 0.0f) return NULL;
+
+    float left = 0.0f, bottom = 0.0f, right = 0.0f, top = 0.0f;
+    if (!FPDFPageObj_GetBounds(obj, &left, &bottom, &right, &top)) return NULL;
+    float obj_w = right - left;
+    float obj_h = top - bottom;
+    float tol_w = page_w * FAST_JPEG_BOUNDS_TOLERANCE;
+    float tol_h = page_h * FAST_JPEG_BOUNDS_TOLERANCE;
+    if (obj_w < page_w - tol_w || obj_w > page_w + tol_w) return NULL;
+    if (obj_h < page_h - tol_h || obj_h > page_h + tol_h) return NULL;
+    if (absf_inline(left) > tol_w || absf_inline(bottom) > tol_h) return NULL;
+
+    FS_MATRIX m;
+    if (!FPDFPageObj_GetMatrix(obj, &m)) return NULL;
+    float max_dim = page_w > page_h ? page_w : page_h;
+    float eps = max_dim * FAST_JPEG_MATRIX_EPS;
+    if (!(absf_inline(m.b) <= eps && absf_inline(m.c) <= eps && m.a > eps && m.d > eps)) {
+        return NULL;
+    }
+
+    FPDF_BITMAP img_bmp = FPDFImageObj_GetBitmap(obj);
+    if (img_bmp == NULL) return NULL;
+    int fmt = FPDFBitmap_GetFormat(img_bmp);
+    int iw = FPDFBitmap_GetWidth(img_bmp);
+    int ih = FPDFBitmap_GetHeight(img_bmp);
+    if (iw <= 0 || ih <= 0 || FPDFBitmap_GetBuffer(img_bmp) == NULL ||
+        (fmt != FPDFBitmap_Gray && fmt != FPDFBitmap_BGR &&
+         fmt != FPDFBitmap_BGRx && fmt != FPDFBitmap_BGRA)) {
+        FPDFBitmap_Destroy(img_bmp);
+        return NULL;
+    }
+
+    d->cached_img_bmp = img_bmp;
+    d->cached_img_page = pageIndex;
+    return img_bmp;
+}
+
+/* Fast integer bilinear blit from a cached upright FPDF_BITMAP into an RGBA_8888 Android tile. */
+static int blit_cached_image_rgba(FPDF_BITMAP img_bmp, int tileLeft, int tileTop,
+                                  int scaledWidth, int scaledHeight,
+                                  uint8_t *dst_pixels, int out_w, int out_h, int out_stride) {
+    if (img_bmp == NULL || scaledWidth <= 0 || scaledHeight <= 0 || out_w <= 0 || out_h <= 0) {
+        return 0;
+    }
+    const int img_w = FPDFBitmap_GetWidth(img_bmp);
+    const int img_h = FPDFBitmap_GetHeight(img_bmp);
+    const int img_stride = FPDFBitmap_GetStride(img_bmp);
+    const int fmt = FPDFBitmap_GetFormat(img_bmp);
+    const uint8_t *src_buf = (const uint8_t *) FPDFBitmap_GetBuffer(img_bmp);
+    if (src_buf == NULL || img_w <= 0 || img_h <= 0 || img_stride <= 0) return 0;
+
+    const int bpp = (fmt == FPDFBitmap_Gray) ? 1 : (fmt == FPDFBitmap_BGR) ? 3 : 4;
+
+    int *x0_arr = (int *) malloc((size_t) out_w * sizeof(int));
+    int *x1_arr = (int *) malloc((size_t) out_w * sizeof(int));
+    int *wx_arr = (int *) malloc((size_t) out_w * sizeof(int));
+    uint8_t *valid_x = (uint8_t *) malloc((size_t) out_w);
+    if (x0_arr == NULL || x1_arr == NULL || wx_arr == NULL || valid_x == NULL) {
+        free(x0_arr); free(x1_arr); free(wx_arr); free(valid_x);
+        return 0;
+    }
+
+    const float scale_x = (float) img_w / (float) scaledWidth;
+    const float scale_y = (float) img_h / (float) scaledHeight;
+    for (int dx = 0; dx < out_w; dx++) {
+        int px = tileLeft + dx;
+        if (px < 0 || px >= scaledWidth) {
+            valid_x[dx] = 0;
+            x0_arr[dx] = 0;
+            x1_arr[dx] = 0;
+            wx_arr[dx] = 0;
+        } else {
+            valid_x[dx] = 1;
+            float fx = ((float) px + 0.5f) * scale_x - 0.5f;
+            if (fx < 0.0f) fx = 0.0f;
+            if (fx > (float) (img_w - 1)) fx = (float) (img_w - 1);
+            int ix0 = (int) fx;
+            int ix1 = (ix0 + 1 < img_w) ? (ix0 + 1) : ix0;
+            int wx = (int) ((fx - (float) ix0) * 256.0f + 0.5f);
+            x0_arr[dx] = ix0 * bpp;
+            x1_arr[dx] = ix1 * bpp;
+            wx_arr[dx] = wx;
+        }
+    }
+
+    for (int dy = 0; dy < out_h; dy++) {
+        uint8_t *dst = dst_pixels + (size_t) dy * (size_t) out_stride;
+        int py = tileTop + dy;
+        if (py < 0 || py >= scaledHeight) {
+            memset(dst, 0xFF, (size_t) out_w * 4u);
+            continue;
+        }
+        float fy = ((float) py + 0.5f) * scale_y - 0.5f;
+        if (fy < 0.0f) fy = 0.0f;
+        if (fy > (float) (img_h - 1)) fy = (float) (img_h - 1);
+        int iy0 = (int) fy;
+        int iy1 = (iy0 + 1 < img_h) ? (iy0 + 1) : iy0;
+        int wy = (int) ((fy - (float) iy0) * 256.0f + 0.5f);
+        int iwy = 256 - wy;
+
+        const uint8_t *r0 = src_buf + (size_t) iy0 * (size_t) img_stride;
+        const uint8_t *r1 = src_buf + (size_t) iy1 * (size_t) img_stride;
+
+        if (bpp == 1) {
+            for (int dx = 0; dx < out_w; dx++) {
+                uint8_t *p = dst + dx * 4;
+                if (!valid_x[dx]) {
+                    p[0] = 0xFF; p[1] = 0xFF; p[2] = 0xFF; p[3] = 0xFF;
+                    continue;
+                }
+                int o0 = x0_arr[dx], o1 = x1_arr[dx];
+                int wx = wx_arr[dx], iwx = 256 - wx;
+                int top_v = r0[o0] * iwx + r0[o1] * wx;
+                int bot_v = r1[o0] * iwx + r1[o1] * wx;
+                uint8_t g = (uint8_t) ((top_v * iwy + bot_v * wy + 32768) >> 16);
+                p[0] = g; p[1] = g; p[2] = g; p[3] = 0xFF;
+            }
+        } else {
+            for (int dx = 0; dx < out_w; dx++) {
+                uint8_t *p = dst + dx * 4;
+                if (!valid_x[dx]) {
+                    p[0] = 0xFF; p[1] = 0xFF; p[2] = 0xFF; p[3] = 0xFF;
+                    continue;
+                }
+                int o0 = x0_arr[dx], o1 = x1_arr[dx];
+                int wx = wx_arr[dx], iwx = 256 - wx;
+                int b_top = r0[o0]     * iwx + r0[o1]     * wx;
+                int b_bot = r1[o0]     * iwx + r1[o1]     * wx;
+                int g_top = r0[o0 + 1] * iwx + r0[o1 + 1] * wx;
+                int g_bot = r1[o0 + 1] * iwx + r1[o1 + 1] * wx;
+                int r_top = r0[o0 + 2] * iwx + r0[o1 + 2] * wx;
+                int r_bot = r1[o0 + 2] * iwx + r1[o1 + 2] * wx;
+                p[0] = (uint8_t) ((r_top * iwy + r_bot * wy + 32768) >> 16);
+                p[1] = (uint8_t) ((g_top * iwy + g_bot * wy + 32768) >> 16);
+                p[2] = (uint8_t) ((b_top * iwy + b_bot * wy + 32768) >> 16);
+                p[3] = 0xFF;
+            }
+        }
+    }
+
+    free(x0_arr); free(x1_arr); free(wx_arr); free(valid_x);
+    return 1;
 }
 
 /*
@@ -1347,10 +1566,10 @@ Java_com_inkvault_source_pdf_Pdfium_nativeRenderTile(JNIEnv *env, jclass clazz, 
     }
 
     /* For remote PDFs, stage all page bytes outside g_pdfium before acquiring the render lock.
-     * If a preemptible background render (e.g. crop thumbnail) yielded to a visible page, abort
-     * immediately instead of falling through to synchronous get_block_remote I/O under g_pdfium. */
+     * Skip staging when the decoded single-image bitmap for this exact page is already cached. */
     int stage_status = PDF_DATA_AVAIL;
-    if (d->is_remote && d->avail != NULL) {
+    if (d->is_remote && d->avail != NULL &&
+        !(preemptible == JNI_FALSE && d->cached_img_page == pageIndex && d->cached_img_bmp != NULL)) {
         stage_status = stage_page_avail(d, pageIndex, preemptible == JNI_TRUE);
         if (is_cancelled(d)) return JNI_FALSE;
         if (preemptible == JNI_TRUE && stage_status == PDF_DATA_NOTAVAIL && should_preempt_stage(d)) {
@@ -1423,18 +1642,30 @@ Java_com_inkvault_source_pdf_Pdfium_nativeRenderTile(JNIEnv *env, jclass clazz, 
         if (ensure_doc_locked(d)) {
             FPDF_PAGE page = ensure_page(d, pageIndex);
             if (page != NULL) {
-                FPDF_BITMAP bmp = FPDFBitmap_CreateEx((int) info.width, (int) info.height,
-                                                      FPDFBitmap_BGRA, pixels, (int) info.stride);
-                if (bmp != NULL) {
-                    FPDFBitmap_FillRect(bmp, 0, 0, (int) info.width, (int) info.height, 0xFFFFFFFF);
-                    FPDF_RenderPageBitmap(bmp, page, -tileLeft, -tileTop, scaledWidth, scaledHeight,
-                                          0 /* no extra rotation; page /Rotate is already applied */,
-                                          flags | FPDF_REVERSE_BYTE_ORDER);
-                    FPDFBitmap_Destroy(bmp);   /* does not free `pixels` — the Bitmap still owns them */
+                FPDF_BITMAP cached_img = ensure_cached_single_image_locked(d, page, pageIndex);
+                if (cached_img != NULL &&
+                    blit_cached_image_rgba(cached_img, tileLeft, tileTop, scaledWidth, scaledHeight,
+                                           (uint8_t *) pixels, (int) info.width, (int) info.height,
+                                           (int) info.stride)) {
                     ok = JNI_TRUE;
                     if (d->last_rendered_page != pageIndex) {
                         d->last_rendered_page = pageIndex;
                         d->pages_since_recycle++;
+                    }
+                } else {
+                    FPDF_BITMAP bmp = FPDFBitmap_CreateEx((int) info.width, (int) info.height,
+                                                          FPDFBitmap_BGRA, pixels, (int) info.stride);
+                    if (bmp != NULL) {
+                        FPDFBitmap_FillRect(bmp, 0, 0, (int) info.width, (int) info.height, 0xFFFFFFFF);
+                        FPDF_RenderPageBitmap(bmp, page, -tileLeft, -tileTop, scaledWidth, scaledHeight,
+                                              0 /* no extra rotation; page /Rotate is already applied */,
+                                              flags | FPDF_REVERSE_BYTE_ORDER);
+                        FPDFBitmap_Destroy(bmp);   /* does not free `pixels` — the Bitmap still owns them */
+                        ok = JNI_TRUE;
+                        if (d->last_rendered_page != pageIndex) {
+                            d->last_rendered_page = pageIndex;
+                            d->pages_since_recycle++;
+                        }
                     }
                 }
             } else {
@@ -1574,21 +1805,24 @@ Java_com_inkvault_source_pdf_Pdfium_nativeExtractSingleJpeg(JNIEnv *env, jclass 
     lock_pdfium_high();
     if (ensure_doc_locked(d)) {
         FPDF_PAGE page = ensure_page(d, pageIndex);
-        if (page != NULL && !is_cancelled(d) && FPDFPage_CountObjects(page) == 1) {
-            FPDF_PAGEOBJECT obj = FPDFPage_GetObject(page, 0);
-            if (obj != NULL &&
-                inspect_single_jpeg_transform(page, obj, &rot, &flip_x, &flip_y)) {
-                unsigned long raw_len = FPDFImageObj_GetImageDataRaw(obj, NULL, 0);
-                if (raw_len >= 4 && raw_len <= FAST_JPEG_MAX_BYTES) {
-                    raw_buf = (uint8_t *) malloc(raw_len);
-                    if (raw_buf != NULL) {
-                        raw_got = FPDFImageObj_GetImageDataRaw(obj, raw_buf, raw_len);
-                        if (raw_got >= 4 && raw_buf[0] == 0xFF && raw_buf[1] == 0xD8) {
-                            d->fast_path_bytes_since_recycle += (size_t) raw_got;
-                            valid = 1;
-                        } else {
-                            free(raw_buf);
-                            raw_buf = NULL;
+        if (page != NULL && !is_cancelled(d)) {
+            int obj_count = FPDFPage_CountObjects(page);
+            if (obj_count == 1) {
+                FPDF_PAGEOBJECT obj = FPDFPage_GetObject(page, 0);
+                if (obj != NULL &&
+                    inspect_single_jpeg_transform(page, obj, &rot, &flip_x, &flip_y)) {
+                    unsigned long raw_len = FPDFImageObj_GetImageDataRaw(obj, NULL, 0);
+                    if (raw_len >= 4 && raw_len <= FAST_JPEG_MAX_BYTES) {
+                        raw_buf = (uint8_t *) malloc(raw_len);
+                        if (raw_buf != NULL) {
+                            raw_got = FPDFImageObj_GetImageDataRaw(obj, raw_buf, raw_len);
+                            if (raw_got >= 4 && raw_buf[0] == 0xFF && raw_buf[1] == 0xD8) {
+                                d->fast_path_bytes_since_recycle += (size_t) raw_got;
+                                valid = 1;
+                            } else {
+                                free(raw_buf);
+                                raw_buf = NULL;
+                            }
                         }
                     }
                 }
