@@ -212,4 +212,36 @@ class SettingsViewModelTest {
         assertEquals(0.4f, fake.rendering.colour.temperature)
         assertEquals(1, fake.renderingWrites.size)
     }
+
+    @Test
+    fun `manual remote perf edits disable autoTune and clamp bounds`() = runTest {
+        val fake = FakeSettingsWriter()
+        val vm = viewModel(fake)
+        vm.setSmbReadBufferKb(1024)
+        vm.setPdfRemoteCacheMb(999)
+        vm.setPdfPrefetchChunkKb(128)
+        vm.setRemoteCoverConcurrency(99)
+        advanceUntilIdle()
+        assertEquals(false, fake.app.remotePerfAutoTune)
+        assertEquals(1024, fake.app.smbReadBufferKb)
+        assertEquals(128, fake.app.pdfRemoteCacheMb)
+        assertEquals(256, fake.app.pdfPrefetchChunkKb)
+        assertEquals(4, fake.app.remoteCoverConcurrency)
+    }
+
+    @Test
+    fun `resetRemotePerfToRecommended re-enables autoTune`() = runTest {
+        val fake = FakeSettingsWriter(
+            app = AppPrefs(
+                remotePerfAutoTune = false,
+                smbReadBufferKb = 256,
+                pdfRemoteCacheMb = 32,
+                pdfPrefetchChunkKb = 256,
+                remoteCoverConcurrency = 2,
+            ),
+        )
+        viewModel(fake).resetRemotePerfToRecommended()
+        advanceUntilIdle()
+        assertEquals(true, fake.app.remotePerfAutoTune)
+    }
 }

@@ -30,4 +30,10 @@ data class SettingsActions(
     val onShowPinnedFolders: (Boolean) -> Unit = {},
     val onWifiPrefetchNextVolume: (Boolean) -> Unit = {},
     val onAutoSyncProgress: (Boolean) -> Unit = {},
+    val onRemotePerfAutoTune: (Boolean) -> Unit = {},
+    val onSmbReadBufferKb: (Int) -> Unit = {},
+    val onPdfRemoteCacheMb: (Int) -> Unit = {},
+    val onPdfPrefetchChunkKb: (Int) -> Unit = {},
+    val onRemoteCoverConcurrency: (Int) -> Unit = {},
+    val onResetRemotePerf: () -> Unit = {},
 )

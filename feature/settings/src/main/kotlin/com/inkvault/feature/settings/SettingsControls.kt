@@ -46,6 +46,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import com.inkvault.core.ui.A11y
+import com.inkvault.core.ui.GlassCircleBadge
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -285,15 +286,10 @@ fun OpenSourceLicencesRow(modifier: Modifier = Modifier) {
     )
 }
 
-/** A row's leading icon in a tonal circle, so a list of links reads as buttons at a glance. */
+/** A row's leading icon in a circular frosted glass badge. */
 @Composable
 private fun RowIcon(icon: ImageVector) {
-    Box(
-        Modifier
-            .size(40.dp)
-            .background(MaterialTheme.colorScheme.surfaceContainerHighest, CircleShape),
-        contentAlignment = Alignment.Center,
-    ) { Icon(icon, contentDescription = null) }
+    GlassCircleBadge(icon = icon)
 }
 
 /**

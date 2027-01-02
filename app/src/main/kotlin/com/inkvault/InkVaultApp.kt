@@ -3,7 +3,14 @@ package com.inkvault
 import android.app.Activity
 import android.app.Application
 import android.os.Bundle
+import com.inkvault.core.data.TotalRamBytes
 import com.inkvault.core.data.runCatchingCancellable
+import com.inkvault.core.data.settings.AppPrefsSource
+import com.inkvault.feature.reader.configureRemotePdfCache
+import com.inkvault.feature.remote.BrowseSnapshotCache
+import com.inkvault.model.RemotePerfRuntime
+import com.inkvault.model.recommendedRemotePerfConfig
+import com.inkvault.remote.smb.SmbSessionPool
 import com.inkvault.remote.sync.SyncController
 import com.inkvault.remote.sync.migrateLegacySyncServers
 import dagger.hilt.android.HiltAndroidApp
@@ -12,7 +19,10 @@ import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Application shell: fires the sync controller's app-start pull and the app-backgrounded
@@ -35,6 +45,10 @@ import kotlinx.coroutines.launch
 class InkVaultApp : Application() {
 
     @Inject lateinit var sync: SyncController
+    @Inject lateinit var appPrefsSource: AppPrefsSource
+    @Inject lateinit var smbSessionPool: SmbSessionPool
+    @Inject lateinit var browseSnapshotCache: BrowseSnapshotCache
+    @Inject @JvmField @TotalRamBytes var totalRamBytes: Long = 0L
 
     private val scope = CoroutineScope(
         SupervisorJob() + Dispatchers.Default + CoroutineExceptionHandler { _, e ->
@@ -45,6 +59,25 @@ class InkVaultApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        // Seed hardware-recommended defaults synchronously so early SMB/PDF calls never use stale fallbacks.
+        val initialPerf = recommendedRemotePerfConfig(totalRamBytes)
+        RemotePerfRuntime.update(initialPerf)
+        scope.launch(Dispatchers.IO) { browseSnapshotCache.warmUp() }
+        scope.launch {
+            var lastSmbBufferKb: Int? = null
+            appPrefsSource.appPrefs
+                .map { it.resolvedRemotePerf(totalRamBytes) }
+                .distinctUntilChanged()
+                .collect { perf ->
+                    RemotePerfRuntime.update(perf)
+                    configureRemotePdfCache(perf.pdfRemoteCacheBytes, perf.pdfPrefetchChunkBytes)
+                    val previousBufferKb = lastSmbBufferKb
+                    lastSmbBufferKb = perf.smbReadBufferKb
+                    if (previousBufferKb != null && previousBufferKb != perf.smbReadBufferKb) {
+                        withContext(Dispatchers.IO) { smbSessionPool.invalidateAll() }
+                    }
+                }
+        }
         scope.launch {
             // runCatchingCancellable, not runCatching: the migration fails closed with an
             // IOException on a torn legacy document (kept for retry), which must not stop

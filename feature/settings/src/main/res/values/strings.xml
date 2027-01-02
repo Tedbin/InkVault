@@ -1,6 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="settings_title">Settings</string>
+    <string name="settings_more_title">More</string>
+    <string name="settings_more_subtitle">Manage folders, remote servers and preferences.</string>
+    <string name="settings_group_content">Content &amp; sources</string>
+    <string name="settings_group_preferences">Preferences</string>
     <string name="settings_back">Back</string>
 
     <string name="settings_group_general">General</string>
@@ -10,7 +14,7 @@
     <string name="settings_group_about">About</string>
 
     <string name="settings_theme_warm_paper">Warm Paper</string>
-    <string name="settings_theme_graphite_dark">Graphite</string>
+    <string name="settings_theme_graphite_dark">Nocturne</string>
     <string name="settings_theme_oled_black">OLED Black</string>
 
     <string name="settings_night_mode_desc">Night mode</string>
@@ -126,8 +130,8 @@
     <string name="backup_in_progress">Backup operation in progress</string>
     <string name="backup_pending_dropped">Left out %1$d oldest favourites for books not in your library because the pending set is full.</string>
     <string name="backup_exported_with_omissions">Backup exported: %1$s, %2$s, %3$s. %4$d older history entries were left out. %5$d other items could not be included.</string>
-    <string name="backup_future_version">This backup was created with a newer backup format. Update InkVault before importing.</string>
-    <string name="backup_failed">Backup could not be completed. Check that the file is a valid InkVault backup, is within the supported limits, and its location is available. A failed export may leave an incomplete file; export again before using it.</string>
+    <string name="backup_future_version">This backup was created with a newer backup format. Update InkGlass before importing.</string>
+    <string name="backup_failed">Backup could not be completed. Check that the file is a valid InkGlass backup, is within the supported limits, and its location is available. A failed export may leave an incomplete file; export again before using it.</string>
     <string name="settings_fit_mode_title">Default fit mode</string>
     <string name="settings_page_layout_title">Default page layout</string>
     <string name="settings_page_transition_title">Page transition</string>
@@ -157,4 +161,27 @@
     <string name="settings_wifi_prefetch_next_desc">Download the next volume in the background when you reach the last 20 percent of a book on Wi-Fi.</string>
     <string name="settings_auto_sync_progress">Auto-sync reading progress</string>
     <string name="settings_auto_sync_progress_desc">Sync reading position, bookmarks and favourites with your configured remote server.</string>
+
+    <string name="settings_group_remote_perf">Remote Loading &amp; Thumbnails</string>
+    <string name="settings_perf_device_info">Detected: %1$d GB RAM · %2$d cores</string>
+    <string name="settings_perf_mode_auto">Auto-recommended (%1$s)</string>
+    <string name="settings_perf_mode_manual">Manual tuning active</string>
+    <string name="settings_perf_tier_flagship">Flagship</string>
+    <string name="settings_perf_tier_balanced">Balanced</string>
+    <string name="settings_perf_tier_lite">Memory Saver</string>
+    <string name="settings_perf_effective_summary">SMB %1$s · PDF Cache %2$s · Prefetch %3$s · %4$dx covers</string>
+    <string name="settings_perf_auto_tune">Auto-recommend by device</string>
+    <string name="settings_perf_auto_tune_desc">Automatically select optimal SMB buffer, PDF cache and cover concurrency for this hardware.</string>
+    <string name="settings_perf_smb_buffer_title">SMB read buffer</string>
+    <string name="settings_perf_smb_buffer_desc">Larger buffers boost large PDF and archive throughput. Encrypted SMB3 caps at 512 KB for safety.</string>
+    <string name="settings_perf_pdf_cache_title">PDF remote block cache</string>
+    <string name="settings_perf_pdf_cache_desc">In-memory cache for remote PDF pages. Higher limits reduce re-reads on huge PDFs.</string>
+    <string name="settings_perf_pdf_prefetch_title">PDF prefetch chunk</string>
+    <string name="settings_perf_pdf_prefetch_desc">Bytes fetched per background prefetch read. 1 MB works best on fast Wi-Fi LANs.</string>
+    <string name="settings_perf_cover_concurrency_title">Directory cover concurrency</string>
+    <string name="settings_perf_cover_concurrency_desc">Parallel ZIP and PDF thumbnail jobs while browsing SMB folders.</string>
+    <string name="settings_perf_unit_kb">%1$d KB</string>
+    <string name="settings_perf_unit_mb">%1$d MB</string>
+    <string name="settings_perf_concurrency_value">%1$d jobs</string>
+    <string name="settings_perf_restore_defaults">Restore device defaults</string>
 </resources>

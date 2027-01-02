@@ -2,6 +2,7 @@
 
 package com.inkvault.feature.settings
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -42,9 +43,11 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -64,7 +67,14 @@ import com.inkvault.core.data.settings.withUpscaler
 import com.inkvault.core.gpu.ColourPanel
 import com.inkvault.core.gpu.Upscaler
 import com.inkvault.core.ui.A11y
+import com.inkvault.core.ui.GlassCircleBadge
+import com.inkvault.core.ui.GlassDivider
+import com.inkvault.core.ui.GlassGroupCard
+import com.inkvault.core.ui.GlassIconButton
+import com.inkvault.core.ui.GlassSurface
+import com.inkvault.core.ui.InkBackdrop
 import com.inkvault.core.ui.InkVaultTheme
+import com.inkvault.core.ui.Motion
 import com.inkvault.core.ui.PageHeader
 import com.inkvault.core.ui.PageTitle
 import com.inkvault.model.FitMode
@@ -78,6 +88,8 @@ fun SettingsScreen(
     onAddLocation: () -> Unit = {},
     onBack: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
+    isMoreHub: Boolean = false,
+    bottomClearance: Dp = 0.dp,
     vm: SettingsViewModel = hiltViewModel(),
     locationsVm: LocationsViewModel = hiltViewModel(),
 ) {
@@ -112,14 +124,23 @@ fun SettingsScreen(
                 onDocumentCovers = locationsVm::setDocumentCovers,
                 onColorPalette = vm::setColorPalette,
                 onShowContinueReading = vm::setShowContinueReading,
-            onShowPinnedFolders = vm::setShowPinnedFolders,
+                onShowPinnedFolders = vm::setShowPinnedFolders,
                 onWifiPrefetchNextVolume = vm::setWifiPrefetchNextVolume,
                 onAutoSyncProgress = vm::setAutoSyncProgress,
+                onRemotePerfAutoTune = vm::setRemotePerfAutoTune,
+                onSmbReadBufferKb = vm::setSmbReadBufferKb,
+                onPdfRemoteCacheMb = vm::setPdfRemoteCacheMb,
+                onPdfPrefetchChunkKb = vm::setPdfPrefetchChunkKb,
+                onRemoteCoverConcurrency = vm::setRemoteCoverConcurrency,
+                onResetRemotePerf = vm::resetRemotePerfToRecommended,
             ),
             locations = locations,
+            totalRamBytes = vm.totalRamBytes,
             onOpenRemote = onOpenRemote,
             onAddLocation = onAddLocation,
             onBack = onBack,
+            isMoreHub = isMoreHub,
+            bottomClearance = bottomClearance,
             modifier = modifier,
         )
     }
@@ -147,107 +168,165 @@ fun SettingsContent(
     onBack: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
     locations: List<StorageLocation> = emptyList(),
+    totalRamBytes: Long = DEFAULT_PREVIEW_RAM_BYTES,
+    isMoreHub: Boolean = false,
+    bottomClearance: Dp = 0.dp,
 ) {
     var activeCategory by rememberSaveable { mutableStateOf<SettingsCategory?>(null) }
     BackHandler(enabled = activeCategory != null) { activeCategory = null }
 
-    Scaffold(
-        modifier = modifier.fillMaxSize(),
-        topBar = {
-            PageHeader(
-                modifier = Modifier.statusBarsPadding(),
-                navigation = {
-                    val navAction: (() -> Unit)? = if (activeCategory != null) {
-                        { activeCategory = null }
-                    } else {
-                        onBack
-                    }
-                    if (navAction != null) {
-                        IconButton(onClick = navAction, modifier = Modifier.size(A11y.MinTouchTarget)) {
-                            Icon(
-                                Icons.AutoMirrored.Outlined.ArrowBack,
+    val rootTitleRes = if (isMoreHub) R.string.settings_more_title else R.string.settings_title
+    InkBackdrop(modifier = modifier.fillMaxSize()) {
+        Scaffold(
+            modifier = Modifier.fillMaxSize(),
+            containerColor = Color.Transparent,
+            topBar = {
+                PageHeader(
+                    modifier = Modifier.statusBarsPadding(),
+                    showDivider = true,
+                    navigation = {
+                        val navAction: (() -> Unit)? = if (activeCategory != null) {
+                            { activeCategory = null }
+                        } else {
+                            onBack
+                        }
+                        if (navAction != null) {
+                            GlassIconButton(
+                                onClick = navAction,
                                 contentDescription = stringResource(R.string.settings_back),
-                            )
+                            ) {
+                                Icon(
+                                    Icons.AutoMirrored.Outlined.ArrowBack,
+                                    contentDescription = null,
+                                )
+                            }
+                        }
+                    },
+                ) {
+                    PageTitle(stringResource(activeCategory?.titleRes() ?: rootTitleRes))
+                }
+            },
+        ) { inner ->
+            AnimatedContent(
+                targetState = activeCategory,
+                transitionSpec = { Motion.directoryTransition(forward = targetState != null) },
+                label = "settingsCategory",
+                modifier = Modifier.fillMaxSize().padding(inner),
+            ) { shownCategory ->
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                ) {
+                    when (shownCategory) {
+                        null -> SettingsCategoryIndex(isMoreHub = isMoreHub, onSelect = { activeCategory = it })
+                        SettingsCategory.APPEARANCE -> {
+                            SettingsCard { GeneralGroup(app, actions) }
+                        }
+                        SettingsCategory.LIBRARY -> {
+                            SettingsCard {
+                                locations.forEach { LocationRow(it, actions.onRemoveLocation) }
+                                AddStorageLocationRow(onAdd = onAddLocation)
+                                LibraryGroup(app, actions)
+                            }
+                        }
+                        SettingsCategory.READER -> {
+                            SettingsCard { ReaderGroup(reader, actions) }
+                            GroupHeader(R.string.settings_group_rendering)
+                            SettingsCard { RenderingDetailsGroup(rendering, actions) }
+                        }
+                        SettingsCategory.REMOTE_SYNC -> {
+                            SettingsCard {
+                                RemoteServersRow(onOpen = onOpenRemote)
+                                SwitchSettingRow(
+                                    titleRes = R.string.settings_wifi_prefetch_next,
+                                    checked = app.wifiPrefetchNextVolume,
+                                    onChange = actions.onWifiPrefetchNextVolume,
+                                    descriptionRes = R.string.settings_wifi_prefetch_next_desc,
+                                )
+                                SwitchSettingRow(
+                                    titleRes = R.string.settings_auto_sync_progress,
+                                    checked = app.autoSyncProgress,
+                                    onChange = actions.onAutoSyncProgress,
+                                    descriptionRes = R.string.settings_auto_sync_progress_desc,
+                                )
+                            }
+                            GroupHeader(R.string.settings_group_remote_perf)
+                            SettingsCard {
+                                RemotePerfGroup(
+                                    app = app,
+                                    totalRamBytes = totalRamBytes,
+                                    actions = actions,
+                                )
+                            }
+                        }
+                        SettingsCategory.STORAGE -> {
+                            SettingsCard {
+                                CacheSizeRow(valueMiB = app.cacheSizeMiB, onChange = actions.onCacheSize)
+                                StorageCacheRow()
+                            }
+                        }
+                        SettingsCategory.BACKUP_ABOUT -> {
+                            GroupHeader(R.string.backup_title)
+                            SettingsCard { BackupSection() }
+                            GroupHeader(R.string.settings_group_about)
+                            SettingsCard {
+                                AboutRow()
+                                OpenSourceLicencesRow()
+                            }
                         }
                     }
-                },
-            ) {
-                PageTitle(stringResource(activeCategory?.titleRes() ?: R.string.settings_title))
-            }
-        },
-    ) { inner ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(inner)
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 8.dp),
-        ) {
-            when (activeCategory) {
-                null -> SettingsCategoryIndex(onSelect = { activeCategory = it })
-                SettingsCategory.APPEARANCE -> {
-                    SettingsCard { GeneralGroup(app, actions) }
-                }
-                SettingsCategory.LIBRARY -> {
-                    SettingsCard {
-                        locations.forEach { LocationRow(it, actions.onRemoveLocation) }
-                        AddStorageLocationRow(onAdd = onAddLocation)
-                        LibraryGroup(app, actions)
-                    }
-                }
-                SettingsCategory.READER -> {
-                    SettingsCard { ReaderGroup(reader, actions) }
-                    GroupHeader(R.string.settings_group_rendering)
-                    SettingsCard { RenderingDetailsGroup(rendering, actions) }
-                }
-                SettingsCategory.REMOTE_SYNC -> {
-                    SettingsCard {
-                        RemoteServersRow(onOpen = onOpenRemote)
-                        SwitchSettingRow(
-                            titleRes = R.string.settings_wifi_prefetch_next,
-                            checked = app.wifiPrefetchNextVolume,
-                            onChange = actions.onWifiPrefetchNextVolume,
-                            descriptionRes = R.string.settings_wifi_prefetch_next_desc,
-                        )
-                        SwitchSettingRow(
-                            titleRes = R.string.settings_auto_sync_progress,
-                            checked = app.autoSyncProgress,
-                            onChange = actions.onAutoSyncProgress,
-                            descriptionRes = R.string.settings_auto_sync_progress_desc,
-                        )
-                    }
-                }
-                SettingsCategory.STORAGE -> {
-                    SettingsCard {
-                        CacheSizeRow(valueMiB = app.cacheSizeMiB, onChange = actions.onCacheSize)
-                        StorageCacheRow()
-                    }
-                }
-                SettingsCategory.BACKUP_ABOUT -> {
-                    GroupHeader(R.string.backup_title)
-                    SettingsCard { BackupSection() }
-                    GroupHeader(R.string.settings_group_about)
-                    SettingsCard {
-                        AboutRow()
-                        OpenSourceLicencesRow()
-                    }
+                    Spacer(Modifier.height(16.dp + bottomClearance))
                 }
             }
-            Spacer(Modifier.height(16.dp))
         }
     }
 }
 
 @Composable
-private fun SettingsCategoryIndex(onSelect: (SettingsCategory) -> Unit) {
-    SettingsCard {
-        SettingsCategory.entries.forEach { category ->
+private fun SettingsCategoryIndex(isMoreHub: Boolean, onSelect: (SettingsCategory) -> Unit) {
+    if (isMoreHub) {
+        Text(
+            text = stringResource(R.string.settings_more_subtitle),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(start = 4.dp, bottom = 12.dp),
+        )
+    }
+    GroupHeader(R.string.settings_group_content, modifier = Modifier.padding(top = 0.dp))
+    SettingsCategoryGroup(
+        categories = listOf(SettingsCategory.LIBRARY, SettingsCategory.REMOTE_SYNC),
+        onSelect = onSelect,
+    )
+    GroupHeader(R.string.settings_group_preferences)
+    SettingsCategoryGroup(
+        categories = listOf(
+            SettingsCategory.APPEARANCE,
+            SettingsCategory.READER,
+            SettingsCategory.STORAGE,
+            SettingsCategory.BACKUP_ABOUT,
+        ),
+        onSelect = onSelect,
+    )
+}
+
+@Composable
+private fun SettingsCategoryGroup(
+    categories: List<SettingsCategory>,
+    onSelect: (SettingsCategory) -> Unit,
+) {
+    GlassGroupCard {
+        categories.forEachIndexed { index, category ->
             SettingsCategoryRow(
                 icon = category.icon(),
                 title = stringResource(category.titleRes()),
                 subtitle = stringResource(category.subtitleRes()),
                 onClick = { onSelect(category) },
             )
+            if (index < categories.lastIndex) {
+                GlassDivider(startIndent = 70.dp)
+            }
         }
     }
 }
@@ -267,14 +346,13 @@ private fun SettingsCategoryRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.size(24.dp),
-        )
+        GlassCircleBadge(icon = icon)
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(text = title, style = MaterialTheme.typography.titleSmall)
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
             Text(
                 text = subtitle,
                 style = MaterialTheme.typography.bodySmall,
@@ -538,22 +616,20 @@ private fun LayoutRows(reader: ReaderPrefs, actions: SettingsActions) {
 private fun GroupHeader(titleRes: Int, modifier: Modifier = Modifier) {
     Text(
         text = stringResource(titleRes),
-        style = MaterialTheme.typography.titleSmall,
-        color = MaterialTheme.colorScheme.primary,
+        style = MaterialTheme.typography.labelLarge,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = modifier
-            .padding(start = 16.dp, top = 16.dp, bottom = 8.dp)
+            .padding(start = 4.dp, top = 16.dp, bottom = 8.dp)
             .semantics { heading() },
     )
 }
 
-/** A group's rows on one rounded tonal card, so sections read as units without dividers. */
+private const val DEFAULT_PREVIEW_RAM_BYTES = 8L * 1024L * 1024L * 1024L
+
+/** A group's rows on one unified frosted glass card. */
 @Composable
 private fun SettingsCard(content: @Composable ColumnScope.() -> Unit) {
-    Surface(
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        shape = MaterialTheme.shapes.large,
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Column(Modifier.padding(horizontal = 16.dp, vertical = 6.dp), content = content)
+    GlassSurface(modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), content = content)
     }
 }

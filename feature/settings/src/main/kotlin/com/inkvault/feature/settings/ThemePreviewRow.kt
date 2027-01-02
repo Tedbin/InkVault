@@ -27,20 +27,22 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.inkvault.core.data.settings.AppPrefs
 import com.inkvault.core.data.settings.ColorPalette
+import com.inkvault.core.ui.InkRadius
+import com.inkvault.core.ui.LocalInkGlass
 
-private val WarmPaperBg = Color(0xFFFAF9F6)
-private val WarmPaperCard = Color(0xFFEDEBE6)
-private val WarmPaperAccent = Color(0xFF2563EB)
-private val WarmPaperInk = Color(0xFF141517)
+private val WarmPaperBg = Color(0xFFF5F4F0)
+private val WarmPaperCard = Color(0xFFFFFFFF)
+private val WarmPaperAccent = Color(0xFF1D4ED8)
+private val WarmPaperInk = Color(0xFF141822)
 
-private val GraphiteBg = Color(0xFF0E1013)
-private val GraphiteCard = Color(0xFF1A1E24)
-private val GraphiteAccent = Color(0xFF60A5FA)
-private val GraphiteInk = Color(0xFFECEEF2)
+private val GraphiteBg = Color(0xFF090C14)
+private val GraphiteCard = Color(0xFF1D1530)
+private val GraphiteAccent = Color(0xFFA8CBFF)
+private val GraphiteInk = Color(0xFFF0F3FA)
 
-private val DynamicBg = Color(0xFF151922)
-private val DynamicCard = Color(0xFF252D3D)
-private val DynamicAccent = Color(0xFF8AB4F8)
+private val DynamicBg = Color(0xFF141925)
+private val DynamicCard = Color(0xFF232C40)
+private val DynamicAccent = Color(0xFF93C5FD)
 private val DynamicInk = Color(0xFFE8EAED)
 
 private const val ACCENT_BAR_WIDTH_FRACTION = 0.55f
@@ -112,13 +114,15 @@ private fun ThemePreviewCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val borderColor = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
+    val glass = LocalInkGlass.current
+    val borderColor = if (selected) glass.accentIce else glass.cardBorder
     val borderWidth = if (selected) 2.dp else 1.dp
+    val shape = RoundedCornerShape(InkRadius.Control)
     Surface(
         modifier = modifier
-            .clip(RoundedCornerShape(12.dp))
+            .clip(shape)
             .selectable(selected = selected, role = Role.RadioButton, onClick = onClick),
-        shape = RoundedCornerShape(12.dp),
+        shape = shape,
         color = option.bg,
         border = BorderStroke(borderWidth, borderColor),
     ) {

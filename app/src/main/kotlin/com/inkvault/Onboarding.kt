@@ -55,9 +55,14 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.inkvault.core.ui.A11y
 import com.inkvault.core.ui.AsciiField
+import com.inkvault.core.ui.GlassPrimaryButton
+import com.inkvault.core.ui.InkBackdrop
+import com.inkvault.core.ui.InkRadius
+import com.inkvault.core.ui.LocalInkGlass
 import com.inkvault.core.ui.Motion
 import com.inkvault.core.ui.PageTitle
 import com.inkvault.core.ui.rememberHaptics
+import androidx.compose.foundation.shape.RoundedCornerShape
 import com.inkvault.model.ReadingFlow
 import kotlinx.coroutines.launch
 
@@ -72,12 +77,11 @@ internal fun Onboarding(onAddFolder: (Uri) -> Unit, vm: OnboardingViewModel = hi
     val scope = rememberCoroutineScope()
     val haptics = rememberHaptics()
     val last = pager.currentPage == PAGES - 1
-    Box(Modifier.fillMaxSize().background(Color.Black)) {
+    InkBackdrop(Modifier.fillMaxSize()) {
         // Still while a page slides, so the swipe has the frame to itself.
         AsciiField(Modifier.fillMaxSize(), paused = pager.isScrollInProgress)
         // Quiet behind the words, the field left bright at the edges.
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(*ScrimStops)))
-        // No Surface under this screen, so text would default to black on the black field.
         CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
             Column(Modifier.fillMaxSize().systemBarsPadding().padding(horizontal = Edge)) {
                 Row(Modifier.fillMaxWidth().height(A11y.MinTouchTarget), horizontalArrangement = Arrangement.End) {
@@ -96,15 +100,13 @@ internal fun Onboarding(onAddFolder: (Uri) -> Unit, vm: OnboardingViewModel = hi
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     PageDots(pager, Modifier.weight(1f))
-                    Button(
+                    GlassPrimaryButton(
+                        text = stringResource(if (last) R.string.onboarding_start else R.string.onboarding_next),
                         onClick = {
                             haptics.confirm()
                             if (last) vm.finish() else scope.launch { pager.animateScrollToPage(pager.currentPage + 1) }
                         },
-                        modifier = Modifier.height(A11y.MinTouchTarget),
-                    ) {
-                        Text(stringResource(if (last) R.string.onboarding_start else R.string.onboarding_next))
-                    }
+                    )
                 }
             }
         }
@@ -192,27 +194,33 @@ private fun ReadingPage(vm: OnboardingViewModel) {
     }
 }
 
-/** One reading direction as a full-width card: the chosen one filled light, the others outlined. */
+/** One reading direction as a full-width glass card: the chosen one highlighted, others frosted. */
 @Composable
 private fun FlowOption(title: String, hint: String, selected: Boolean, onClick: () -> Unit) {
+    val glass = LocalInkGlass.current
     val colours = MaterialTheme.colorScheme
+    val shape = RoundedCornerShape(InkRadius.Card)
     val fill by animateColorAsState(
-        if (selected) colours.onSurface else Color.Transparent,
+        if (selected) glass.pillActiveFill else glass.cardFill,
         Motion.enter(),
         label = "fill",
     )
-    val ink = if (selected) colours.surface else colours.onSurface
+    val border by animateColorAsState(
+        if (selected) glass.pillActiveBorder else glass.cardBorder,
+        Motion.enter(),
+        label = "border",
+    )
     Column(
         Modifier
             .fillMaxWidth()
-            .clip(MaterialTheme.shapes.large)
+            .clip(shape)
             .background(fill)
-            .border(1.dp, if (selected) Color.Transparent else colours.outlineVariant, MaterialTheme.shapes.large)
+            .border(1.dp, border, shape)
             .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
             .padding(horizontal = Card, vertical = Gap),
     ) {
-        Text(title, style = MaterialTheme.typography.titleMedium, color = ink)
-        Text(hint, style = MaterialTheme.typography.bodyMedium, color = ink.copy(alpha = HINT_ALPHA))
+        Text(title, style = MaterialTheme.typography.titleMedium, color = colours.onSurface)
+        Text(hint, style = MaterialTheme.typography.bodyMedium, color = colours.onSurfaceVariant)
     }
 }
 

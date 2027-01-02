@@ -1,6 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="settings_title">设置</string>
+    <string name="settings_more_title">更多</string>
+    <string name="settings_more_subtitle">访问已注册目录、远程同步与应用设置。</string>
+    <string name="settings_group_content">内容与来源</string>
+    <string name="settings_group_preferences">偏好与系统</string>
     <string name="settings_back">返回</string>
 
     <string name="settings_group_general">通用</string>
@@ -9,8 +13,8 @@
     <string name="settings_group_rendering">渲染与画质</string>
     <string name="settings_group_about">关于</string>
 
-    <string name="settings_theme_warm_paper">暖纸浅色</string>
-    <string name="settings_theme_graphite_dark">石墨深色</string>
+    <string name="settings_theme_warm_paper">晨雾暖纸</string>
+    <string name="settings_theme_graphite_dark">暮夜琉璃</string>
     <string name="settings_theme_oled_black">OLED 纯黑</string>
 
     <string name="settings_night_mode_desc">深色模式</string>
@@ -119,8 +123,8 @@
     <string name="backup_in_progress">正在执行备份操作</string>
     <string name="backup_pending_dropped">由于待匹配集合已满，略过了 %1$d 条最旧的未入库收藏。</string>
     <string name="backup_exported_with_omissions">备份已导出：%1$s、%2$s、%3$s。略过了 %4$d 条较旧的历史记录，另有 %5$d 项无法包含。</string>
-    <string name="backup_future_version">此备份由更新版本的格式创建，请升级 InkVault 后再导入。</string>
-    <string name="backup_failed">无法完成备份。请确认文件为有效的 InkVault 备份、未超出大小限制且路径可访问。失败的导出可能留下不完整文件，请重新导出后再使用。</string>
+    <string name="backup_future_version">此备份由更新版本的格式创建，请升级墨璃后再导入。</string>
+    <string name="backup_failed">无法完成备份。请确认文件为有效的墨璃备份、未超出大小限制且路径可访问。失败的导出可能留下不完整文件，请重新导出后再使用。</string>
     <string name="settings_fit_mode_title">默认画面适应</string>
     <string name="settings_page_layout_title">默认页面排版</string>
     <string name="settings_page_transition_title">翻页动画</string>
@@ -150,4 +154,27 @@
     <string name="settings_wifi_prefetch_next_desc">阅读至当前卷最后 20% 时，在 Wi-Fi 环境下后台预下载下一卷。</string>
     <string name="settings_auto_sync_progress">自动同步阅读进度</string>
     <string name="settings_auto_sync_progress_desc">自动向已配置的远程服务器同步阅读进度、书签与收藏。</string>
+
+    <string name="settings_group_remote_perf">远程加载与缩略图性能</string>
+    <string name="settings_perf_device_info">当前机型：%1$d GB 内存 · %2$d 核</string>
+    <string name="settings_perf_mode_auto">已按机型自动推荐（%1$s）</string>
+    <string name="settings_perf_mode_manual">当前为手动调优模式</string>
+    <string name="settings_perf_tier_flagship">旗舰档</string>
+    <string name="settings_perf_tier_balanced">均衡档</string>
+    <string name="settings_perf_tier_lite">省内存档</string>
+    <string name="settings_perf_effective_summary">SMB %1$s · PDF 缓存 %2$s · 预读 %3$s · 缩略图 %4$d 并发</string>
+    <string name="settings_perf_auto_tune">按机型自动推荐参数</string>
+    <string name="settings_perf_auto_tune_desc">根据设备内存与处理器核心数自动匹配最佳 SMB 缓冲、PDF 缓存与封面并发档位。</string>
+    <string name="settings_perf_smb_buffer_title">SMB 单次读取缓冲</string>
+    <string name="settings_perf_smb_buffer_desc">增大缓冲可提升远程超大 PDF 与 ZIP 吞吐量；加密 SMB3 会自动封顶 512 KB 以确保兼容。</string>
+    <string name="settings_perf_pdf_cache_title">PDF 远程块缓存上限</string>
+    <string name="settings_perf_pdf_cache_desc">驻留内存的远程 PDF 块缓存，调高可显著减少超大 PDF 翻页回读耗时。</string>
+    <string name="settings_perf_pdf_prefetch_title">PDF 后台预读块大小</string>
+    <string name="settings_perf_pdf_prefetch_desc">每次后台预取的远程数据块大小，高速局域网建议 1 MB。</string>
+    <string name="settings_perf_cover_concurrency_title">目录缩略图并发数</string>
+    <string name="settings_perf_cover_concurrency_desc">浏览 SMB 目录时并行抓取 ZIP 与 PDF 封面的任务数。</string>
+    <string name="settings_perf_unit_kb">%1$d KB</string>
+    <string name="settings_perf_unit_mb">%1$d MB</string>
+    <string name="settings_perf_concurrency_value">%1$d 路</string>
+    <string name="settings_perf_restore_defaults">恢复机型推荐参数</string>
 </resources>
