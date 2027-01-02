@@ -9,13 +9,19 @@ import com.inkvault.core.data.runCatchingCancellable
 import com.inkvault.core.decode.DecodeDispatchers
 import com.inkvault.core.thumbnails.ThumbRequest
 import com.inkvault.model.Page
+import com.inkvault.model.RemotePerfRuntime
 import com.inkvault.remote.core.REMOTE_URI_SCHEME
 import com.inkvault.remote.core.RemoteBookOpener
 import com.inkvault.remote.core.RemoteOpenResult
+import com.inkvault.remote.core.RemotePdfCoverRenderer
 import com.inkvault.source.ComicSource
 import com.inkvault.source.pdf.PdfBlockReader
 import com.inkvault.source.pdf.PdfDocument
+import dagger.Module
+import dagger.Provides
+import dagger.hilt.InstallIn
 import dagger.hilt.android.qualifiers.ApplicationContext
+import dagger.hilt.components.SingletonComponent
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
@@ -143,14 +149,7 @@ class BookCovers @Inject constructor(
     }
 
     private fun coverBytes(book: Closeable, widthPx: Int): ByteArray = when (book) {
-        is PdfDocument -> {
-            val page = PdfPageImage.open(book, 0).decodeBase(widthPx * PDF_OVERSAMPLE, widthPx * PDF_OVERSAMPLE * 2)
-            ByteArrayOutputStream().use { out ->
-                page.compress(Bitmap.CompressFormat.JPEG, PDF_JPEG_QUALITY, out)
-                page.recycle()
-                out.toByteArray()
-            }
-        }
+        is PdfDocument -> renderPdfCoverBytes(book, (widthPx * PDF_OVERSAMPLE).coerceAtLeast(MIN_PDF_THUMB_EDGE))
         is ComicSource -> book.openCover().use(InputStream::readBytes)
         else -> throw IOException("not a book")
     }
@@ -169,12 +168,90 @@ class BookCovers @Inject constructor(
         const val COVER_DIR = "covers"
         const val MAX_CONCURRENT_OPENS = 3
         const val PDF_OVERSAMPLE = 2
-        const val PDF_JPEG_QUALITY = 90
+        const val MIN_PDF_THUMB_EDGE = 512
     }
 }
+
+internal fun renderPdfCoverBytes(pdf: PdfDocument, targetEdge: Int): ByteArray {
+    if (pdf.pageCount <= 0) throw IOException("pdf has no pages")
+    // Zero-raster fast path for scanned comic PDFs (no rotation).
+    val fast = pdf.extractSingleJpeg(0)
+    if (fast != null && fast.rotationDegrees == 0 && fast.bytes.isNotEmpty()) {
+        return fast.bytes
+    }
+    // Software ARGB_8888 preemptible render (never HARDWARE, so Bitmap.compress always succeeds).
+    val page = PdfPageImage.open(pdf, 0)
+    val bmp = try {
+        page.decodeThumbnail(targetEdge)
+    } finally {
+        page.close()
+    } ?: throw IOException("pdf first page thumbnail failed")
+    return encodeSoftwareJpeg(bmp)
+}
+
+private fun encodeSoftwareJpeg(bmp: Bitmap): ByteArray = ByteArrayOutputStream().use { out ->
+    val encoded = try {
+        bmp.compress(Bitmap.CompressFormat.JPEG, PDF_THUMB_JPEG_QUALITY, out)
+    } finally {
+        bmp.recycle()
+    }
+    out.toByteArray().takeIf { encoded && it.isNotEmpty() }
+        ?: throw IOException("pdf cover jpeg compression failed")
+}
+
+private const val PDF_THUMB_JPEG_QUALITY = 86
 
 internal fun isRemoteBookPath(path: String): Boolean =
     path.startsWith("$REMOTE_URI_SCHEME://")
 
+/** Applies native PDFium remote block cache and background prefetch chunk tuning at runtime. */
+fun configureRemotePdfCache(cacheMaxBytes: Long, prefetchChunkBytes: Int) {
+    PdfDocument.configureRemoteCache(cacheMaxBytes, prefetchChunkBytes)
+}
+
 private fun bookUri(path: String): Uri =
     if (path.startsWith("content://") || isRemoteBookPath(path)) Uri.parse(path) else Uri.fromFile(File(path))
+
+/**
+ * Provides streamed PDF first-page cover rendering to `:feature:remote` without forcing
+ * `:remote:core` to depend on Android/PDFium. Serialised via a single-permit semaphore on
+ * [DecodeDispatchers.thumbnail] so folder browsing never starves active reader PDFium renders.
+ */
+@Module
+@InstallIn(SingletonComponent::class)
+object RemotePdfCoverModule {
+
+    private val pdfCoverGateDual = Semaphore(2)
+    private val pdfCoverGateSingle = Semaphore(1)
+    private const val REMOTE_PDF_THUMB_EDGE = 360
+
+    @Provides
+    @Singleton
+    fun remotePdfCoverRenderer(): RemotePdfCoverRenderer = RemotePdfCoverRenderer { opened ->
+        val gate = if (RemotePerfRuntime.current.pdfCoverConcurrency <= 1) {
+            pdfCoverGateSingle
+        } else {
+            pdfCoverGateDual
+        }
+        gate.withPermit {
+            withContext(DecodeDispatchers.thumbnail) {
+                var transferred = false
+                try {
+                    val doc = PdfDocument.open(
+                        reader = PdfBlockReader { offset, length -> opened.reader.readAt(offset, length) },
+                        sizeBytes = opened.sizeBytes,
+                        backing = opened,
+                    )
+                    transferred = true
+                    doc.use { pdf -> renderPdfCoverBytes(pdf, REMOTE_PDF_THUMB_EDGE) }
+                } finally {
+                    if (!transferred) {
+                        withContext(NonCancellable + DecodeDispatchers.extract) {
+                            runCatching { opened.close() }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

@@ -93,7 +93,10 @@ import com.inkvault.core.ui.AbsxNetworkRatePill
 import com.inkvault.core.ui.AbsxShimmerPlaceholder
 import com.inkvault.core.ui.AbsxSignalKind
 import com.inkvault.core.ui.Ink
+import com.inkvault.core.ui.InkRadius
+import com.inkvault.core.ui.LocalInkGlass
 import com.inkvault.core.ui.Motion
+import com.inkvault.core.ui.NocturneGlassPalette
 import com.inkvault.core.ui.rememberHaptics
 import com.inkvault.core.ui.tabular
 import com.inkvault.model.FitContext
@@ -273,7 +276,7 @@ internal fun ReaderChrome(
                 .navigationBarsPadding()
                 .padding(bottom = 10.dp),
         ) {
-            MinimalReadingHud(rangeText = rangeText, percent = percent)
+            MinimalReadingHud(rangeText = rangeText, percent = percent, forceDarkChrome = prefs.darkPages)
         }
 
         // Real-time transfer-rate micro-pill while prefetching; auto-hides once buffer is full.
@@ -314,6 +317,7 @@ internal fun ReaderChrome(
                 hasToc = toc.isNotEmpty(),
                 onSearchClick = onSearchClick,
                 onAddToLibrary = onAddToLibrary,
+                forceDarkChrome = prefs.darkPages,
             )
         }
 
@@ -423,7 +427,7 @@ private fun ApplyWindowBrightness(enabled: Boolean, brightness: Float) {
 }
 
 @Composable
-private fun MinimalReadingHud(rangeText: String, percent: Int) {
+private fun MinimalReadingHud(rangeText: String, percent: Int, forceDarkChrome: Boolean = false) {
     var clock by remember { mutableStateOf(formatCurrentTime()) }
     LaunchedEffect(Unit) {
         while (true) {
@@ -431,14 +435,19 @@ private fun MinimalReadingHud(rangeText: String, percent: Int) {
             delay(30_000L)
         }
     }
+    val glass = LocalInkGlass.current
+    val darkChrome = glass.isDark || forceDarkChrome
+    val palette = if (darkChrome) NocturneGlassPalette else glass
+    val textColor = if (darkChrome) Color.White.copy(alpha = 0.9f) else MaterialTheme.colorScheme.onSurface
     Surface(
-        color = Color.Black.copy(alpha = 0.56f),
-        shape = RoundedCornerShape(14.dp),
+        color = palette.elevatedFill,
+        shape = RoundedCornerShape(InkRadius.Control),
+        border = BorderStroke(1.dp, palette.elevatedBorder),
     ) {
         Text(
             text = stringResource(R.string.reader_hud_status_range, rangeText, percent, clock),
             style = MaterialTheme.typography.labelSmall.tabular(),
-            color = Color.White.copy(alpha = 0.9f),
+            color = textColor,
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
         )
     }
@@ -449,14 +458,19 @@ private fun SeekPreviewCard(
     targetIndex: Int,
     pageCount: Int,
     strip: (suspend (index: Int, width: Int) -> Bitmap?)?,
+    forceDarkChrome: Boolean = false,
 ) {
     val thumb by produceState<Bitmap?>(initialValue = null, key1 = targetIndex, key2 = strip) {
         value = strip?.invoke(targetIndex, SEEK_PREVIEW_THUMB_WIDTH_PX)
     }
+    val glass = LocalInkGlass.current
+    val darkChrome = glass.isDark || forceDarkChrome
+    val palette = if (darkChrome) NocturneGlassPalette else glass
+    val textColor = if (darkChrome) Color.White else MaterialTheme.colorScheme.onSurface
     Surface(
-        color = Ink.ReaderIslandBg,
-        shape = RoundedCornerShape(12.dp),
-        border = BorderStroke(1.dp, Ink.ReaderIslandBorder),
+        color = palette.elevatedFill,
+        shape = RoundedCornerShape(InkRadius.Card),
+        border = BorderStroke(1.dp, palette.elevatedBorder),
     ) {
         Column(
             modifier = Modifier.padding(8.dp),
@@ -469,8 +483,8 @@ private fun SeekPreviewCard(
                         .width(96.dp)
                         .aspectRatio(2f / 3f)
                         .clip(RoundedCornerShape(8.dp))
-                        .background(Ink.PanelRaised)
-                        .border(1.dp, Ink.ReaderIslandBorder, RoundedCornerShape(8.dp)),
+                        .background(if (darkChrome) Ink.PanelRaised else palette.coverPlaceholderFill)
+                        .border(1.dp, palette.cardBorder, RoundedCornerShape(8.dp)),
                 ) {
                     val bitmap = thumb
                     if (bitmap != null && !bitmap.isRecycled) {
@@ -492,7 +506,7 @@ private fun SeekPreviewCard(
             Text(
                 text = stringResource(R.string.reader_page_indicator, targetIndex + 1, pageCount),
                 style = MaterialTheme.typography.titleSmall.tabular(),
-                color = Color.White,
+                color = textColor,
                 maxLines = 1,
             )
         }
@@ -541,6 +555,15 @@ private fun BottomReaderChrome(
         config.screenWidthDp > config.screenHeightDp
     val maxPanelHeight = readerPanelMaxHeightDp(config.screenHeightDp, compactLandscape).dp
     val isRtl = prefs.readingFlow == ReadingFlow.RTL
+    val glass = LocalInkGlass.current
+    val darkChrome = glass.isDark || prefs.darkPages
+    val islandPalette = if (darkChrome) NocturneGlassPalette else glass
+    val islandInk = if (darkChrome) Color.White else MaterialTheme.colorScheme.onSurface
+    val islandMutedInk = if (darkChrome) {
+        Color.White.copy(alpha = 0.78f)
+    } else {
+        MaterialTheme.colorScheme.onSurfaceVariant
+    }
 
     Column(
         modifier = Modifier
@@ -551,13 +574,13 @@ private fun BottomReaderChrome(
     ) {
         // Expandable quick-settings card directly above the floating island
         if (activePanel != ReaderPanel.NONE) {
-            val panelBg = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.96f)
+            val panelBg = islandPalette.elevatedFill
             val panelScroll = rememberScrollState()
             Surface(
                 color = panelBg,
-                contentColor = MaterialTheme.colorScheme.onSurface,
-                shape = RoundedCornerShape(24.dp),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                contentColor = islandInk,
+                shape = RoundedCornerShape(InkRadius.Dock),
+                border = BorderStroke(1.dp, islandPalette.elevatedBorder),
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(max = maxPanelHeight),
@@ -633,15 +656,16 @@ private fun BottomReaderChrome(
                 targetIndex = targetIndex,
                 pageCount = pageCount,
                 strip = strip,
+                forceDarkChrome = prefs.darkPages,
             )
         }
 
-        // Dark-room dual-tier floating island (UI Spec §4.4)
+        // Dual-tier floating glass island aligned with active Light/Dark glass palette
         Surface(
-            color = Ink.ReaderIslandBg,
-            contentColor = Color.White,
-            shape = RoundedCornerShape(24.dp),
-            border = BorderStroke(1.dp, Ink.ReaderIslandBorder),
+            color = islandPalette.elevatedFill,
+            contentColor = islandInk,
+            shape = RoundedCornerShape(InkRadius.Dock),
+            border = BorderStroke(1.dp, islandPalette.elevatedBorder),
             modifier = Modifier.fillMaxWidth(),
         ) {
             Column(modifier = Modifier.fillMaxWidth()) {
@@ -659,9 +683,12 @@ private fun BottomReaderChrome(
                     onPrevBook = onPrevBook,
                     onNextBook = onNextBook,
                     onRequestJump = onRequestJump,
+                    primaryInk = islandInk,
+                    mutedInk = islandMutedInk,
+                    accentInk = islandPalette.accentIce,
                 )
 
-                HorizontalDivider(color = Ink.ReaderIslandBorder, thickness = 1.dp)
+                HorizontalDivider(color = islandPalette.divider, thickness = 1.dp)
 
                 // Lower tier: 4-item quick dock (56dp)
                 Row(
@@ -677,6 +704,8 @@ private fun BottomReaderChrome(
                         label = stringResource(R.string.reader_dock_layout),
                         selected = activePanel == ReaderPanel.LAYOUT,
                         onClick = { onSelectPanel(ReaderPanel.LAYOUT) },
+                        accentInk = islandPalette.accentIce,
+                        mutedInk = islandMutedInk,
                         modifier = Modifier.weight(1f),
                     )
                     DockActionButton(
@@ -684,6 +713,8 @@ private fun BottomReaderChrome(
                         label = stringResource(R.string.reader_dock_display),
                         selected = activePanel == ReaderPanel.DISPLAY || customBrightnessEnabled || extraDim > 0.01f,
                         onClick = { onSelectPanel(ReaderPanel.DISPLAY) },
+                        accentInk = islandPalette.accentIce,
+                        mutedInk = islandMutedInk,
                         modifier = Modifier.weight(1f),
                     )
                     DockActionButton(
@@ -691,6 +722,8 @@ private fun BottomReaderChrome(
                         label = stringResource(R.string.reader_dock_pages),
                         selected = activePanel == ReaderPanel.PAGES,
                         onClick = { onSelectPanel(ReaderPanel.PAGES) },
+                        accentInk = islandPalette.accentIce,
+                        mutedInk = islandMutedInk,
                         modifier = Modifier.weight(1f),
                     )
                     DockActionButton(
@@ -698,6 +731,8 @@ private fun BottomReaderChrome(
                         label = stringResource(R.string.reader_dock_more),
                         selected = activePanel == ReaderPanel.MORE,
                         onClick = { onSelectPanel(ReaderPanel.MORE) },
+                        accentInk = islandPalette.accentIce,
+                        mutedInk = islandMutedInk,
                         modifier = Modifier.weight(1f),
                     )
                 }
@@ -707,7 +742,7 @@ private fun BottomReaderChrome(
 }
 
 @Composable
-@Suppress("LongParameterList")
+@Suppress("LongParameterList", "LongMethod")
 private fun SeekBarRow(
     page: Int,
     pageCount: Int,
@@ -721,6 +756,9 @@ private fun SeekBarRow(
     onPrevBook: (() -> Unit)?,
     onNextBook: (() -> Unit)?,
     onRequestJump: () -> Unit,
+    primaryInk: Color,
+    mutedInk: Color,
+    accentInk: Color,
 ) {
     val pageLabelModifier = Modifier
         .widthIn(min = 44.dp)
@@ -734,12 +772,15 @@ private fun SeekBarRow(
     ) {
         val showBookSkip = shouldShowAdjacentBookButtons(onPrevBook != null, onNextBook != null)
         if (showBookSkip) {
-            IconButton(onClick = { onPrevBook?.invoke() }, enabled = onPrevBook != null,
-                modifier = Modifier.size(48.dp)) {
+            IconButton(
+                onClick = { onPrevBook?.invoke() },
+                enabled = onPrevBook != null,
+                modifier = Modifier.size(48.dp),
+            ) {
                 Icon(
                     imageVector = Icons.Rounded.SkipPrevious,
                     contentDescription = stringResource(R.string.reader_prev_book),
-                    tint = if (onPrevBook != null) Color.White else Color.White.copy(alpha = 0.35f),
+                    tint = if (onPrevBook != null) primaryInk else primaryInk.copy(alpha = 0.35f),
                 )
             }
         }
@@ -747,7 +788,7 @@ private fun SeekBarRow(
             text = if (isRtl) "$pageCount" else "$shown",
             style = MaterialTheme.typography.labelLarge.tabular(),
             fontWeight = FontWeight.Medium,
-            color = Color.White,
+            color = primaryInk,
             textAlign = TextAlign.Center,
             maxLines = 1,
             modifier = pageLabelModifier,
@@ -755,25 +796,38 @@ private fun SeekBarRow(
         Box(Modifier.weight(1f).clipToBounds()) {
             val dir = if (isRtl) LayoutDirection.Rtl else LayoutDirection.Ltr
             CompositionLocalProvider(LocalLayoutDirection provides dir) {
-                PageSlider(page, pageCount, dragging, onDrag, onSeek, seekLabel, indicator)
+                PageSlider(
+                    page = page,
+                    pageCount = pageCount,
+                    dragging = dragging,
+                    onDrag = onDrag,
+                    onSeek = onSeek,
+                    seekLabel = seekLabel,
+                    indicator = indicator,
+                    accentInk = accentInk,
+                    inactiveTrackInk = primaryInk.copy(alpha = 0.18f),
+                )
             }
         }
         Text(
             text = if (isRtl) "$shown" else "$pageCount",
             style = MaterialTheme.typography.labelLarge.tabular(),
             fontWeight = FontWeight.Medium,
-            color = Color.White.copy(alpha = 0.78f),
+            color = mutedInk,
             textAlign = TextAlign.Center,
             maxLines = 1,
             modifier = pageLabelModifier,
         )
         if (showBookSkip) {
-            IconButton(onClick = { onNextBook?.invoke() }, enabled = onNextBook != null,
-                modifier = Modifier.size(48.dp)) {
+            IconButton(
+                onClick = { onNextBook?.invoke() },
+                enabled = onNextBook != null,
+                modifier = Modifier.size(48.dp),
+            ) {
                 Icon(
                     imageVector = Icons.Rounded.SkipNext,
                     contentDescription = stringResource(R.string.reader_next_book),
-                    tint = if (onNextBook != null) Color.White else Color.White.copy(alpha = 0.35f),
+                    tint = if (onNextBook != null) primaryInk else primaryInk.copy(alpha = 0.35f),
                 )
             }
         }
@@ -786,13 +840,11 @@ private fun DockActionButton(
     label: String,
     selected: Boolean,
     onClick: () -> Unit,
+    accentInk: Color,
+    mutedInk: Color,
     modifier: Modifier = Modifier,
 ) {
-    val contentColor = if (selected) {
-        Ink.Accent
-    } else {
-        Color.White.copy(alpha = 0.78f)
-    }
+    val contentColor = if (selected) accentInk else mutedInk
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
@@ -1054,6 +1106,8 @@ internal fun PageSlider(
     onSeek: (Int) -> Unit,
     seekLabel: String,
     indicator: String,
+    accentInk: Color = Ink.Accent,
+    inactiveTrackInk: Color = Color.White.copy(alpha = 0.22f),
 ) {
     val haptics = rememberHaptics()
     val pendingTarget = remember { arrayOfNulls<Float>(1) }
@@ -1076,9 +1130,9 @@ internal fun PageSlider(
         },
         valueRange = 0f..(pageCount - 1).toFloat().coerceAtLeast(0f),
         colors = SliderDefaults.colors(
-            thumbColor = Ink.Accent,
-            activeTrackColor = Ink.Accent,
-            inactiveTrackColor = Color.White.copy(alpha = 0.22f),
+            thumbColor = accentInk,
+            activeTrackColor = accentInk,
+            inactiveTrackColor = inactiveTrackInk,
         ),
         modifier = Modifier
             .fillMaxWidth()

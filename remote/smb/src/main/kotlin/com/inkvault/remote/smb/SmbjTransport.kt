@@ -15,6 +15,7 @@ import com.hierynomus.smbj.SMBClient
 import com.hierynomus.smbj.auth.AuthenticationContext
 import com.hierynomus.smbj.common.SMBRuntimeException
 import com.hierynomus.smbj.share.DiskShare
+import com.inkvault.model.RemotePerfRuntime
 import java.io.IOException
 import java.security.GeneralSecurityException
 import java.util.EnumSet
@@ -226,14 +227,21 @@ class SmbjTransport(
             } else if (cached.sizeBytes != baseline) {
                 throw TransportPermanentException("smb file changed during read: $remotePath")
             }
-            smbReadFromHandle(cached.handle, remotePath, offset, length, credentialAlias) {
+            val chunkBytes = RemotePerfRuntime.current.smbBufferBytes(
+                encrypted = location.securityMode == SmbSecurityMode.ENCRYPTED_SMB3,
+            )
+            smbReadFromHandle(cached.handle, remotePath, offset, length, credentialAlias, chunkBytes) {
                 synchronized(guard) { staleCredentials = true }
             }
         }
     }
 
     override fun listDir(remotePath: String): List<SmbEntry> {
-        return reconnecting { share -> listShareEntries(share, remotePath) }
+        return reconnecting { share ->
+            listShareEntries(share, remotePath, credentialAlias) {
+                synchronized(guard) { staleCredentials = true }
+            }
+        }
     }
 
     private inline fun <T> reconnecting(
@@ -368,6 +376,7 @@ private class SmbjFileHandle(
 ) : RemoteFileHandle {
 
     override val length: Long get() = file.fileInformation.standardInformation.endOfFile
+    override val supportsParallelRead: Boolean = true
 
     override fun read(buffer: ByteArray, fileOffset: Long, bufferOffset: Int, length: Int): Int =
         file.read(buffer, fileOffset, bufferOffset, length)
@@ -386,13 +395,18 @@ internal fun storedPassword(credentials: SmbCredentialStore, credentialAlias: St
     }
 }
 
-internal fun listShareEntries(share: SmbConnection, remotePath: String): List<SmbEntry> {
+internal fun listShareEntries(
+    share: SmbConnection,
+    remotePath: String,
+    credentialAlias: String? = null,
+    markStaleCredentials: () -> Unit = {},
+): List<SmbEntry> {
     try {
         return share.listDir(remotePath)
     } catch (e: SMBApiException) {
-        throw IOException("smb list failed", e)
+        throw mapSmbReadFailure("smb list failed", remotePath, e, credentialAlias, markStaleCredentials)
     } catch (e: SMBRuntimeException) {
-        throw IOException("smb list failed", e)
+        throw mapSmbReadFailure("smb list failed", remotePath, e, credentialAlias, markStaleCredentials)
     }
 }
 

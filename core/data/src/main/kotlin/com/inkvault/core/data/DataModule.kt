@@ -69,6 +69,12 @@ object DataModule {
     fun remoteFolderBookmarksDataStore(@ApplicationContext context: Context): DataStore<Preferences> =
         context.remoteFolderBookmarksDataStore
 
+    @Provides
+    @Singleton
+    @RemoteFolderSnapshotDataStore
+    fun remoteFolderSnapshotDataStore(@ApplicationContext context: Context): DataStore<Preferences> =
+        context.remoteFolderSnapshotDataStore
+
     /** Total device RAM, the input to the cache ceiling (see MemoryBudget). */
     @Provides
     @Singleton

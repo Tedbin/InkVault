@@ -14,6 +14,7 @@ import kotlin.concurrent.write
  * A PDF opened through PDFium — backed either by a local [ParcelFileDescriptor] or by a
  * streaming [PdfBlockReader] (e.g. SMB/FTP/cloud over [SeekableReader] + [BlockCache]).
  */
+@Suppress("TooManyFunctions")
 class PdfDocument private constructor(
     private val backing: Closeable,
     private var handle: Long,
@@ -114,10 +115,14 @@ class PdfDocument private constructor(
     }
 
     override fun prefetchPage(pageIndex: Int) {
-        if (pageIndex !in 0 until pageCount) return
-        runCatching {
+        prefetchPageAvailable(pageIndex)
+    }
+
+    override fun prefetchPageAvailable(pageIndex: Int): Boolean {
+        if (pageIndex !in 0 until pageCount) return false
+        return runCatching {
             withHandle { Pdfium.nativePrefetchPage(it, pageIndex) }
-        }
+        }.getOrDefault(false)
     }
 
     @Suppress("UNCHECKED_CAST")
@@ -165,6 +170,14 @@ class PdfDocument private constructor(
             val error = IntArray(1)
             val handle = Pdfium.nativeOpen(pfd.fd, password?.toByteArray(Charsets.UTF_8), error)
             return finishOpen(handle, error[0], pfd)
+        }
+
+        /**
+         * Configures native PDFium's remote streaming block cache ceiling and background prefetch
+         * coalescing chunk size. Safe to call on JVM unit tests where native libraries are absent.
+         */
+        fun configureRemoteCache(cacheMaxBytes: Long, prefetchChunkBytes: Int) {
+            runCatching { Pdfium.nativeConfigureRemoteCache(cacheMaxBytes, prefetchChunkBytes) }
         }
 
         /**

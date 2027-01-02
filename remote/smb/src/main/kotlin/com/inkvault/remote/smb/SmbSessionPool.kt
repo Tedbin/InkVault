@@ -95,6 +95,29 @@ class SmbSessionPool(
     }
 
     /**
+     * True when the pool already holds a live entry for [serverId], letting cover batches skip
+     * redundant per-file Keystore credential presence decryptions.
+     */
+    fun hasActiveSession(serverId: String): Boolean = synchronized(poolGuard) {
+        !poolClosed && entries.keys.any { it.serverId == serverId }
+    }
+
+    /**
+     * Rebuilds pooled connections on next access so newly tuned SMB buffer sizes take effect
+     * immediately without requiring an app restart.
+     */
+    fun invalidateAll() {
+        val snapshot = synchronized(poolGuard) {
+            val all = entries.values.toList()
+            entries.clear()
+            all
+        }
+        for (entry in snapshot) {
+            entry.invalidateAndClose()
+        }
+    }
+
+    /**
      * Drops and closes all pooled connections and handles for [serverId], and clears any
      * latched authentication failure so updated credentials can reconnect cleanly.
      */
@@ -500,7 +523,9 @@ private class PoolEntry(
     }
 
     fun listDir(remotePath: String): List<SmbEntry> = reconnecting { share ->
-        listShareEntries(share, remotePath)
+        listShareEntries(share, remotePath, credentialAlias) {
+            synchronized(guard) { staleCredentials = true }
+        }
     }
 
     private inline fun <T> reconnecting(

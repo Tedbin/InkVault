@@ -2,6 +2,7 @@ package com.inkvault.remote.smb
 
 import com.hierynomus.mssmb2.SMB2Dialect
 import com.hierynomus.smbj.SmbConfig
+import com.inkvault.model.RemotePerfRuntime
 import java.util.concurrent.TimeUnit
 
 /**
@@ -28,17 +29,14 @@ internal object SmbConfigFactory {
     // operations remain bounded by CONNECT_TIMEOUT_MS and SYNC_TIMEOUT_SECONDS.
     private const val SOCKET_TIMEOUT_SECONDS = 0L
 
-    // 1 MiB read/write buffers: lets SMB2/3 Large MTU satisfy multi-block prefetches in fewer
-    // wire round trips instead of slicing at 64 KiB.
-    // 256 KiB read/write buffers: matches BlockCache.DEFAULT_BLOCK_SIZE and keeps Conscrypt's
-    // OpenSSLAeadCipher transient decryption buffer at <=512 KiB instead of 2 MiB (issue #18).
-    private const val SMB_BUFFER_SIZE_BYTES = 256 * 1024
-
     fun build(allowUnsigned: Boolean): SmbConfig = build(
         if (allowUnsigned) SmbSecurityMode.COMPAT_UNSIGNED else SmbSecurityMode.ENCRYPTED_SMB3,
     )
 
     fun build(securityMode: SmbSecurityMode): SmbConfig {
+        val bufferBytes = RemotePerfRuntime.current.smbBufferBytes(
+            encrypted = securityMode == SmbSecurityMode.ENCRYPTED_SMB3,
+        )
         val builder = SmbConfig.builder()
             .withSecurityProvider(HybridAndroidSecurityProvider())
             .withSocketFactory(TimeoutSocketFactory(CONNECT_TIMEOUT_MS))
@@ -47,7 +45,7 @@ internal object SmbConfigFactory {
             .withReadTimeout(SYNC_TIMEOUT_SECONDS, TimeUnit.SECONDS)
             .withWriteTimeout(SYNC_TIMEOUT_SECONDS, TimeUnit.SECONDS)
             .withTransactTimeout(SYNC_TIMEOUT_SECONDS, TimeUnit.SECONDS)
-            .withBufferSize(SMB_BUFFER_SIZE_BYTES)
+            .withBufferSize(bufferBytes)
             .withMultiProtocolNegotiate(true)
         when (securityMode) {
             SmbSecurityMode.ENCRYPTED_SMB3 -> builder.withDialects(

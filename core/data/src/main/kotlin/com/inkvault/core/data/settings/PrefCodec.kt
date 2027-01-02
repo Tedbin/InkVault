@@ -37,7 +37,12 @@ object PrefCodec {
     internal const val KEY_SHOW_CONTINUE_READING = "show_continue_reading"
     internal const val KEY_SHOW_PINNED_FOLDERS = "show_pinned_folders"
     internal const val KEY_WIFI_PREFETCH_NEXT = "wifi_prefetch_next_volume"
-    internal const val KEY_AUTO_SYNC_PROGRESS = "auto_sync_progress" 
+    internal const val KEY_AUTO_SYNC_PROGRESS = "auto_sync_progress"
+    internal const val KEY_REMOTE_PERF_AUTO_TUNE = "remote_perf_auto_tune"
+    internal const val KEY_SMB_READ_BUFFER_KB = "smb_read_buffer_kb"
+    internal const val KEY_PDF_REMOTE_CACHE_MB = "pdf_remote_cache_mb"
+    internal const val KEY_PDF_PREFETCH_CHUNK_KB = "pdf_prefetch_chunk_kb"
+    internal const val KEY_REMOTE_COVER_CONCURRENCY = "remote_cover_concurrency"
     internal const val KEY_LOCATIONS = "library_locations"
     internal const val KEY_READING_FLOW = "reading_flow"
     internal const val KEY_FIT_MODE = "fit_mode"
@@ -86,6 +91,7 @@ object PrefCodec {
     internal const val KEY_CROP_ENABLED = "crop_enabled"
     internal const val KEY_ENHANCE_ENABLED = "enhance_enabled"
 
+    @Suppress("CyclomaticComplexMethod")
     fun decodeApp(bag: PrefBag): AppPrefs {
         val defaults = AppPrefs()
         return AppPrefs(
@@ -103,6 +109,11 @@ object PrefCodec {
             showPinnedFolders = bag.boolean(KEY_SHOW_PINNED_FOLDERS) ?: defaults.showPinnedFolders,
             wifiPrefetchNextVolume = bag.boolean(KEY_WIFI_PREFETCH_NEXT) ?: defaults.wifiPrefetchNextVolume,
             autoSyncProgress = bag.boolean(KEY_AUTO_SYNC_PROGRESS) ?: defaults.autoSyncProgress,
+            remotePerfAutoTune = bag.boolean(KEY_REMOTE_PERF_AUTO_TUNE) ?: defaults.remotePerfAutoTune,
+            smbReadBufferKb = bag.int(KEY_SMB_READ_BUFFER_KB) ?: defaults.smbReadBufferKb,
+            pdfRemoteCacheMb = bag.int(KEY_PDF_REMOTE_CACHE_MB) ?: defaults.pdfRemoteCacheMb,
+            pdfPrefetchChunkKb = bag.int(KEY_PDF_PREFETCH_CHUNK_KB) ?: defaults.pdfPrefetchChunkKb,
+            remoteCoverConcurrency = bag.int(KEY_REMOTE_COVER_CONCURRENCY) ?: defaults.remoteCoverConcurrency,
             locations = bag.stringSet(KEY_LOCATIONS) ?: defaults.locations,
             // Lane keys decode in their own codec; this one line keeps them in the single
             // AppPrefs snapshot without growing PrefCodec per feature.
@@ -126,6 +137,11 @@ object PrefCodec {
         bag.putBoolean(KEY_SHOW_PINNED_FOLDERS, prefs.showPinnedFolders)
         bag.putBoolean(KEY_WIFI_PREFETCH_NEXT, prefs.wifiPrefetchNextVolume)
         bag.putBoolean(KEY_AUTO_SYNC_PROGRESS, prefs.autoSyncProgress)
+        bag.putBoolean(KEY_REMOTE_PERF_AUTO_TUNE, prefs.remotePerfAutoTune)
+        bag.putInt(KEY_SMB_READ_BUFFER_KB, prefs.smbReadBufferKb)
+        bag.putInt(KEY_PDF_REMOTE_CACHE_MB, prefs.pdfRemoteCacheMb)
+        bag.putInt(KEY_PDF_PREFETCH_CHUNK_KB, prefs.pdfPrefetchChunkKb)
+        bag.putInt(KEY_REMOTE_COVER_CONCURRENCY, prefs.remoteCoverConcurrency)
         // Only when there are any: an empty set would write a key that says nothing. Removing the
         // key rather than skipping the write is what makes the empty case actually persist —
         // skipping it left whatever was already stored (from before the last location was

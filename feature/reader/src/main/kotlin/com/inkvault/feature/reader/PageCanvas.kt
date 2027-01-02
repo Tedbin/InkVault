@@ -34,6 +34,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
@@ -227,6 +228,7 @@ fun PageCanvas(
     lockedScale: Float? = null,
     onScaleSettled: ((Float) -> Unit)? = null,
     placeholder: Bitmap? = null,
+    isOffscreen: Boolean = false,
 ) {
     var scale by remember(pageIndex) {
         mutableFloatStateOf(lockedScale?.coerceIn(MIN_SCALE, MAX_SCALE) ?: 1f)
@@ -249,6 +251,15 @@ fun PageCanvas(
     // The running double-tap zoom, cancelled the moment a finger lands so a pinch never fights it.
     val zoomScope = rememberCoroutineScope()
     val zoomJob = remember(pageIndex) { arrayOfNulls<Job>(1) }
+    LaunchedEffect(isOffscreen, lockedScale) {
+        val hasTransform = scale != 1f || offsetX != 0f || offsetY != 0f
+        if (isOffscreen && lockedScale == null && hasTransform) {
+            zoomJob[0]?.cancel()
+            scale = 1f
+            offsetX = 0f
+            offsetY = 0f
+        }
+    }
     // Bumped when new tiles land, to invalidate the draw phase without touching composition.
     var tileGeneration by remember(pageIndex) { mutableIntStateOf(0) }
     var base by remember(pageIndex) { mutableStateOf<Bitmap?>(null) }
@@ -573,7 +584,7 @@ fun PageCanvas(
             }
     }
 
-    Box(modifier = modifier.fillMaxSize()) {
+    Box(modifier = modifier.fillMaxSize().clipToBounds()) {
     Canvas(
         modifier = Modifier
             .fillMaxSize()

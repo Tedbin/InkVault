@@ -67,6 +67,13 @@ interface RenderedPageSource : Closeable {
     fun prefetchPage(pageIndex: Int) = Unit
 
     /**
+     * Preemptibly stages [pageIndex] and returns true only when all page bytes are resident.
+     * Returns false when yielded to a foreground render or cancelled so background prefetch
+     * never falls through to a high-priority blocking load.
+     */
+    fun prefetchPageAvailable(pageIndex: Int): Boolean = true
+
+    /**
      * Signals any in-flight native staging or rendering work to abort promptly so [close] can
      * release native heap without waiting on background SMB round-trips (#55, #57).
      */

@@ -37,9 +37,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.inkvault.core.ui.Ink
+import com.inkvault.core.ui.LocalInkGlass
 import com.inkvault.core.ui.tabular
 
 private val READER_TOP_BAR_HEIGHT = 56.dp
+private val LightReaderScrimTop = Color(0xF5FFFFFF)
+private val LightReaderScrimMid = Color(0xD8FFFFFF)
 
 /**
  * Remembers the last non-zero status bar top inset so [ReaderTopBar] does not jump vertically
@@ -75,13 +78,29 @@ internal fun ReaderTopBar(
     hasToc: Boolean = false,
     onSearchClick: (() -> Unit)? = null,
     onAddToLibrary: (() -> Unit)? = null,
+    forceDarkChrome: Boolean = false,
 ) {
     val backDispatcher = LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
     val topInset = rememberStableStatusBarTop()
-    val scrimBrush = remember {
-        Brush.verticalGradient(
-            colors = listOf(Ink.ReaderScrimTop, Ink.ReaderScrimTop.copy(alpha = 0.55f), Color.Transparent),
-        )
+    val glass = LocalInkGlass.current
+    val darkChrome = glass.isDark || forceDarkChrome
+    val primaryInk = if (darkChrome) Color.White else MaterialTheme.colorScheme.onSurface
+    val secondaryInk = if (darkChrome) {
+        Color.White.copy(alpha = 0.78f)
+    } else {
+        MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    val accentInk = if (darkChrome) Ink.Accent else glass.accentIce
+    val scrimBrush = remember(darkChrome) {
+        if (darkChrome) {
+            Brush.verticalGradient(
+                colors = listOf(Ink.ReaderScrimTop, Ink.ReaderScrimTop.copy(alpha = 0.55f), Color.Transparent),
+            )
+        } else {
+            Brush.verticalGradient(
+                colors = listOf(LightReaderScrimTop, LightReaderScrimMid, Color.Transparent),
+            )
+        }
     }
 
     Box(
@@ -90,7 +109,7 @@ internal fun ReaderTopBar(
             .background(scrimBrush)
             .padding(top = topInset),
     ) {
-        CompositionLocalProvider(LocalContentColor provides Color.White) {
+        CompositionLocalProvider(LocalContentColor provides primaryInk) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
@@ -102,12 +121,14 @@ internal fun ReaderTopBar(
                     Icon(
                         Icons.AutoMirrored.Outlined.ArrowBack,
                         contentDescription = stringResource(R.string.reader_close),
-                        tint = Color.White,
+                        tint = primaryInk,
                     )
                 }
                 ReaderTopBarTitle(
                     title = title,
                     subtitle = subtitle,
+                    primaryInk = primaryInk,
+                    secondaryInk = secondaryInk,
                     modifier = Modifier.weight(1f).padding(horizontal = 6.dp),
                 )
                 onTocClick?.let { tocAction ->
@@ -115,7 +136,7 @@ internal fun ReaderTopBar(
                         Icon(
                             Icons.AutoMirrored.Outlined.List,
                             contentDescription = stringResource(R.string.reader_contents),
-                            tint = if (hasToc) Ink.Accent else Color.White.copy(alpha = 0.55f),
+                            tint = if (hasToc) accentInk else secondaryInk,
                         )
                     }
                 }
@@ -124,7 +145,7 @@ internal fun ReaderTopBar(
                         Icon(
                             Icons.Outlined.Search,
                             contentDescription = stringResource(R.string.reader_pdf_search),
-                            tint = Color.White,
+                            tint = primaryInk,
                         )
                     }
                 }
@@ -135,7 +156,7 @@ internal fun ReaderTopBar(
                         Icon(
                             Icons.Outlined.Settings,
                             contentDescription = stringResource(R.string.reader_settings),
-                            tint = Color.White,
+                            tint = primaryInk,
                         )
                     }
                 }
@@ -145,12 +166,18 @@ internal fun ReaderTopBar(
 }
 
 @Composable
-private fun ReaderTopBarTitle(title: String, subtitle: String?, modifier: Modifier = Modifier) {
+private fun ReaderTopBarTitle(
+    title: String,
+    subtitle: String?,
+    primaryInk: Color,
+    secondaryInk: Color,
+    modifier: Modifier = Modifier,
+) {
     Column(modifier = modifier) {
         Text(
             text = title,
             style = MaterialTheme.typography.titleMedium,
-            color = Color.White,
+            color = primaryInk,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
@@ -158,7 +185,7 @@ private fun ReaderTopBarTitle(title: String, subtitle: String?, modifier: Modifi
             Text(
                 text = subtitle,
                 style = MaterialTheme.typography.labelSmall.tabular(),
-                color = Color.White.copy(alpha = 0.78f),
+                color = secondaryInk,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )

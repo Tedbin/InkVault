@@ -24,12 +24,11 @@ class PrefCodecTest {
     @Test
     fun `an empty store decodes to the documented defaults`() {
         val app = PrefCodec.decodeApp(MapPrefBag())
-        // Black out of the box: dark, the curated Ink palette rather than wallpaper colours, and
-        // true black. A reader who wants otherwise changes three switches; nobody should have to
-        // change three switches to get the look the app is designed around.
+        // Nocturne Glass out of the box: dark, curated palette rather than wallpaper colours,
+        // with OLED trueBlack opt-in.
         assertEquals(NightMode.ON, app.nightMode)
         assertFalse(app.dynamicColour)
-        assertTrue(app.trueBlack)
+        assertFalse(app.trueBlack)
         assertEquals(AppPrefs.DEFAULT_CACHE_MIB, app.cacheSizeMiB)
         assertFalse(app.showHiddenFolders)
         assertFalse(app.openGenericArchives)
@@ -205,19 +204,15 @@ class PrefCodecTest {
         PrefCodec.encodeRendering(RenderingPrefs(), bag)
         assertEquals(
             setOf(
-                PrefCodec.KEY_NIGHT_MODE,
-                PrefCodec.KEY_DYNAMIC_COLOUR,
-                PrefCodec.KEY_TRUE_BLACK,
-                PrefCodec.KEY_CACHE_MIB,
-                PrefCodec.KEY_SHOW_HIDDEN,
-                PrefCodec.KEY_GENERIC_ARCHIVES,
-                PrefCodec.KEY_IMAGE_FOLDERS,
-                PrefCodec.KEY_DOCUMENT_COVERS,
-                PrefCodec.KEY_ONBOARDED,
-            PrefCodec.KEY_COLOR_PALETTE,
+                PrefCodec.KEY_NIGHT_MODE, PrefCodec.KEY_DYNAMIC_COLOUR, PrefCodec.KEY_TRUE_BLACK,
+                PrefCodec.KEY_CACHE_MIB, PrefCodec.KEY_SHOW_HIDDEN, PrefCodec.KEY_GENERIC_ARCHIVES,
+                PrefCodec.KEY_IMAGE_FOLDERS, PrefCodec.KEY_DOCUMENT_COVERS, PrefCodec.KEY_ONBOARDED,
+                PrefCodec.KEY_COLOR_PALETTE,
                 PrefCodec.KEY_SHOW_CONTINUE_READING, PrefCodec.KEY_SHOW_PINNED_FOLDERS,
                 PrefCodec.KEY_WIFI_PREFETCH_NEXT, PrefCodec.KEY_AUTO_SYNC_PROGRESS,
-                LibraryPrefKeys.USE_ORIGINAL_FILENAME,
+                PrefCodec.KEY_REMOTE_PERF_AUTO_TUNE, PrefCodec.KEY_SMB_READ_BUFFER_KB,
+                PrefCodec.KEY_PDF_REMOTE_CACHE_MB, PrefCodec.KEY_PDF_PREFETCH_CHUNK_KB,
+                PrefCodec.KEY_REMOTE_COVER_CONCURRENCY, LibraryPrefKeys.USE_ORIGINAL_FILENAME,
                 PrefCodec.KEY_READING_FLOW,
                 PrefCodec.KEY_FIT_MODE,
                 PrefCodec.KEY_VOLUME_KEYS,

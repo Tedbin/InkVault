@@ -157,7 +157,11 @@ class CoreComicSource private constructor(
         private enum class SniffedFormat { ZIP, PDF, UNSUPPORTED }
 
         @Throws(IOException::class)
-        fun open(transport: RangeTransport, displayName: String): RemoteOpenResult {
+        fun open(
+            transport: RangeTransport,
+            displayName: String,
+            prefetchHead: Boolean = false,
+        ): RemoteOpenResult {
             var ready = false
             try {
                 val size = transport.sizeBytes()
@@ -167,10 +171,16 @@ class CoreComicSource private constructor(
                     )
                 }
                 val probeLen = minOf(size, PDF_MAGIC_SIZE.toLong()).toInt()
-                val magic = transport.readAt(0, probeLen)
+                val reader = SeekableReader(transport, size)
+                // Cover extraction always reads page 0 immediately, so routing the magic sniff
+                // through SeekableReader keeps block 0 resident and saves one remote RTT.
+                val magic = if (prefetchHead) {
+                    reader.readAt(0, probeLen)
+                } else {
+                    transport.readAt(0, probeLen)
+                }
                 when (sniffFormat(magic)) {
                     SniffedFormat.PDF -> {
-                        val reader = SeekableReader(transport, size)
                         ready = true
                         return RemoteOpenResult.ReadyPdf(
                             reader = reader,
@@ -181,7 +191,6 @@ class CoreComicSource private constructor(
                         )
                     }
                     SniffedFormat.ZIP -> {
-                        val reader = SeekableReader(transport, size)
                         val allEntries = ZipDirectory.open(reader::readAt, size)
                         val isEpubName = displayName.endsWith(".epub", ignoreCase = true)
                         val hasContainerXml = allEntries.any { it.name.equals(EPUB_CONTAINER_XML, ignoreCase = true) }

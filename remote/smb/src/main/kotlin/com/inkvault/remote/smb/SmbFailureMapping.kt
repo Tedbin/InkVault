@@ -149,10 +149,11 @@ internal fun smbReadFromHandle(
     offset: Long,
     length: Int,
     credentialAlias: String?,
+    chunkBytes: Int = DEFAULT_PIPELINE_CHUNK_BYTES,
     markStaleCredentials: () -> Unit,
 ): ByteArray {
     try {
-        return drainSmbHandle(handle, offset, length)
+        return drainSmbHandle(handle, offset, length, chunkBytes)
     } catch (e: Exception) {
         if (e is InterruptedException) {
             Thread.currentThread().interrupt()
@@ -214,19 +215,6 @@ internal fun smbReadOnce(
             markStaleCredentials,
         )
     }
-}
-
-/** Drains exactly [length] bytes: File.read may return fewer bytes than asked. */
-private fun drainSmbHandle(file: RemoteFileHandle, offset: Long, length: Int): ByteArray {
-    val out = ByteArray(length)
-    var done = 0
-    // A short stream is EOF mid-transfer: transient, safe to resume.
-    while (done < length) {
-        val got = file.read(out, offset + done, done, length - done)
-        if (got <= 0) throw TransientTransportException("short read at $offset ($done of $length bytes)")
-        done += got
-    }
-    return out
 }
 
 private val connectThreadCounter = AtomicInteger(0)

@@ -9,7 +9,9 @@ import com.inkvault.model.FitModeMemory
 import com.inkvault.model.PageLayout
 import com.inkvault.model.PageTransition
 import com.inkvault.model.ReadingFlow
+import com.inkvault.model.RemotePerfConfig
 import com.inkvault.model.TapZonePreset
+import com.inkvault.model.recommendedRemotePerfConfig
 
 /** Night mode, as §5.4 groups it under General. */
 enum class NightMode { OFF, ON, SYSTEM }
@@ -132,8 +134,8 @@ enum class RotationLock { SYSTEM, PORTRAIT, LANDSCAPE }
 data class AppPrefs(
     val nightMode: NightMode = NightMode.ON,
     val dynamicColour: Boolean = false,
-    /** Pure black background in dark mode; on an OLED panel the pixels are actually off. */
-    val trueBlack: Boolean = true,
+    /** Pure black background in dark mode; off by default so Nocturne Glass atmospheric backdrop shows. */
+    val trueBlack: Boolean = false,
     val cacheSizeMiB: Int = DEFAULT_CACHE_MIB,
     val showHiddenFolders: Boolean = false,
     /** Offer .zip/.rar/.7z/.tar alongside the comic extensions. */
@@ -170,7 +172,44 @@ data class AppPrefs(
     val wifiPrefetchNextVolume: Boolean = false,
     /** Automatically sync reading progress, bookmarks and favourites with configured remote server (#45). */
     val autoSyncProgress: Boolean = false,
+    /** Auto-tune SMB streaming, PDF remote cache, and cover concurrency from device hardware. */
+    val remotePerfAutoTune: Boolean = true,
+    /** Manual SMB read buffer in KiB (`0` = use device recommendation; else 256/512/1024). */
+    val smbReadBufferKb: Int = 0,
+    /** Manual native PDF remote block cache ceiling in MiB (`0` = auto; else 32/48/64). */
+    val pdfRemoteCacheMb: Int = 0,
+    /** Manual native PDF prefetch chunk size in KiB (`0` = auto; else 256/512/1024). */
+    val pdfPrefetchChunkKb: Int = 0,
+    /** Manual remote directory cover concurrency (`0` = auto; else 2/3/4). */
+    val remoteCoverConcurrency: Int = 0,
 ) {
+    /** Resolves effective remote streaming & thumbnail parameters for this device. */
+    fun resolvedRemotePerf(
+        totalRamBytes: Long,
+        cpuCores: Int = Runtime.getRuntime().availableProcessors(),
+    ): RemotePerfConfig {
+        val recommended = recommendedRemotePerfConfig(totalRamBytes, cpuCores)
+        if (remotePerfAutoTune) return recommended
+        return RemotePerfConfig(
+            smbReadBufferKb = smbReadBufferKb.takeIf { it > 0 }?.coerceIn(
+                RemotePerfConfig.MIN_SMB_READ_BUFFER_KB,
+                RemotePerfConfig.MAX_SMB_READ_BUFFER_KB,
+            ) ?: recommended.smbReadBufferKb,
+            pdfRemoteCacheMb = pdfRemoteCacheMb.takeIf { it > 0 }?.coerceIn(
+                RemotePerfConfig.MIN_PDF_REMOTE_CACHE_MB,
+                RemotePerfConfig.MAX_PDF_REMOTE_CACHE_MB,
+            ) ?: recommended.pdfRemoteCacheMb,
+            pdfPrefetchChunkKb = pdfPrefetchChunkKb.takeIf { it > 0 }?.coerceIn(
+                RemotePerfConfig.MIN_PDF_PREFETCH_CHUNK_KB,
+                RemotePerfConfig.MAX_PDF_PREFETCH_CHUNK_KB,
+            ) ?: recommended.pdfPrefetchChunkKb,
+            coverConcurrency = remoteCoverConcurrency.takeIf { it > 0 }?.coerceIn(
+                RemotePerfConfig.MIN_COVER_CONCURRENCY,
+                RemotePerfConfig.MAX_COVER_CONCURRENCY,
+            ) ?: recommended.coverConcurrency,
+        )
+    }
+
     companion object {
         const val DEFAULT_CACHE_MIB: Int = 512
 

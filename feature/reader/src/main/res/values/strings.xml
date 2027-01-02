@@ -6,7 +6,7 @@
     <string name="reader_page_unreadable">This page couldn’t be read</string>
     <string name="reader_no_pages">No readable pages</string>
     <string name="reader_retry">Retry</string>
-    <string name="reader_open_unsupported_encryption">This book uses encryption InkVault can’t open</string>
+    <string name="reader_open_unsupported_encryption">This book uses encryption InkGlass can’t open</string>
     <!-- Encrypted PDF / archive prompt. The password itself is never kept: it is submitted straight back
          into the open call, and dismissing leaves the generic failure above behind it. -->
     <string name="reader_password_title">Password required</string>

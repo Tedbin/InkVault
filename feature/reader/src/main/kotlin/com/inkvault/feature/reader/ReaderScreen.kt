@@ -4,6 +4,7 @@ package com.inkvault.feature.reader
 
 import com.inkvault.core.data.BookPrefs
 import android.content.res.Configuration.ORIENTATION_LANDSCAPE
+import com.inkvault.core.ui.LocalInkGlass
 import com.inkvault.core.ui.Motion
 import androidx.compose.foundation.shape.ZeroCornerSize
 import androidx.compose.animation.slideOutVertically
@@ -122,6 +123,7 @@ import com.inkvault.model.column
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
+@Suppress("CyclomaticComplexMethod", "LongMethod")
 @Composable
 fun ReaderScreen(
     uri: Uri,
@@ -166,8 +168,16 @@ fun ReaderScreen(
     // loads); backgroundPage names which of those is live right now. TODO(lead) from #26 done here.
     val pageBackgrounds = remember { mutableStateMapOf<Int, Color>() }
     val backgroundPage = remember { mutableStateOf(0) }
-    val targetBackground = readerBackgroundFor(rendering.autoBackground, pageBackgrounds, backgroundPage.value)
+    val isDarkReaderSurface = LocalInkGlass.current.isDark || prefs.darkPages
+    val defaultReaderBackground = if (isDarkReaderSurface) Color.Black else Color.White
+    val targetBackground = readerBackgroundFor(
+        autoBackground = rendering.autoBackground,
+        pageBackgrounds = pageBackgrounds,
+        settledPage = backgroundPage.value,
+        defaultBackground = defaultReaderBackground,
+    )
     val animatedBackground by animateColorAsState(targetBackground, label = "readerBackground")
+    val readerErrorInk = if (isDarkReaderSurface) Color.White else MaterialTheme.colorScheme.onBackground
 
     val readerActivity = LocalView.current.context as? Activity
     DisposableEffect(readerActivity) {
@@ -216,14 +226,14 @@ fun ReaderScreen(
                 modifier = Modifier.padding(24.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Text(ui.error!!, color = Color.White)
+                Text(ui.error!!, color = readerErrorInk)
                 Button(onClick = { vm.open(uri) }) {
                     Text(stringResource(R.string.reader_retry))
                 }
             }
             ui.pageCount == 0 -> Text(
                 stringResource(R.string.reader_no_pages),
-                color = Color.White,
+                color = readerErrorInk,
             )
             prefs.pageLayout == PageLayout.CONTINUOUS_VERTICAL ->
                 Strip(
@@ -267,7 +277,8 @@ internal fun readerBackgroundFor(
     autoBackground: Boolean,
     pageBackgrounds: Map<Int, Color>,
     settledPage: Int,
-): Color = if (autoBackground) pageBackgrounds[settledPage] ?: Color.Black else Color.Black
+    defaultBackground: Color = Color.Black,
+): Color = if (autoBackground) pageBackgrounds[settledPage] ?: defaultBackground else defaultBackground
 
 internal const val CHROME_ALPHA = 0.97f
 
@@ -334,7 +345,8 @@ private fun Pages(
     var searchQuery by remember { mutableStateOf("") }
     var activeHitIndex by remember { mutableIntStateOf(0) }
     var sharedZoomScale by remember(bookId) { mutableFloatStateOf(1f) }
-    ReaderWindow(prefs, immersive = !chrome && !isExiting)
+    val lightReaderSurface = !(LocalInkGlass.current.isDark || prefs.darkPages)
+    ReaderWindow(prefs, immersive = !chrome && !isExiting, lightSurface = lightReaderSurface)
 
     // §5.3: keyboard and gamepad alone must be enough. Zoom goes only to the page being looked at.
     val zoomSteps = remember { MutableSharedFlow<Float>(extraBufferCapacity = ZOOM_STEP_BUFFER) }
@@ -373,6 +385,7 @@ private fun Pages(
     val page: @Composable PagerScope.(Int) -> Unit = { screen ->
         val spread = spreads[screen]
         val current = screen == pagerState.currentPage
+        val offscreen = screen != pagerState.settledPage && !pagerState.isScrollInProgress
         SpreadRow(spread, rtl, Modifier.transition(pagerState, screen, prefs.transition, vertical)) { index, side ->
             PageSlot(
                 index = index, bookId = bookId, vm = vm, fitMode = null, prefs = prefs, rightToLeft = rtl,
@@ -386,8 +399,9 @@ private fun Pages(
                 zoomSteps = if (current) zoomSteps else null,
                 onBackgroundColour = { pageBackgrounds[index] = it },
                 onLongPressPage = { longPressedPage = it },
-                                lockedScale = if (prefs.lockZoomAcrossPages) sharedZoomScale else null,
-                                onScaleSettled = if (prefs.lockZoomAcrossPages) { s -> sharedZoomScale = s } else null,
+                lockedScale = if (prefs.lockZoomAcrossPages) sharedZoomScale else null,
+                onScaleSettled = if (prefs.lockZoomAcrossPages) { s -> sharedZoomScale = s } else null,
+                isOffscreen = offscreen,
             )
         }
     }
@@ -450,7 +464,8 @@ private fun Strip(
     val listState = rememberLazyListState(initialFirstVisibleItemIndex = startPage)
     val scope = rememberCoroutineScope()
     var chrome by chromeState
-    ReaderWindow(prefs, immersive = !chrome && !isExiting)
+    val lightReaderSurface = !(LocalInkGlass.current.isDark || prefs.darkPages)
+    ReaderWindow(prefs, immersive = !chrome && !isExiting, lightSurface = lightReaderSurface)
     // See stripStep (ReaderAdvance.kt) for the can't-scroll-further / onFinished behaviour.
     val step: (Int) -> Unit = stripStep(listState, prefs, scope, onFinished)
     val jump: (Int) -> Unit = { to -> scope.launch { listState.scrollToItem(to.coerceIn(0, pageCount - 1)) } }
@@ -576,7 +591,9 @@ private fun SpreadRow(
     slot: @Composable (index: Int, side: SpreadSide) -> Unit,
 ) {
     if (spread.first == spread.last) {
-        Box(modifier.fillMaxSize()) { slot(spread.first, SpreadSide.NONE) }
+        // Clipped: a zoomed Canvas draws outside its own bounds and would otherwise spill over
+        // adjacent pager pages during and after a page turn.
+        Box(modifier.fillMaxSize().clipToBounds()) { slot(spread.first, SpreadSide.NONE) }
         return
     }
     val (left, right) = if (rightToLeft) spread.last to spread.first else spread.first to spread.last
@@ -598,8 +615,8 @@ private fun SpreadRow(
  * never inherits a locked orientation or a screen that will not sleep.
  */
 @Composable
-private fun ReaderWindow(prefs: ReaderPrefs, immersive: Boolean) {
-    ImmersiveWhile(hidden = immersive)
+private fun ReaderWindow(prefs: ReaderPrefs, immersive: Boolean, lightSurface: Boolean = false) {
+    ImmersiveWhile(hidden = immersive, lightSurface = lightSurface)
     val view = LocalView.current
     val activity = view.context as? Activity
     DisposableEffect(prefs.keepScreenOn) {
@@ -636,15 +653,22 @@ private fun ReaderWindow(prefs: ReaderPrefs, immersive: Boolean) {
  * mid-transition — the back animation looked broken when it was the insets that moved.
  */
 @Composable
-private fun ImmersiveWhile(hidden: Boolean) {
+private fun ImmersiveWhile(hidden: Boolean, lightSurface: Boolean) {
     val view = LocalView.current
     val window = (view.context as? Activity)?.window
-    DisposableEffect(hidden, window) {
+    val appLightBars = !LocalInkGlass.current.isDark
+    DisposableEffect(hidden, window, lightSurface, appLightBars) {
         val controller = window?.let { WindowCompat.getInsetsController(it, view) }
         controller?.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        controller?.isAppearanceLightStatusBars = lightSurface
+        controller?.isAppearanceLightNavigationBars = lightSurface
         if (hidden) controller?.hide(WindowInsetsCompat.Type.systemBars())
         else controller?.show(WindowInsetsCompat.Type.systemBars())
-        onDispose { controller?.show(WindowInsetsCompat.Type.systemBars()) }
+        onDispose {
+            controller?.isAppearanceLightStatusBars = appLightBars
+            controller?.isAppearanceLightNavigationBars = appLightBars
+            controller?.show(WindowInsetsCompat.Type.systemBars())
+        }
     }
 }
 
@@ -681,6 +705,7 @@ private fun PageSlot(
     onLongPressPage: ((Int) -> Unit)? = null,
     lockedScale: Float? = null,
     onScaleSettled: ((Float) -> Unit)? = null,
+    isOffscreen: Boolean = false,
 ) {
     var image by remember(index) { mutableStateOf<PageImage?>(null) }
     var attempts by remember(index) { mutableIntStateOf(0) }
@@ -731,6 +756,7 @@ private fun PageSlot(
         lockedScale = lockedScale,
         onScaleSettled = onScaleSettled,
         snapshot = if (baseLanded) null else snapshot,
+        isOffscreen = isOffscreen,
     )
 }
 
@@ -766,6 +792,7 @@ private fun PageSlotContent(
     lockedScale: Float? = null,
     onScaleSettled: ((Float) -> Unit)? = null,
     snapshot: Bitmap? = null,
+    isOffscreen: Boolean = false,
 ) {
     // Draw-observed colour state for §4. The colour is NEVER read in composition: one
     // lifecycle-aware collector writes it into draw-observed state, so a slider drag
@@ -817,6 +844,7 @@ private fun PageSlotContent(
             onTapInWindow = strip?.onTap,
             maxBaseWidth = strip?.maxBaseWidth,
             placeholder = snapshot,
+            isOffscreen = isOffscreen,
         )
         loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             val snap = snapshot?.takeUnless { it.isRecycled }
@@ -850,11 +878,16 @@ private fun PageSlotContent(
                 PageReadError.DECODE_ERROR -> R.string.reader_page_decode_error
                 null -> R.string.reader_page_unreadable
             }
+            val pageErrorInk = if (LocalInkGlass.current.isDark || dark) {
+                Color.White
+            } else {
+                MaterialTheme.colorScheme.onBackground
+            }
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Text(stringResource(errorRes), color = Color.White)
+                Text(stringResource(errorRes), color = pageErrorInk)
                 Button(onClick = onInvalidate) {
                     Text(stringResource(R.string.reader_retry))
                 }

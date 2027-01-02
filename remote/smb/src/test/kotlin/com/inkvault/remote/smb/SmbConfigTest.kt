@@ -1,6 +1,8 @@
 package com.inkvault.remote.smb
 
 import com.hierynomus.mssmb2.SMB2Dialect
+import com.inkvault.model.RemotePerfConfig
+import com.inkvault.model.RemotePerfRuntime
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -48,12 +50,30 @@ class SmbConfigTest {
 
     @Test fun `timeouts bound a stalled server`() {
         val config = SmbConfigFactory.build(allowUnsigned = false)
+        val expectedBuffer = RemotePerfRuntime.current.smbBufferBytes(encrypted = true)
         assertEquals(0, config.soTimeout)
-        assertEquals(256 * 1024, config.readBufferSize)
-        assertEquals(256 * 1024, config.writeBufferSize)
+        assertEquals(expectedBuffer, config.readBufferSize)
+        assertEquals(expectedBuffer, config.writeBufferSize)
         assertTrue(config.readTimeout > 0)
         assertTrue(config.writeTimeout > 0)
         assertTrue(config.transactTimeout > 0)
+    }
+
+    @Test fun `read buffer honours runtime tuning and caps encrypted smb3 at 512 KiB`() {
+        val previous = RemotePerfRuntime.current
+        try {
+            RemotePerfRuntime.update(RemotePerfConfig(smbReadBufferKb = 1024))
+            assertEquals(
+                1024 * 1024,
+                SmbConfigFactory.build(SmbSecurityMode.COMPAT_UNSIGNED).readBufferSize,
+            )
+            assertEquals(
+                512 * 1024,
+                SmbConfigFactory.build(SmbSecurityMode.ENCRYPTED_SMB3).readBufferSize,
+            )
+        } finally {
+            RemotePerfRuntime.update(previous)
+        }
     }
 
     @Test fun `both postures wire the bounded handshake factory`() {
@@ -171,5 +191,27 @@ class SmbConfigTest {
         } finally {
             server.close()
         }
+    }
+
+    @Test fun `pipelined smb read assembles multi-chunk payload accurately in parallel`() {
+        val total = 2 * 1024 * 1024 + 12345
+        val source = ByteArray(total) { i -> ((i * 31) and 0xFF).toByte() }
+        val calls = java.util.concurrent.atomic.AtomicInteger(0)
+        val handle = object : RemoteFileHandle {
+            override val length: Long = total.toLong()
+            override val supportsParallelRead: Boolean = true
+            override fun read(buffer: ByteArray, fileOffset: Long, bufferOffset: Int, length: Int): Int {
+                calls.incrementAndGet()
+                val off = fileOffset.toInt()
+                val take = minOf(length, 256 * 1024, source.size - off)
+                if (take <= 0) return -1
+                source.copyInto(buffer, bufferOffset, off, off + take)
+                return take
+            }
+            override fun close() = Unit
+        }
+        val result = drainSmbHandle(handle, 0L, total, chunkBytes = 512 * 1024)
+        assertTrue(result.contentEquals(source))
+        assertTrue("expected multiple chunked reads, got ${calls.get()}", calls.get() >= 5)
     }
 }

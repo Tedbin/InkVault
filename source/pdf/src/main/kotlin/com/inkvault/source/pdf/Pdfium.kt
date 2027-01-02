@@ -71,4 +71,7 @@ internal object Pdfium {
 
     /** `{String[] titles, int[] depths, int[] pageIndices}`, equal length, pre-order. */
     @JvmStatic external fun nativeOutline(handle: Long): Array<Any>?
+
+    /** Updates process-wide remote LRU cache ceiling and prefetch chunk size in native PDFium. */
+    @JvmStatic external fun nativeConfigureRemoteCache(cacheMaxBytes: Long, prefetchChunkBytes: Int)
 }

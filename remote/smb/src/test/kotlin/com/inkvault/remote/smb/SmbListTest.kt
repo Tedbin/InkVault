@@ -1,7 +1,11 @@
 package com.inkvault.remote.smb
 
 import com.hierynomus.msfscc.fileinformation.FileIdBothDirectoryInformation
+import com.hierynomus.mserref.NtStatus
 import com.hierynomus.msdtyp.FileTime
+import com.hierynomus.mssmb2.SMB2MessageCommandCode
+import com.hierynomus.mssmb2.SMBApiException
+import com.inkvault.remote.core.TransportPermanentException
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
@@ -47,7 +51,7 @@ class SmbListTest {
         }
     }
 
-    private class FakeConnector(val connection: FakeConnection) : SmbConnector {
+    private class FakeConnector(val connection: SmbConnection) : SmbConnector {
         var connects = 0
 
         override fun connect(password: CharArray): SmbConnection {
@@ -56,7 +60,7 @@ class SmbListTest {
         }
     }
 
-    private fun transport(connection: FakeConnection): SmbjTransport {
+    private fun transport(connection: SmbConnection): SmbjTransport {
         val credentials = InMemoryCredentialStore().apply { store("nas", "secret".toCharArray()) }
         return SmbjTransport(location, credentials, "nas", FakeConnector(connection))
     }
@@ -190,6 +194,51 @@ class SmbListTest {
             assertTrue(expected.message?.contains("closed") == true)
         }
         assertEquals(0, connector.connects)
+    }
+
+    @Test fun `STATUS_FILE_CLOSED during listing reconnects and succeeds`() {
+        val entries = listOf(SmbEntry("ACG", true, 1L))
+        var attempts = 0
+        val connection = object : SmbConnection {
+            override fun openFile(remotePath: String) = throw UnsupportedOperationException()
+            override fun listDir(remotePath: String): List<SmbEntry> {
+                attempts++
+                if (attempts == 1) {
+                    throw SMBApiException(
+                        NtStatus.STATUS_FILE_CLOSED.value,
+                        SMB2MessageCommandCode.SMB2_QUERY_DIRECTORY,
+                        null,
+                    )
+                }
+                return entries
+            }
+            override fun close() = Unit
+        }
+        val listed = transport(connection).listDir("/ACG")
+        assertEquals(entries, listed)
+        assertEquals(2, attempts)
+    }
+
+    @Test fun `STATUS_ACCESS_DENIED during listing fails immediately without retry`() {
+        var attempts = 0
+        val connection = object : SmbConnection {
+            override fun openFile(remotePath: String) = throw UnsupportedOperationException()
+            override fun listDir(remotePath: String): List<SmbEntry> {
+                attempts++
+                throw SMBApiException(
+                    NtStatus.STATUS_ACCESS_DENIED.value,
+                    SMB2MessageCommandCode.SMB2_QUERY_DIRECTORY,
+                    null,
+                )
+            }
+            override fun close() = Unit
+        }
+        try {
+            transport(connection).listDir("/secret")
+            fail("expected TransportPermanentException")
+        } catch (_: TransportPermanentException) {
+            assertEquals(1, attempts)
+        }
     }
 
     private companion object {

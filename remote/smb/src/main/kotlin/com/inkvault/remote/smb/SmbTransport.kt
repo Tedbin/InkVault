@@ -49,6 +49,12 @@ interface RemoteFileHandle : AutoCloseable {
     val length: Long
 
     /**
+     * True when [read] is thread-safe for concurrent disjoint range reads on the same open handle
+     * (e.g. SMBJ multi-credit SMB2/3 READ requests).
+     */
+    val supportsParallelRead: Boolean get() = false
+
+    /**
      * Up to [length] bytes from [fileOffset] into [buffer] at [bufferOffset]; -1 or 0 only
      * at end of file, like InputStream.read.
      */

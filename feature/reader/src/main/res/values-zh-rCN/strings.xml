@@ -4,7 +4,7 @@
     <string name="reader_page_unreadable">无法读取此页</string>
     <string name="reader_no_pages">没有可阅读的页面</string>
     <string name="reader_retry">重试</string>
-    <string name="reader_open_unsupported_encryption">此书使用了 InkVault 不支持的加密方式</string>
+    <string name="reader_open_unsupported_encryption">此书使用了墨璃不支持的加密方式</string>
     <string name="reader_password_title">需要密码</string>
     <string name="reader_password_body">此书已加密，请输入密码以打开。</string>
     <string name="reader_password_body_incorrect">密码错误，请重试。</string>

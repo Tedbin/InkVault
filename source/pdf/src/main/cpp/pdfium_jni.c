@@ -49,20 +49,36 @@
  * Aligned to SMB's 256 KiB read buffer (SmbConfigFactory) to cut serial RTTs by 4x,
  * with a strict 64 MiB Native Heap ceiling so long scanned PDFs never balloon to GBs. */
 #define REMOTE_BLOCK_SIZE      (256u * 1024u)
-#define MAX_FETCH_CHUNK        (2048u * 1024u)
+#define MAX_FETCH_CHUNK        (4096u * 1024u)
 #define REMOTE_CACHE_MAX_BYTES (32u * 1024u * 1024u)
-#define REMOTE_PIN_MAX_BYTES   (4u * 1024u * 1024u)
+#define REMOTE_CACHE_MIN_BYTES (16u * 1024u * 1024u)
+#define REMOTE_CACHE_CAP_BYTES (128u * 1024u * 1024u)
+#define REMOTE_PIN_MAX_BYTES   (8u * 1024u * 1024u)
+#define DEFAULT_PREFETCH_BLOCKS 4u
+#define MAX_PREFETCH_BLOCKS     8u
+
 #define AVAIL_MAX_ROUNDS       256
 #define HUGE_PDF_THRESHOLD     (256u * 1024u * 1024u)
 #define HUGE_AVG_PAGE_BYTES    (4u * 1024u * 1024u)
 #define LARGE_PDF_THRESHOLD    (64u * 1024u * 1024u)
-#define RECYCLE_INTERVAL_HUGE  1
-#define RECYCLE_INTERVAL_LARGE 4
-#define RECYCLE_INTERVAL_SMALL 16
-#define FAST_JPEG_MAX_BYTES         (64u * 1024u * 1024u)
-#define FAST_JPEG_RECYCLE_BYTES     (64u * 1024u * 1024u)
+#define RECYCLE_INTERVAL_HUGE          1
+#define RECYCLE_INTERVAL_HUGE_MID      2
+#define RECYCLE_INTERVAL_HUGE_FLAGSHIP 4
+#define RECYCLE_INTERVAL_LARGE         4
+#define RECYCLE_INTERVAL_SMALL         16
+#define FAST_JPEG_MAX_BYTES              (64u * 1024u * 1024u)
+#define FAST_JPEG_RECYCLE_BYTES          (64u * 1024u * 1024u)
+#define FAST_JPEG_RECYCLE_MID_BYTES      (128u * 1024u * 1024u)
+#define FAST_JPEG_RECYCLE_FLAGSHIP_BYTES (256u * 1024u * 1024u)
+#define FLAGSHIP_CACHE_THRESHOLD_BYTES   (96u * 1024u * 1024u)
+#define MIDRANGE_CACHE_THRESHOLD_BYTES   (48u * 1024u * 1024u)
 #define FAST_JPEG_BOUNDS_TOLERANCE  0.02f
 #define FAST_JPEG_MATRIX_EPS        1e-3f
+
+static _Atomic size_t g_remote_cache_max_bytes  = REMOTE_CACHE_MAX_BYTES;
+static _Atomic size_t g_prefetch_chunk_blocks   = DEFAULT_PREFETCH_BLOCKS;
+static _Atomic int    g_huge_recycle_interval   = RECYCLE_INTERVAL_HUGE;
+static _Atomic size_t g_fast_jpeg_recycle_bytes = FAST_JPEG_RECYCLE_BYTES;
 
 static pthread_mutex_t g_pdfium = PTHREAD_MUTEX_INITIALIZER;
 static pthread_once_t  g_init_once = PTHREAD_ONCE_INIT;
@@ -389,7 +405,8 @@ static FPDF_BOOL is_data_avail_remote(FX_FILEAVAIL *pThis, size_t offset, size_t
 static void evict_lru_blocks_locked(PdfDoc *d, size_t incoming_bytes,
                                     size_t protect_first, size_t protect_last) {
     if (d->blocks == NULL || d->block_lru == NULL) return;
-    while (d->cached_bytes + incoming_bytes > REMOTE_CACHE_MAX_BYTES) {
+    size_t cache_cap = atomic_load_explicit(&g_remote_cache_max_bytes, memory_order_relaxed);
+    while (d->cached_bytes + incoming_bytes > cache_cap) {
         size_t victim = d->num_blocks;
         uint64_t best_tick = UINT64_MAX;
         size_t fallback = d->num_blocks;
@@ -437,7 +454,8 @@ static void evict_lru_blocks_locked(PdfDoc *d, size_t incoming_bytes,
 static void trim_remote_cache(PdfDoc *d) {
     if (!d->is_remote || !d->cache_lock_init || d->blocks == NULL) return;
     pthread_mutex_lock(&d->cache_lock);
-    if (d->active_stage_epoch == 0 && d->cached_bytes > REMOTE_CACHE_MAX_BYTES) {
+    size_t cache_cap = atomic_load_explicit(&g_remote_cache_max_bytes, memory_order_relaxed);
+    if (d->active_stage_epoch == 0 && d->cached_bytes > cache_cap) {
         evict_lru_blocks_locked(d, 0, d->num_blocks, d->num_blocks);
     }
     pthread_mutex_unlock(&d->cache_lock);
@@ -491,7 +509,10 @@ static int store_blocks_cached(PdfDoc *d, size_t first_blk, size_t blk_count,
  * -2 if preempted by a high-priority render, -1 on I/O or allocation error. */
 static int fetch_hints_unlocked(PdfDoc *d, const HintList *hints, int preemptible) {
     int total_added = 0;
-    size_t max_blocks_per_chunk = preemptible ? 1u : (MAX_FETCH_CHUNK / REMOTE_BLOCK_SIZE);
+    size_t prefetch_blocks = atomic_load_explicit(&g_prefetch_chunk_blocks, memory_order_relaxed);
+    if (prefetch_blocks < 1u) prefetch_blocks = 1u;
+    if (prefetch_blocks > MAX_PREFETCH_BLOCKS) prefetch_blocks = MAX_PREFETCH_BLOCKS;
+    size_t max_blocks_per_chunk = preemptible ? prefetch_blocks : (MAX_FETCH_CHUNK / REMOTE_BLOCK_SIZE);
     unsigned char *chunk = NULL;
     size_t chunk_cap = 0;
 
@@ -811,9 +832,10 @@ static FPDF_PAGE ensure_page(PdfDoc *d, int index) {
 }
 
 static int recycle_interval_for(const PdfDoc *d) {
-    if (d->file_len >= HUGE_PDF_THRESHOLD) return RECYCLE_INTERVAL_HUGE;
+    int huge_interval = atomic_load_explicit(&g_huge_recycle_interval, memory_order_relaxed);
+    if (d->file_len >= HUGE_PDF_THRESHOLD) return huge_interval;
     if (d->page_count > 0 && (d->file_len / (size_t) d->page_count) >= HUGE_AVG_PAGE_BYTES) {
-        return RECYCLE_INTERVAL_HUGE;
+        return huge_interval;
     }
     if (d->file_len >= LARGE_PDF_THRESHOLD) return RECYCLE_INTERVAL_LARGE;
     return RECYCLE_INTERVAL_SMALL;
@@ -843,8 +865,9 @@ static int ensure_doc_locked(PdfDoc *d) {
 static void recycle_document_if_needed(PdfDoc *d) {
     if (is_cancelled(d)) return;
     int interval = recycle_interval_for(d);
+    size_t fast_cap = atomic_load_explicit(&g_fast_jpeg_recycle_bytes, memory_order_relaxed);
     if (d->pages_since_recycle < interval &&
-        d->fast_path_bytes_since_recycle < FAST_JPEG_RECYCLE_BYTES) return;
+        d->fast_path_bytes_since_recycle < fast_cap) return;
 
     int locked_avail = 0;
     if (d->is_remote && d->avail_lock_init) {
@@ -856,7 +879,7 @@ static void recycle_document_if_needed(PdfDoc *d) {
     int should_recycle = !is_cancelled(d) && d->doc != NULL &&
                          d->active_preemptible_renders == 0 &&
                          (d->pages_since_recycle >= interval ||
-                          d->fast_path_bytes_since_recycle >= FAST_JPEG_RECYCLE_BYTES);
+                          d->fast_path_bytes_since_recycle >= fast_cap);
     if (should_recycle) {
         if (d->page != NULL) {
             FPDF_ClosePage(d->page);
@@ -1579,7 +1602,8 @@ Java_com_inkvault_source_pdf_Pdfium_nativeExtractSingleJpeg(JNIEnv *env, jclass 
     if (d->is_remote) {
         trim_remote_cache(d);
     }
-    if (d->fast_path_bytes_since_recycle >= FAST_JPEG_RECYCLE_BYTES) {
+    size_t fast_cap = atomic_load_explicit(&g_fast_jpeg_recycle_bytes, memory_order_relaxed);
+    if (d->fast_path_bytes_since_recycle >= fast_cap) {
         recycle_document_if_needed(d);
     }
 
@@ -1723,4 +1747,34 @@ Java_com_inkvault_source_pdf_Pdfium_nativeOutline(JNIEnv *env, jclass clazz, jlo
     (*env)->SetObjectArrayElement(env, out, 1, depths);
     (*env)->SetObjectArrayElement(env, out, 2, pages);
     return out;
+}
+
+JNIEXPORT void JNICALL
+Java_com_inkvault_source_pdf_Pdfium_nativeConfigureRemoteCache(
+    JNIEnv *env, jclass clazz, jlong cacheMaxBytes, jint prefetchChunkBytes) {
+    (void) env;
+    (void) clazz;
+    size_t cap = (cacheMaxBytes > 0) ? (size_t) cacheMaxBytes : REMOTE_CACHE_MAX_BYTES;
+    if (cap < REMOTE_CACHE_MIN_BYTES) cap = REMOTE_CACHE_MIN_BYTES;
+    if (cap > REMOTE_CACHE_CAP_BYTES) cap = REMOTE_CACHE_CAP_BYTES;
+    atomic_store_explicit(&g_remote_cache_max_bytes, cap, memory_order_relaxed);
+
+    size_t blocks = (prefetchChunkBytes > 0)
+        ? ((size_t) prefetchChunkBytes + REMOTE_BLOCK_SIZE - 1u) / REMOTE_BLOCK_SIZE
+        : DEFAULT_PREFETCH_BLOCKS;
+    if (blocks < 1u) blocks = 1u;
+    if (blocks > MAX_PREFETCH_BLOCKS) blocks = MAX_PREFETCH_BLOCKS;
+    atomic_store_explicit(&g_prefetch_chunk_blocks, blocks, memory_order_relaxed);
+
+    int huge_interval = RECYCLE_INTERVAL_HUGE;
+    size_t fast_recycle = FAST_JPEG_RECYCLE_BYTES;
+    if (cap >= FLAGSHIP_CACHE_THRESHOLD_BYTES) {
+        huge_interval = RECYCLE_INTERVAL_HUGE_FLAGSHIP;
+        fast_recycle = FAST_JPEG_RECYCLE_FLAGSHIP_BYTES;
+    } else if (cap >= MIDRANGE_CACHE_THRESHOLD_BYTES) {
+        huge_interval = RECYCLE_INTERVAL_HUGE_MID;
+        fast_recycle = FAST_JPEG_RECYCLE_MID_BYTES;
+    }
+    atomic_store_explicit(&g_huge_recycle_interval, huge_interval, memory_order_relaxed);
+    atomic_store_explicit(&g_fast_jpeg_recycle_bytes, fast_recycle, memory_order_relaxed);
 }

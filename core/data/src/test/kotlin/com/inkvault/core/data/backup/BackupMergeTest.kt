@@ -64,17 +64,17 @@ class BackupMergeTest : BackupFixture() {
     @Test fun `datastore failure reports partial restore and retry is idempotent`() = runTest {
         val data = BackupData("test", listOf(ReadingProgress("a:1", 1, 2, 1)),
             listOf(PageView(bookKey = "a:1", page = 0, atEpochMs = 1)), favourites = setOf("a:1"),
-            preferences = mapOf("true_black" to false))
+            preferences = mapOf("true_black" to true))
         val bytes = BackupWriter.write(data)
         failSettings = true
         assertEquals(RestoreResult.ReadingDataOnly(1, progress = 1), repository.restore(bytes.inputStream()))
         assertNotNull(db.progressDao().get("a:1"))
-        assertTrue(settings.currentAppPrefs().trueBlack)
+        assertFalse(settings.currentAppPrefs().trueBlack)
         failSettings = false
         assertEquals(RestoreResult.Complete(1, favourites = 1, settingsChanged = true),
             repository.restore(bytes.inputStream()))
         assertEquals(1, db.pageViewDao().count())
-        assertFalse(settings.currentAppPrefs().trueBlack)
+        assertTrue(settings.currentAppPrefs().trueBlack)
         assertEquals(setOf("a:1"), settings.pendingFavourites())
     }
     @Test fun `far future timestamps clamp to now and later local progress can win`() = runTest {

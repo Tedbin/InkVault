@@ -246,7 +246,9 @@ class ReaderViewModel internal constructor(
         // pageImage's catch block) becomes DecodeOutcome.OutOfMemory instead of a throw.
         // Before this, the entire OOM path — host shed, budget renegotiation, and the
         // generation-guarded stale-OOM logic — was unreachable in the shipped app.
-        decode = { page -> DecodeClassifier.classify { pageImage(page, catchOom = false) } },
+        decode = { page ->
+            DecodeClassifier.classify { pageImage(page, catchOom = false, preemptible = true) }
+        },
         // One archive walk per prefetch window instead of one per page. Only a LibArchive
         // source has a batch reader; a folder, a PDF and a remote source return null here
         // and every page then decodes exactly as it did before.
@@ -349,6 +351,9 @@ class ReaderViewModel internal constructor(
 
         /** Lower prefetch depth for remote archives so distant seeks do not flood the SMB link (#18/#24). */
         const val REMOTE_PREFETCH_DEPTH = 2
+
+        /** Remote huge PDFs prefetch only the immediate next page so blocks don't thrash native LRU. */
+        const val REMOTE_PDF_PREFETCH_DEPTH = 1
         private const val REMOTE_THUMB_CONCURRENCY = 1
 
         /** Base layers kept around the settled page: it and two either side, ~9 MB each here. */
@@ -487,10 +492,21 @@ class ReaderViewModel internal constructor(
      * Staged across two pools: archive I/O on [DecodeDispatchers.extract], pixel decode on
      * [DecodeDispatchers.decode]. Only the byte[] crosses between them.
      */
-    @Suppress("TooGenericExceptionCaught", "ReturnCount", "CyclomaticComplexMethod")
-    suspend fun pageImage(index: Int, catchOom: Boolean = true): PageImage? {
+    @Suppress("TooGenericExceptionCaught", "ReturnCount", "CyclomaticComplexMethod", "LongMethod")
+    suspend fun pageImage(
+        index: Int,
+        catchOom: Boolean = true,
+        preemptible: Boolean = false,
+    ): PageImage? {
         val src = source ?: return null
         pageImages[index]?.let { return it }
+
+        if (preemptible && sourceIsRemote && src is PdfDocument) {
+            val staged = runInterruptible(DecodeDispatchers.extract) {
+                src.prefetchPageAvailable(index)
+            }
+            if (!staged) return null
+        }
 
         val maxAttempts = if (src is PdfDocument || sourceIsRemote) 2 else 1
         var attempt = 0
@@ -550,7 +566,11 @@ class ReaderViewModel internal constructor(
             runCatching { image.close() }
             prev
         } else {
-            val byteBudget = if (sourceIsRemote) MAX_RESIDENT_BYTES_REMOTE else MAX_RESIDENT_BYTES_LOCAL
+            val byteBudget = if (sourceIsRemote) {
+                com.inkvault.model.RemotePerfRuntime.current.remotePageResidentBytes
+            } else {
+                MAX_RESIDENT_BYTES_LOCAL
+            }
             evictFarPages(pageImages, settledPage, byteBudget)
             image
         }
@@ -729,11 +749,16 @@ class ReaderViewModel internal constructor(
         }
         // Prefetch reacts to the settle: cancels behind-work on a reversal, plans the
         // window ahead in the reading direction, inside the shared budget.
+        val prefetchDepth = when {
+            sourceIsRemote && source is PdfDocument -> REMOTE_PDF_PREFETCH_DEPTH
+            sourceIsRemote -> REMOTE_PREFETCH_DEPTH
+            else -> PREFETCH_DEPTH
+        }
         prefetch.onSettled(
             page = index,
             pageCount = _ui.value.pageCount,
             layout = readerPrefs.value.pageLayout,
-            depth = if (sourceIsRemote) REMOTE_PREFETCH_DEPTH else PREFETCH_DEPTH,
+            depth = prefetchDepth,
         )
         val id = bookId
         // Capture before launching: a book switch mid-write must not persist the new
@@ -959,9 +984,12 @@ private suspend fun openRemote(
         is RemoteOpenResult.Ready -> RemoteOpened(result.source, result.identity, result.displayName, result.sizeBytes)
         is RemoteOpenResult.ReadyPdf -> {
             try {
+                // Bypass SeekableReader's 16 MiB JVM BlockCache: pdfium_jni.c owns the 32–128 MiB
+                // native 256 KiB-aligned block cache and coalesces runs up to 4 MiB, so routing
+                // directly to RangeTransport eliminates redundant 4 MB copies and LOS GC churn.
                 val doc = withContext(DecodeDispatchers.extract) {
                     PdfDocument.open(
-                        reader = PdfBlockReader { offset, length -> result.reader.readAt(offset, length) },
+                        reader = PdfBlockReader { offset, length -> result.transport.readAt(offset, length) },
                         sizeBytes = result.sizeBytes,
                         backing = result,
                         password = password,

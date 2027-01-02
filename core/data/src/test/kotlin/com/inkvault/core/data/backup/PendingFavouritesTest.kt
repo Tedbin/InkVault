@@ -67,7 +67,7 @@ class PendingFavouritesTest : BackupFixture() {
         assertEquals(RestoreResult.Complete(1, favourites = 1), first)
         assertEquals(old, settings.pendingFavourites())
         assertEquals(RestoreResult.Complete(0), repository.restore(BackupWriter.write(data).inputStream(), 20))
-        val settingsOnly = BackupData("test", preferences = mapOf("true_black" to false))
+        val settingsOnly = BackupData("test", preferences = mapOf("true_black" to true))
         assertEquals(RestoreResult.Complete(0, settingsChanged = true),
             repository.restore(BackupWriter.write(settingsOnly).inputStream(), 30))
         assertEquals(MAX_PENDING_FAVOURITES, settings.pendingFavourites().size)
