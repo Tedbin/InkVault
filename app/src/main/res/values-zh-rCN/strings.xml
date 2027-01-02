@@ -1,6 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">InkVault</string>
+    <string name="app_name">墨璃</string>
+    <string name="nav_home">首页</string>
+    <string name="nav_shelf">书架</string>
+    <string name="nav_browse">浏览</string>
+    <string name="nav_settings">设置</string>
+    <string name="nav_favorites">收藏</string>
+    <string name="nav_history">历史</string>
+    <string name="nav_remote">远程</string>
+    <string name="nav_more">更多</string>
     <string name="open_book">打开漫画</string>
     <string name="end_finished">已读完</string>
     <string name="end_next_is">下一本：%1$s</string>
@@ -12,7 +20,7 @@
     <string name="onboarding_tagline">每一格，\n锐利如初。</string>
     <string name="onboarding_welcome_body">轻快极简的漫画、PDF 与 EPUB 阅读器，支持纯黑 OLED 主题与 GPU 渲染。</string>
     <string name="onboarding_folders_title">你的漫画存放在哪里？</string>
-    <string name="onboarding_folders_body">选择一个文件夹，InkVault 会自动扫描其中的内容并在新增文件时同步更新，可添加多个文件夹。</string>
+    <string name="onboarding_folders_body">选择一个文件夹，墨璃会自动扫描其中的内容并在新增文件时同步更新，可添加多个文件夹。</string>
     <string name="onboarding_add_folder">添加文件夹</string>
     <plurals name="onboarding_folders_added">
         <item quantity="other">已添加 %1$d 个文件夹</item>

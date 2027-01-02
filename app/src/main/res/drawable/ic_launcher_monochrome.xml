@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Android 13+ Material You monochrome themed icon: minimalist open comic book silhouette
+  with subtle manga panel cutouts on the left page, strictly inside the 66dp adaptive safe zone.
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#FFFFFF"
+        android:fillType="evenOdd"
+        android:pathData="M54,41 C47,36 37,35 30,37 A3,3 0 0 0 28,40 V68 A3,3 0 0 0 31,71 C38,69 47,70 54,75 C61,70 70,69 77,71 A3,3 0 0 0 80,68 V40 A3,3 0 0 0 78,37 C71,35 61,36 54,41 Z
+            M34,42 L48,43.5 L48,52 L34,50.5 Z
+            M34,54 L42,55 L42,64.5 L34,63.5 Z
+            M44.5,55.2 L50,55.8 L50,65.5 L44.5,64.8 Z
+            M56.5,43.5 C62,40.5 68.5,39.8 74.5,41 V65.5 C68.5,64.3 62,65 56.5,68 Z" />
+</vector>

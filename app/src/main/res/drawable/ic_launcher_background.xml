@@ -1,5 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Full-bleed black: the launcher's mask decides the shape. -->
+<!-- Nocturne Glass twilight indigo gradient matching the launcher foreground seamlessly. -->
 <shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
-    <solid android:color="#FF000000" />
+    <gradient
+        android:angle="225"
+        android:startColor="#FF1B1630"
+        android:centerColor="#FF090C14"
+        android:endColor="#FF10203A"
+        android:type="linear" />
 </shape>
