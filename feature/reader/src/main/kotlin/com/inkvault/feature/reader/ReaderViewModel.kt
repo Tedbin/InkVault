@@ -386,7 +386,8 @@ class ReaderViewModel internal constructor(
         // The activity starts opening a launch Uri in onCreate, before the reader composes, and the
         // reader then asks for the same Uri. That second call must join the open in flight, not
         // cancel and restart it — a restart would throw away the head start it exists to give.
-        if (openingUri == uri.toString() && openJob?.isActive == true) return
+        // Password retries for the same Uri must never be swallowed by this join guard.
+        if (password == null && openingUri == uri.toString() && openJob?.isActive == true) return
         openingUri = uri.toString()
         // Cancel any in-flight open so a rapid book switch cannot land stale state.
         openJob?.cancel()
@@ -413,13 +414,13 @@ class ReaderViewModel internal constructor(
         _failedPages.value = emptySet()
         _failedPageReasons.value = emptyMap()
         _ui.value = ReaderUiState(loading = true)
-        openJob = viewModelScope.launch {
-            launch(Dispatchers.IO) {
-                val snap = runCatching { snapshots.loadForUri(uri.toString()) }.getOrNull()
-                if (snap != null && generation == openGeneration.get() && !reopenBaseReady) {
-                    _reopenSnapshot.value = snap
-                }
+        viewModelScope.launch(Dispatchers.IO) {
+            val snap = runCatching { snapshots.loadForUri(uri.toString()) }.getOrNull()
+            if (snap != null && generation == openGeneration.get() && !reopenBaseReady) {
+                _reopenSnapshot.value = snap
             }
+        }
+        openJob = viewModelScope.launch {
             // Apply the user's cache-size setting before the book opens, and keep applying it
             // for the rest of this scope (see cacheSizeJob's own KDoc for why a mid-book change
             // still has to land).
