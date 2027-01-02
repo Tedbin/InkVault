@@ -41,6 +41,11 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.res.stringResource
+import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.RoundedCornerShape
+import com.inkvault.core.ui.InkDefaults
+import com.inkvault.core.ui.InkRadius
+import com.inkvault.core.ui.LocalInkGlass
 import com.inkvault.core.ui.Motion
 
 
@@ -60,9 +65,10 @@ internal fun BookCover(
     book: LibraryBookUi,
     modifier: Modifier = Modifier,
     aspect: Float = COVER_ASPECT,
-    shape: Shape = MaterialTheme.shapes.small,
+    shape: Shape = RoundedCornerShape(InkRadius.Poster),
 ) {
     val covers = LocalBookCovers.current
+    val glass = LocalInkGlass.current
     // The width comes from onSizeChanged rather than BoxWithConstraints: that subcomposes every
     // card, and a library screen full of them cost ~77 ms of layout on the frame it came back.
     var widthPx by remember { mutableIntStateOf(0) }
@@ -70,7 +76,8 @@ internal fun BookCover(
         modifier
             .aspectRatio(aspect)
             .clip(shape)
-            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+            .background(glass.coverPlaceholderFill)
+            .border(InkDefaults.HairlineWidth, glass.coverRim, shape)
             .onSizeChanged { widthPx = it.width },
     ) {
         // Drawn first and always: the art fades in over it when it arrives, and a book with no

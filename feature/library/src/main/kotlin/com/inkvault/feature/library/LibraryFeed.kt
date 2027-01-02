@@ -1,5 +1,6 @@
 package com.inkvault.feature.library
 
+import com.inkvault.core.data.StoredRemoteArrival
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
 
@@ -83,6 +84,12 @@ internal interface LibraryFeed {
 
     /** Favorited SMB directories surfaced in unified Favorites (#51). */
     fun observeFavoriteFolders(): Flow<List<FavoriteFolderUi>> = flowOf(emptyList())
+
+    /** Newly added files detected inside watched remote folders after baseline capture. */
+    fun observeRemoteArrivals(): Flow<List<StoredRemoteArrival>> = flowOf(emptyList())
+
+    /** Book identities (`BookIdentity.of(name, size)`) that already have reading progress. */
+    fun observeProgressKeys(): Flow<Set<String>> = flowOf(emptySet())
 
     suspend fun unpinRemoteFolder(serverId: String, path: String) = Unit
 

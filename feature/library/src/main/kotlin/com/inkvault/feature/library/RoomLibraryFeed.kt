@@ -9,15 +9,19 @@ import com.inkvault.core.data.PageViewDao
 import com.inkvault.core.data.ProgressDao
 import com.inkvault.core.data.ReadingProgress
 import com.inkvault.core.data.RemoteFolderBookmarksStore
+import com.inkvault.core.data.RemoteFolderSnapshotStore
 import com.inkvault.core.data.RemoteServerDao
+import com.inkvault.core.data.RemoteUnreadSyncEngine
 import com.inkvault.core.data.StorageLocationDao
 import com.inkvault.core.data.StorageLocationEntity
+import com.inkvault.core.data.StoredRemoteArrival
 import com.inkvault.core.data.settings.AppPrefs
 import com.inkvault.core.data.settings.AppPrefsSource
 import com.inkvault.core.scan.LibraryChange
 import com.inkvault.model.IssueNumber
 import com.inkvault.model.ParsedName
 import dagger.Binds
+import dagger.BindsOptionalOf
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -51,6 +55,7 @@ internal class RoomLibraryFeed private constructor(
     private val remoteServerDao: RemoteServerDao?,
     private val folderBookmarks: RemoteFolderBookmarksStore?,
     private val storageLocationDao: StorageLocationDao?,
+    private val folderSnapshots: RemoteFolderSnapshotStore?,
     @Suppress("UNUSED_PARAMETER") internalTag: Unit,
 ) : LibraryFeed {
 
@@ -63,9 +68,10 @@ internal class RoomLibraryFeed private constructor(
         remoteServerDao: RemoteServerDao,
         folderBookmarks: RemoteFolderBookmarksStore,
         storageLocationDao: StorageLocationDao,
+        folderSnapshots: RemoteFolderSnapshotStore,
     ) : this(
         repository, progressDao, reading, pageViews, appPrefsSource,
-        remoteServerDao, folderBookmarks, storageLocationDao, Unit,
+        remoteServerDao, folderBookmarks, storageLocationDao, folderSnapshots, Unit,
     )
 
     internal constructor(
@@ -75,7 +81,7 @@ internal class RoomLibraryFeed private constructor(
         pageViews: PageViewDao,
         appPrefsSource: AppPrefsSource,
         remoteServerDao: RemoteServerDao? = null,
-    ) : this(repository, progressDao, reading, pageViews, appPrefsSource, remoteServerDao, null, null, Unit)
+    ) : this(repository, progressDao, reading, pageViews, appPrefsSource, remoteServerDao, null, null, null, Unit)
 
     override val capabilities = LibraryCapabilities(
         canFavorite = true,
@@ -169,6 +175,12 @@ internal class RoomLibraryFeed private constructor(
     override suspend fun removeFavoriteFolder(serverId: String, path: String) {
         folderBookmarks?.removeFavorite(serverId, path)
     }
+
+    override fun observeRemoteArrivals(): Flow<List<StoredRemoteArrival>> =
+        folderSnapshots?.observeNewArrivals() ?: flowOf(emptyList())
+
+    override fun observeProgressKeys(): Flow<Set<String>> =
+        progressDao.observeAll().map { rows -> rows.mapTo(HashSet(rows.size)) { it.bookId } }
 
     override fun observeBooks(): Flow<List<LibraryBookUi>> =
         combine(
@@ -345,6 +357,9 @@ internal abstract class LibraryFeedModule {
      */
     @Binds
     abstract fun bindLibraryFeed(impl: RoomLibraryFeed): LibraryFeed
+
+    @BindsOptionalOf
+    abstract fun bindRemoteUnreadSyncEngine(): RemoteUnreadSyncEngine
 
     companion object {
         /**

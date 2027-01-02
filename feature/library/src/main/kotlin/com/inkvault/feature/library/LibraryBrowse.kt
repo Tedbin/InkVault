@@ -26,13 +26,15 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.outlined.CalendarToday
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -44,7 +46,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.inkvault.core.ui.A11y
 import com.inkvault.core.ui.AbsxSignalDot
-import com.inkvault.core.ui.Ink
+import com.inkvault.core.ui.GlassProgressBar
+import com.inkvault.core.ui.GlassSectionHeader
+import com.inkvault.core.ui.GlassSegmentedBar
+import com.inkvault.core.ui.GlassSurface
+import com.inkvault.core.ui.InkDefaults
+import com.inkvault.core.ui.InkRadius
+import com.inkvault.core.ui.LocalInkGlass
 import com.inkvault.core.ui.rememberHaptics
 import com.inkvault.core.ui.tabular
 
@@ -86,7 +94,7 @@ internal fun shouldShowContinueStrip(
  * Recent uses compact horizontal list cards (2:3 cover thumbnail + metadata + progress + Continue
  * button) so 5-6 recently read titles fit comfortably on screen without oversized single-card bloat.
  */
-@Suppress("LongMethod", "CyclomaticComplexMethod")
+@Suppress("LongMethod", "CyclomaticComplexMethod", "LongParameterList")
 @Composable
 internal fun LibraryPane(
     state: LibraryUiState,
@@ -95,10 +103,11 @@ internal fun LibraryPane(
     modifier: Modifier = Modifier,
     onSeeAll: () -> Unit = {},
     onOpenSeries: ((String) -> Unit)? = null,
+    onOpenAllFavorites: () -> Unit = {},
+    onShelfGroupModeChange: (ShelfGroupMode) -> Unit = {},
+    onToggleFavoriteBook: ((String, Boolean) -> Unit)? = null,
+    onMarkBookRead: ((String, Boolean) -> Unit)? = null,
     onOpenRemoteFolder: (serverId: String, path: String) -> Unit = { _, _ -> },
-    onUnpinFolder: (serverId: String, path: String) -> Unit = { _, _ -> },
-    onRenamePinnedFolder: (serverId: String, path: String, newAlias: String) -> Unit = { _, _, _ -> },
-    onToggleMountPinnedFolder: (serverId: String, path: String, label: String) -> Unit = { _, _, _ -> },
     onRemoveFavoriteFolder: (serverId: String, path: String) -> Unit = { _, _ -> },
 ) {
     val books = if (state.section == HomeSection.FAVORITES &&
@@ -116,13 +125,8 @@ internal fun LibraryPane(
     } else {
         emptyList()
     }
-    val showPinnedStrip = state.showPinnedFolders &&
-        state.section == HomeSection.COMICS &&
-        state.query.isBlank() &&
-        !state.selectionActive &&
-        onOpenSeries != null &&
-        state.pinnedFolders.isNotEmpty()
     val browsingComics = state.section == HomeSection.COMICS && state.query.isBlank() && onOpenSeries != null
+    val showHomeFavorites = browsingComics && !state.selectionActive
     val showContinue = shouldShowContinueStrip(
         section = state.section,
         query = state.query,
@@ -132,6 +136,15 @@ internal fun LibraryPane(
         enabledInSettings = state.showContinueReading,
     )
     val continueReading = if (showContinue) state.allBooks.continueReadingBooks() else emptyList()
+    val favoriteBooks = if (showHomeFavorites) state.allBooks.filter { it.isFavorite } else emptyList()
+    val shelfBooks = if (browsingComics) {
+        when (state.shelfGroupMode) {
+            ShelfGroupMode.UNREAD -> books.filter { it.readState == ReadState.UNREAD }
+            ShelfGroupMode.COLLECTIONS, ShelfGroupMode.ALL -> books
+        }
+    } else {
+        books
+    }
     val padding = PaddingValues(
         start = Space.Edge,
         end = Space.Edge,
@@ -147,10 +160,17 @@ internal fun LibraryPane(
         ) {
             groups.forEach { group ->
                 item(key = "recency_${group.bucket.name}") {
-                    RecencyGroupHeader(group.bucket)
+                    RecencyGroupHeader(group.bucket, count = group.books.size)
                 }
                 items(group.books, key = { it.path }) { book ->
-                    RecentBookRow(book, book.path in state.selected, context)
+                    RecentBookRow(
+                        book = book,
+                        isSelected = book.path in state.selected,
+                        context = context,
+                        onToggleFavorite = onToggleFavoriteBook?.let { cb -> { cb(book.path, book.isFavorite) } },
+                        onMarkFinished = onMarkBookRead?.let { cb -> { cb(book.path, true) } },
+                        onRemoveFromHistory = onMarkBookRead?.let { cb -> { cb(book.path, false) } },
+                    )
                 }
             }
         }
@@ -162,20 +182,34 @@ internal fun LibraryPane(
             horizontalArrangement = Arrangement.spacedBy(Space.Row),
             verticalArrangement = Arrangement.spacedBy(Space.Row),
         ) {
-            // Series stack on the Comics tab while browsing; a search or an open series lists issues.
-            val entries = if (browsingComics) {
-                books.stacked()
-            } else {
-                books.map { ShelfEntry.One(it) }
+            val entries = when {
+                browsingComics && state.shelfGroupMode == ShelfGroupMode.COLLECTIONS ->
+                    shelfBooks.groupedIntoCollections()
+                browsingComics -> shelfBooks.map { ShelfEntry.One(it) }
+                else -> shelfBooks.map { ShelfEntry.One(it) }
             }
-            if (showPinnedStrip) {
-                item(key = "pinned_folders", span = { GridItemSpan(maxLineSpan) }) {
-                    PinnedFoldersStrip(
-                        folders = state.pinnedFolders,
+            if (continueReading.isNotEmpty()) {
+                item(key = "continue_reading", span = { GridItemSpan(maxLineSpan) }) {
+                    ContinueReadingStrip(continueReading, context, onSeeAll, Modifier)
+                }
+            }
+            if (showHomeFavorites) {
+                item(key = "home_favorites", span = { GridItemSpan(maxLineSpan) }) {
+                    HomeFavoritesSection(
+                        pinnedFolders = if (state.showPinnedFolders) state.pinnedFolders else emptyList(),
+                        favoriteFolders = state.favoriteFolders,
+                        favoriteBooks = favoriteBooks,
                         onOpenFolder = onOpenRemoteFolder,
-                        onUnpin = onUnpinFolder,
-                        onRename = onRenamePinnedFolder,
-                        onToggleMount = onToggleMountPinnedFolder,
+                        onOpenBook = context.onOpen,
+                        onOpenAllFavorites = onOpenAllFavorites,
+                    )
+                }
+            }
+            if (browsingComics && !state.selectionActive) {
+                item(key = "shelf_mode_bar", span = { GridItemSpan(maxLineSpan) }) {
+                    ShelfOrganizationHeader(
+                        mode = state.shelfGroupMode,
+                        onSelect = onShelfGroupModeChange,
                     )
                 }
             }
@@ -192,7 +226,12 @@ internal fun LibraryPane(
                     )
                 }
             }
-            gridContent(state, entries, context, continueReading, onSeeAll, onOpenSeries ?: {})
+            items(entries, key = { it.key }) { entry ->
+                when (entry) {
+                    is ShelfEntry.One -> CoverCard(entry.book, entry.book.path in state.selected, context, Modifier)
+                    is ShelfEntry.Stack -> SeriesCard(entry, onOpenSeries ?: {}, Modifier)
+                }
+            }
         }
     } else {
         LazyColumn(
@@ -200,14 +239,28 @@ internal fun LibraryPane(
             contentPadding = padding,
             verticalArrangement = Arrangement.spacedBy(Space.Gap),
         ) {
-            if (showPinnedStrip) {
-                item(key = "pinned_folders") {
-                    PinnedFoldersStrip(
-                        folders = state.pinnedFolders,
+            if (continueReading.isNotEmpty()) {
+                item(key = "continue_reading") {
+                    ContinueReadingStrip(continueReading, context, onSeeAll, Modifier.fillMaxWidth())
+                }
+            }
+            if (showHomeFavorites) {
+                item(key = "home_favorites") {
+                    HomeFavoritesSection(
+                        pinnedFolders = if (state.showPinnedFolders) state.pinnedFolders else emptyList(),
+                        favoriteFolders = state.favoriteFolders,
+                        favoriteBooks = favoriteBooks,
                         onOpenFolder = onOpenRemoteFolder,
-                        onUnpin = onUnpinFolder,
-                        onRename = onRenamePinnedFolder,
-                        onToggleMount = onToggleMountPinnedFolder,
+                        onOpenBook = context.onOpen,
+                        onOpenAllFavorites = onOpenAllFavorites,
+                    )
+                }
+            }
+            if (browsingComics && !state.selectionActive) {
+                item(key = "shelf_mode_bar") {
+                    ShelfOrganizationHeader(
+                        mode = state.shelfGroupMode,
+                        onSelect = onShelfGroupModeChange,
                     )
                 }
             }
@@ -220,76 +273,85 @@ internal fun LibraryPane(
                     )
                 }
             }
-            listContent(state, books, context, continueReading, onSeeAll)
+            items(shelfBooks, key = { it.path }) { book -> BookRow(state, book, context, Modifier) }
         }
     }
 }
 
-private fun LazyGridScope.gridContent(
-    state: LibraryUiState,
-    entries: List<ShelfEntry>,
-    context: RowContext,
-    continueReading: List<LibraryBookUi>,
-    onSeeAll: () -> Unit,
-    onOpenSeries: (String) -> Unit,
+@Composable
+private fun ShelfOrganizationHeader(
+    mode: ShelfGroupMode,
+    onSelect: (ShelfGroupMode) -> Unit,
 ) {
-    if (continueReading.isNotEmpty()) {
-        item(key = "continue_reading", span = { GridItemSpan(maxLineSpan) }) {
-            ContinueReadingStrip(continueReading, context, onSeeAll, Modifier)
-        }
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        GlassSectionHeader(title = stringResource(R.string.library_shelf_section_title))
+        GlassSegmentedBar(
+            options = ShelfGroupMode.entries,
+            selected = mode,
+            labelOf = { option ->
+                when (option) {
+                    ShelfGroupMode.COLLECTIONS -> stringResource(R.string.library_group_collections)
+                    ShelfGroupMode.UNREAD -> stringResource(R.string.library_group_unread)
+                    ShelfGroupMode.ALL -> stringResource(R.string.library_group_all)
+                }
+            },
+            onSelect = onSelect,
+        )
     }
-    items(entries, key = { it.key }) { entry ->
-        when (entry) {
-            is ShelfEntry.One -> CoverCard(entry.book, entry.book.path in state.selected, context, Modifier)
-            is ShelfEntry.Stack -> SeriesCard(entry, onOpenSeries, Modifier)
-        }
-    }
-}
-
-private fun LazyListScope.listContent(
-    state: LibraryUiState,
-    books: List<LibraryBookUi>,
-    context: RowContext,
-    continueReading: List<LibraryBookUi>,
-    onSeeAll: () -> Unit,
-) {
-    if (continueReading.isNotEmpty()) {
-        item(key = "continue_reading") {
-            ContinueReadingStrip(continueReading, context, onSeeAll, Modifier.fillMaxWidth())
-        }
-    }
-    items(books, key = { it.path }) { book -> BookRow(state, book, context, Modifier) }
 }
 
 /**
- * The grid card: the cover large and rounded, then title, size, a format pill and the date — the
- * facts a shelf of files needs, in the order the eye wants them.
+ * Poster-first grid card: borderless 10dp rounded 2:3 cover floating cleanly on the atmospheric
+ * backdrop, sleek 3dp progress bar underneath, and lightweight caption below.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun CoverCard(book: LibraryBookUi, isSelected: Boolean, context: RowContext, modifier: Modifier) {
-    SelectableSurface(book, isSelected, context, modifier) {
-        Column {
-            Box {
-                BookCover(book, Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium)
-                if (book.readState == ReadState.UNREAD) NewBadge(Modifier.align(Alignment.TopStart))
-                book.sourceSignal()?.let { signal ->
-                    Surface(
-                        color = Ink.ScrimSolid,
-                        shape = CircleShape,
-                        border = BorderStroke(1.dp, Ink.Hairline),
-                        modifier = Modifier.align(Alignment.TopEnd).padding(Space.Gap),
-                    ) {
-                        Box(Modifier.padding(5.dp)) {
-                            AbsxSignalDot(kind = signal, description = book.signalDescription())
-                        }
+    val glass = LocalInkGlass.current
+    val haptics = rememberHaptics()
+    val label = book.accessibilityLabel(isSelected, context.selectionActive)
+    val coverShape = RoundedCornerShape(InkRadius.Poster)
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(coverShape)
+            .combinedClickable(
+                onClick = {
+                    if (context.selectionActive) context.onToggleSelection(book.path) else context.onOpen(book)
+                },
+                onLongClick = {
+                    haptics.confirm()
+                    context.onToggleSelection(book.path)
+                },
+            )
+            .clearAndSetSemantics { contentDescription = label },
+    ) {
+        Box {
+            BookCover(book, Modifier.fillMaxWidth(), shape = coverShape)
+            if (book.readState == ReadState.UNREAD) {
+                UnreadDotBadge(Modifier.align(Alignment.TopStart))
+            }
+            book.sourceSignal()?.let { signal ->
+                Surface(
+                    color = glass.elevatedFill,
+                    shape = CircleShape,
+                    border = BorderStroke(InkDefaults.HairlineWidth, glass.elevatedBorder),
+                    modifier = Modifier.align(Alignment.TopEnd).padding(6.dp),
+                ) {
+                    Box(Modifier.padding(4.dp)) {
+                        AbsxSignalDot(kind = signal, description = book.signalDescription())
                     }
                 }
-                SelectedMark(isSelected)
             }
-            book.progressFraction?.let { ReadingProgress(it, Modifier.padding(horizontal = Space.Gap)) }
-            // A wall of covers past a few columns: a card that narrow wrapped its title a letter
-            // to a line and stood its format pill on end. The cover (and its progress) is the card.
-            if (context.columns < COVERS_ONLY_FROM) CardFooter(book, compact = context.columns >= COMPACT_FROM)
+            SelectedMark(isSelected)
+        }
+        book.progressFraction?.let { fraction ->
+            if (fraction > 0f) {
+                ReadingProgress(fraction, Modifier.padding(top = 6.dp))
+            }
+        }
+        if (context.columns < COVERS_ONLY_FROM) {
+            CardFooter(book, compact = context.columns >= COMPACT_FROM)
         }
     }
 }
@@ -363,10 +425,10 @@ private fun DetailedBookContent(book: LibraryBookUi, modifier: Modifier) {
 
 @Composable
 internal fun ReadingProgress(fraction: Float, modifier: Modifier = Modifier) {
-    LinearProgressIndicator(
-        progress = { fraction },
-        trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-        modifier = modifier.fillMaxWidth().padding(top = Space.Tight),
+    GlassProgressBar(
+        progress = fraction,
+        height = 3.dp,
+        modifier = modifier,
     )
 }
 
@@ -378,23 +440,20 @@ internal fun ReadingProgress(fraction: Float, modifier: Modifier = Modifier) {
 @Composable
 internal fun BoxScope.SelectedMark(selected: Boolean) {
     if (!selected) return
+    val glass = LocalInkGlass.current
     Box(
         Modifier
             .matchParentSize()
-            .clip(MaterialTheme.shapes.medium)
+            .clip(RoundedCornerShape(InkRadius.Poster))
             .background(MaterialTheme.colorScheme.scrim.copy(alpha = SCRIM_ALPHA)),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(Icons.Filled.CheckCircle, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+        Icon(Icons.Filled.CheckCircle, contentDescription = null, tint = glass.accentIce)
     }
 }
 
 /**
- * Tap and long-press behaviour shared by every card and row.
- *
- * Long-press starts selection; once it has started a plain tap toggles instead of opening. That
- * is the convention every file manager uses, and the only way to extend a selection without
- * hunting for a checkbox.
+ * Tap and long-press behaviour shared by every list card and history row.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -407,13 +466,13 @@ internal fun SelectableSurface(
 ) {
     val label = book.accessibilityLabel(isSelected, context.selectionActive)
     val haptics = rememberHaptics()
-    val container = with(MaterialTheme.colorScheme) { if (isSelected) surfaceContainerHighest else surfaceContainerLow }
-    Surface(
-        color = container,
-        shape = MaterialTheme.shapes.large,
+    val shape = RoundedCornerShape(InkRadius.Card)
+    GlassSurface(
+        shape = shape,
+        selected = isSelected,
         modifier = modifier
             .fillMaxWidth()
-            .clip(MaterialTheme.shapes.large)
+            .clip(shape)
             .combinedClickable(
                 onClick = {
                     if (context.selectionActive) context.onToggleSelection(book.path) else context.onOpen(book)
@@ -423,41 +482,43 @@ internal fun SelectableSurface(
                     context.onToggleSelection(book.path)
                 },
             )
-            // One spoken label per card: unlabelled, TalkBack reads six text nodes one swipe at a
-            // time and never announces the selected state at all.
             .clearAndSetSemantics { contentDescription = label },
         content = content,
     )
 }
 
-/** A small solid tag on a comic that has never been opened. */
+/** Restrained luminous unread dot inside a frosted ring, replacing the bulky NEW sticker. */
 @Composable
-private fun NewBadge(modifier: Modifier) {
+private fun UnreadDotBadge(modifier: Modifier) {
+    val glass = LocalInkGlass.current
     Surface(
-        shape = MaterialTheme.shapes.extraSmall,
-        color = MaterialTheme.colorScheme.inverseSurface,
-        contentColor = MaterialTheme.colorScheme.inverseOnSurface,
-        modifier = modifier.padding(Space.Gap),
+        shape = CircleShape,
+        color = glass.elevatedFill,
+        border = BorderStroke(InkDefaults.HairlineWidth, glass.elevatedBorder),
+        modifier = modifier.padding(6.dp),
     ) {
-        Text(
-            stringResource(R.string.library_badge_new).uppercase(),
-            style = MaterialTheme.typography.labelSmall,
-            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+        Box(
+            modifier = Modifier
+                .padding(4.dp)
+                .size(6.dp)
+                .clip(CircleShape)
+                .background(glass.accentIce),
         )
     }
 }
 
 @Composable
-private fun RecencyGroupHeader(bucket: RecencyBucket) {
+private fun RecencyGroupHeader(bucket: RecencyBucket, count: Int) {
     val labelRes = when (bucket) {
         RecencyBucket.TODAY -> R.string.library_recency_today
         RecencyBucket.THIS_WEEK -> R.string.library_recency_this_week
         RecencyBucket.EARLIER -> R.string.library_recency_earlier
     }
-    Text(
-        text = stringResource(labelRes),
-        style = MaterialTheme.typography.labelLarge,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(top = Space.Tight, bottom = 2.dp),
+    GlassSectionHeader(
+        title = stringResource(labelRes),
+        count = count,
+        icon = Icons.Outlined.CalendarToday,
+        showRule = true,
+        modifier = Modifier.padding(top = 6.dp, bottom = 2.dp),
     )
 }

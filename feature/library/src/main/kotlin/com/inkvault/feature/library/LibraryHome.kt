@@ -24,6 +24,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
+import com.inkvault.core.ui.GlassCircleBadge
+import com.inkvault.core.ui.LocalInkGlass
 
 /**
  * The words for a notice.
@@ -107,13 +109,12 @@ internal fun LibraryEmptyState(
         verticalArrangement = Arrangement.spacedBy(Space.Row, Alignment.CenterVertically),
     ) {
         if (reason == LibraryEmptyReason.SCANNING) {
-            CircularProgressIndicator()
+            CircularProgressIndicator(color = LocalInkGlass.current.accentIce)
         } else {
-            Icon(
-                section.icon(selected = false),
-                contentDescription = null,
+            GlassCircleBadge(
+                icon = section.icon(selected = false),
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(EmptyIconSize),
+                size = EmptyBadgeSize,
             )
         }
         Text(
@@ -183,4 +184,4 @@ internal fun HomeSection.icon(selected: Boolean): ImageVector = when (this) {
     HomeSection.FAVORITES -> if (selected) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder
 }
 
-private val EmptyIconSize = 64.dp
+private val EmptyBadgeSize = 56.dp

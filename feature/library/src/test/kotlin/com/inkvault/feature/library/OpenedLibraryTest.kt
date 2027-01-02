@@ -1,5 +1,7 @@
 package com.inkvault.feature.library
 
+import com.inkvault.model.BookIdentity
+
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.inkvault.core.data.InkVaultDatabase
@@ -96,6 +98,25 @@ class OpenedLibraryTest {
         db.bookFactsDao().updatePageCount(book.path, 42)
         val refreshed = awaitBooks(vm) { it.singleOrNull()?.pageCount == 42 }
         assertEquals(42, refreshed.visibleBooks.single().pageCount)
+    }
+
+    @Test fun `in-progress remote PDF appears in Continue reading`() = runTest(main.dispatcher) {
+        val pdf = book.copy(
+            path = "inkvault-remote://srv1/Manga/002.pdf",
+            contentKey = BookIdentity.of("002.pdf", 8192L),
+            fileName = "002.pdf",
+            format = "pdf",
+            sizeBytes = 8192L,
+            sourceType = "SMB",
+            serverId = "srv1",
+            remotePath = "/Manga/002.pdf",
+        )
+        db.libraryDao().upsertAll(listOf(pdf))
+        db.progressDao().recordOpened(pdf.contentKey, 288, 200)
+        val ui = feed().observeBooks().first().single()
+        assertEquals("pdf", ui.format)
+        assertEquals(ReadState.IN_PROGRESS, ui.readState)
+        assertEquals(listOf(ui), listOf(ui).continueReadingBooks())
     }
 
     @Test fun `search cards refresh counts without adding other search matches`() = runTest(main.dispatcher) {

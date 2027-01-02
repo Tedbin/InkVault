@@ -50,8 +50,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.inkvault.core.ui.A11y
-import com.inkvault.core.ui.Ink
+import com.inkvault.core.ui.GlassCircleBadge
+import com.inkvault.core.ui.GlassSurface
 import com.inkvault.core.ui.InkDefaults
+import com.inkvault.core.ui.InkRadius
+import com.inkvault.core.ui.LocalInkGlass
 import com.inkvault.core.ui.rememberHaptics
 
 /**
@@ -91,12 +94,10 @@ internal fun PinnedFoldersStrip(
         ) {
             items(folders, key = { "${it.serverId}:${it.path}" }) { folder ->
                 var menuOpen by remember(folder.serverId, folder.path) { mutableStateOf(false) }
-                val shape = RoundedCornerShape(InkDefaults.CompactCardCornerRadius)
+                val shape = RoundedCornerShape(InkRadius.Control)
                 Box {
-                    Surface(
-                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    GlassSurface(
                         shape = shape,
-                        border = InkDefaults.cardBorder(),
                         modifier = Modifier
                             .heightIn(min = A11y.MinTouchTarget)
                             .widthIn(min = 128.dp, max = 210.dp)
@@ -294,26 +295,34 @@ internal fun FavoriteRemoteFolderRow(
     onRemove: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val shape = RoundedCornerShape(InkDefaults.CompactCardCornerRadius)
-    Surface(
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
+    val glass = LocalInkGlass.current
+    val shape = RoundedCornerShape(InkRadius.Card)
+    val safeServerLabel = folder.serverLabel.takeUnless {
+        it.isBlank() || RAW_SERVER_UUID_REGEX.matches(it.trim())
+    } ?: stringResource(R.string.library_source_nas_default)
+    val subtitle = if (folder.path.isNotBlank() && folder.path != "/") {
+        "$safeServerLabel · ${folder.path}"
+    } else {
+        safeServerLabel
+    }
+    GlassSurface(
         shape = shape,
-        border = InkDefaults.cardBorder(),
-        onClick = onOpen,
-        modifier = modifier.fillMaxWidth().heightIn(min = 60.dp),
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(min = 64.dp)
+            .clip(shape)
+            .combinedClickable(onClick = onOpen),
     ) {
         Row(
-            modifier = Modifier.padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+            modifier = Modifier.padding(start = 14.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(
-                imageVector = Icons.Rounded.Folder,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(28.dp),
+            GlassCircleBadge(
+                icon = Icons.Rounded.Folder,
+                tint = glass.accentIce,
             )
             Spacer(Modifier.width(12.dp))
-            Column(modifier = Modifier.weight(1f)) {
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
                     text = folder.displayName,
                     style = MaterialTheme.typography.titleSmall,
@@ -332,9 +341,9 @@ internal fun FavoriteRemoteFolderRow(
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(12.dp),
                     )
-                    // i18n-ignore: server label and relative path
+                    // i18n-ignore: sanitized server label and relative path
                     Text(
-                        text = "${folder.serverLabel} · ${folder.path}",
+                        text = subtitle,
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
@@ -349,9 +358,13 @@ internal fun FavoriteRemoteFolderRow(
                 Icon(
                     imageVector = Icons.Filled.Favorite,
                     contentDescription = stringResource(R.string.library_favorites_remove_folder),
-                    tint = Ink.Accent,
+                    tint = glass.accentIce,
                 )
             }
         }
     }
 }
+
+private val RAW_SERVER_UUID_REGEX = Regex(
+    "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+)

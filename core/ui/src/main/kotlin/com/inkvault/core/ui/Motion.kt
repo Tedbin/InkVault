@@ -1,10 +1,18 @@
 package com.inkvault.core.ui
 
+import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 
 /**
  * One motion vocabulary, so every moving thing in the app agrees on how things move
@@ -31,12 +39,16 @@ object Motion {
     const val SHARED_AXIS_ENTER_FADE_MS = 180
     const val LONG_MS = 320
 
+    /** How far an underlying screen shifts during a slide-over transition (1/4 of screen width). */
+    const val PARALLAX_DIVISOR = 4
+
     /** How far a screen travels on a shared-axis transition, as a fraction of its width. */
     const val SHARED_AXIS_FRACTION = 10
 
-    /** Subtle scale target for Material 3 predictive-back popExitTransition (#25/#27). */
-    const val PREDICTIVE_BACK_SCALE = 0.90f
-    const val OVERLAY_BACK_SCALE = 0.92f
+    /** Unified scale target for all screen & overlay exit animations (including predictive back). */
+    const val SCREEN_EXIT_SCALE = 0.92f
+    const val PREDICTIVE_BACK_SCALE = SCREEN_EXIT_SCALE
+    const val OVERLAY_BACK_SCALE = SCREEN_EXIT_SCALE
 
     /** How much a pressed control gives: enough to feel, not enough to read as a layout jump. */
     const val PRESS_SCALE = 0.96f
@@ -53,6 +65,48 @@ object Motion {
         easing = Emphasized,
     )
 
+    /**
+     * Canonical opaque horizontal slide-over enter transition shared by NavHost destinations
+     * and in-screen drill-down (e.g. SMB subdirectories). No semi-transparent crossfade, so
+     * two text lists never ghost or overlap mid-transition.
+     */
+    fun screenEnter(forward: Boolean = true): EnterTransition = if (forward) {
+        slideInHorizontally(sharedAxisSlide()) { w -> w }
+    } else {
+        slideInHorizontally(sharedAxisSlide()) { w -> -w / PARALLAX_DIVISOR }
+    }
+
+    /**
+     * Canonical opaque horizontal slide-over exit transition shared by NavHost destinations,
+     * OverlaySheet, and in-screen drill-down so every exit in the app looks and feels identical.
+     */
+    fun screenExit(forward: Boolean = true): ExitTransition = if (forward) {
+        slideOutHorizontally(sharedAxisSlide()) { w -> -w / PARALLAX_DIVISOR }
+    } else {
+        slideOutHorizontally(sharedAxisSlide()) { w -> w }
+    }
+
+    /**
+     * Non-overlapping Shared-Axis X transition for transparent in-screen drill-down
+     * (SMB subdirectories & Settings categories): exiting list fades completely out in 80 ms
+     * before entering list fades in, preventing any text/card ghosting over [InkBackdrop].
+     */
+    fun directoryTransition(forward: Boolean = true): ContentTransform {
+        val enter = fadeIn(sharedAxisFadeIn()) + slideInHorizontally(
+            tween(
+                durationMillis = SHARED_AXIS_ENTER_FADE_MS,
+                delayMillis = SHARED_AXIS_ENTER_DELAY_MS,
+                easing = Emphasized,
+            ),
+        ) { w -> if (forward) w / DIRECTORY_SHIFT_DIVISOR else -w / DIRECTORY_SHIFT_DIVISOR }
+        val exit = fadeOut(sharedAxisFadeOut()) + slideOutHorizontally(
+            tween(durationMillis = SHARED_AXIS_EXIT_FADE_MS, easing = EmphasizedAccelerate),
+        ) { w -> if (forward) -w / DIRECTORY_SHIFT_DIVISOR else w / DIRECTORY_SHIFT_DIVISOR }
+        return enter togetherWith exit
+    }
+
     /** Critically damped and stiff: a control settles at once, with no wobble to wait out. */
     fun <T> press() = spring<T>(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessHigh)
+
+    private const val DIRECTORY_SHIFT_DIVISOR = 16
 }

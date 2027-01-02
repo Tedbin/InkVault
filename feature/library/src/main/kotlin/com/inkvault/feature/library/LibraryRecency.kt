@@ -11,9 +11,9 @@ internal enum class RecencyBucket { TODAY, THIS_WEEK, EARLIER }
 /** A non-empty recency section for the Recent tab (#33). */
 internal data class RecencyGroup(val bucket: RecencyBucket, val books: List<LibraryBookUi>)
 
-/** The same ongoing comic selection for every library layout, including page-one openings. */
+/** The same ongoing selection for every library layout, including PDFs, EPUBs, and page-one openings. */
 internal fun List<LibraryBookUi>.continueReadingBooks(): List<LibraryBookUi> =
-    filter { !it.isBook && it.readState == ReadState.IN_PROGRESS }
+    filter { it.readState == ReadState.IN_PROGRESS }
         .sortedByDescending { it.lastReadAt ?: 0L }
         .take(CONTINUE_LIMIT)
 

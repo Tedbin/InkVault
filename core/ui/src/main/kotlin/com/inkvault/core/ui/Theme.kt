@@ -3,6 +3,7 @@ package com.inkvault.core.ui
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.ripple.RippleAlpha
 import androidx.compose.material3.ButtonColors
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CheckboxColors
@@ -10,8 +11,10 @@ import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.LocalRippleConfiguration
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.RippleConfiguration
 import androidx.compose.material3.SelectableChipColors
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.TextFieldColors
@@ -23,6 +26,7 @@ import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
@@ -76,41 +80,42 @@ internal val InkLightColorScheme: ColorScheme = lightColorScheme(
 )
 
 /**
- * Graphite Dark palette (UI_DESIGN_SPEC §2.1).
+ * Nocturne Glass dark palette (default dark theme).
+ * Deep twilight navy-indigo canvas paired with frosted glass tokens in [NocturneGlassPalette].
  */
 internal val InkDarkColorScheme: ColorScheme = darkColorScheme(
-    primary = Color(0xFF60A5FA),
+    primary = Color(0xFF93C5FD),
     onPrimary = Color(0xFF08162B),
-    primaryContainer = Color(0xFF172554),
-    onPrimaryContainer = Color(0xFFBFDBFE),
+    primaryContainer = Color(0xFF1A2A4A),
+    onPrimaryContainer = Color(0xFFD6E6FF),
     secondary = Color(0xFFCBD5E1),
-    onSecondary = Color(0xFF111317),
-    secondaryContainer = Color(0xFF242830),
-    onSecondaryContainer = Color(0xFFF2F3F5),
+    onSecondary = Color(0xFF0F131C),
+    secondaryContainer = Color(0xFF1D2333),
+    onSecondaryContainer = Color(0xFFF0F3FA),
     tertiary = Color(0xFFFBBF24),
     onTertiary = Color(0xFF1C1404),
     tertiaryContainer = Color(0xFF3B2908),
     onTertiaryContainer = Color(0xFFFDE68A),
-    background = Color(0xFF101113),
-    onBackground = Color(0xFFF2F3F5),
-    surface = Color(0xFF101113),
-    onSurface = Color(0xFFF2F3F5),
-    surfaceVariant = Color(0xFF23262C),
-    onSurfaceVariant = Color(0xFF969AA4),
+    background = Color(0xFF090C14),
+    onBackground = Color(0xFFF0F3FA),
+    surface = Color(0xFF090C14),
+    onSurface = Color(0xFFF0F3FA),
+    surfaceVariant = Color(0xFF1A2030),
+    onSurfaceVariant = Color(0xFF9AA3B5),
     surfaceTint = Color.Transparent,
-    surfaceContainerLowest = Color(0xFF0B0C0E),
-    surfaceContainerLow = Color(0xFF16181C),
-    surfaceContainer = Color(0xFF1C1F24),
-    surfaceContainerHigh = Color(0xFF242830),
-    surfaceContainerHighest = Color(0xFF2D323C),
-    outline = Color(0xFF3B404B),
-    outlineVariant = Color(0xFF232730),
+    surfaceContainerLowest = Color(0xFF06080E),
+    surfaceContainerLow = Color(0xFF101420),
+    surfaceContainer = Color(0xFF161B2A),
+    surfaceContainerHigh = Color(0xFF1D2436),
+    surfaceContainerHighest = Color(0xFF262E44),
+    outline = Color(0xFF3B445C),
+    outlineVariant = Color(0xFF22293C),
     error = Color(0xFFF87171),
     onError = Color(0xFF2B0909),
     errorContainer = Color(0xFF450A0A),
     onErrorContainer = Color(0xFFFECACA),
-    inverseSurface = Color(0xFFF2F3F5),
-    inverseOnSurface = Color(0xFF101113),
+    inverseSurface = Color(0xFFF0F3FA),
+    inverseOnSurface = Color(0xFF090C14),
     inversePrimary = Color(0xFF1D4ED8),
     scrim = Color(0xA6000000),
 )
@@ -307,7 +312,7 @@ private val InkTypography = Typography(
     displayMedium = type(Body, FontWeight.SemiBold, 36, 44, -0.02),
     displaySmall = type(Body, FontWeight.SemiBold, 30, 36, -0.02),
     headlineLarge = type(Body, FontWeight.SemiBold, 30, 36, -0.02),
-    headlineMedium = type(Body, FontWeight.SemiBold, 26, 32, -0.02),
+    headlineMedium = type(Body, FontWeight.Medium, 26, 32, -0.02),
     headlineSmall = type(Body, FontWeight.SemiBold, 22, 28, -0.015),
     titleLarge = type(Body, FontWeight.SemiBold, 20, 26, -0.01),
     titleMedium = type(Body, FontWeight.SemiBold, 16, 22, -0.01),
@@ -329,11 +334,12 @@ private val InkShapes = Shapes(
     extraLarge = RoundedCornerShape(28.dp),
 )
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun InkVaultTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
     dynamicColor: Boolean = false,
-    trueBlack: Boolean = true,
+    trueBlack: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     val context = LocalContext.current
@@ -352,5 +358,24 @@ fun InkVaultTheme(
             surfaceContainerLowest = Ink.Black,
         )
     }
-    MaterialTheme(colorScheme = scheme, typography = InkTypography, shapes = InkShapes, content = content)
+    val glass = when {
+        !darkTheme -> WarmPaperGlassPalette
+        trueBlack -> TrueBlackGlassPalette
+        else -> NocturneGlassPalette
+    }
+    val softRipple = RippleConfiguration(
+        color = if (darkTheme) Color.White else Color(0xFF161A26),
+        rippleAlpha = RippleAlpha(
+            draggedAlpha = 0.05f,
+            focusedAlpha = 0.04f,
+            hoveredAlpha = 0.03f,
+            pressedAlpha = 0.045f,
+        ),
+    )
+    CompositionLocalProvider(
+        LocalInkGlass provides glass,
+        LocalRippleConfiguration provides softRipple,
+    ) {
+        MaterialTheme(colorScheme = scheme, typography = InkTypography, shapes = InkShapes, content = content)
+    }
 }

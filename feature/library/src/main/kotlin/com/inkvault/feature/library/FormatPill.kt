@@ -1,28 +1,31 @@
 package com.inkvault.feature.library
 
-import com.inkvault.core.data.FOLDER_FORMAT
-import androidx.compose.ui.res.stringResource
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import com.inkvault.core.data.FOLDER_FORMAT
+import com.inkvault.core.ui.InkDefaults
+import com.inkvault.core.ui.LocalInkGlass
 import com.inkvault.core.ui.tabular
 
 /**
- * The format as a solid pill (".CBR", ".PDF") with the date at the far end. The pill is the
- * brightest thing on a card after the cover, so a shelf of mixed formats reads at a glance.
- * A book whose format is not known yet (scanned before the column existed) shows only the date.
+ * Lightweight translucent glass format tag paired with the date for detailed list views.
+ * Replaces the high-contrast black/white inverted capsule that clashed in light and dark themes.
  */
 @Composable
 internal fun FormatAndDate(book: LibraryBookUi, modifier: Modifier = Modifier) {
+    val glass = LocalInkGlass.current
     Row(
         modifier = modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -30,19 +33,19 @@ internal fun FormatAndDate(book: LibraryBookUi, modifier: Modifier = Modifier) {
     ) {
         if (book.format.isNotEmpty()) {
             Surface(
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.inverseSurface,
-                contentColor = MaterialTheme.colorScheme.inverseOnSurface,
+                shape = RoundedCornerShape(6.dp),
+                color = glass.pillFill,
+                contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                border = BorderStroke(InkDefaults.HairlineWidth, glass.cardBorder),
             ) {
                 Text(
                     if (book.format == FOLDER_FORMAT) {
                         stringResource(R.string.library_format_folder)
                     } else {
-                        // Comic or text, an EPUB is an EPUB to the person holding it.
                         stringResource(R.string.library_format_pill, book.format.substringBefore('-').uppercase())
                     },
-                    style = MaterialTheme.typography.labelMedium,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                    style = MaterialTheme.typography.labelSmall.tabular(),
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
                 )
             }
         }

@@ -7,10 +7,15 @@ import com.inkvault.core.scan.LibraryWatcher
 import android.util.Log
 import com.inkvault.core.scan.SortKey
 import com.inkvault.core.data.LibraryRepository
+import com.inkvault.core.data.RemoteUnreadSyncEngine
 import com.inkvault.core.data.ScanStatus
+import com.inkvault.core.data.WatchedFolderKey
+import com.inkvault.core.data.attributeToDeepestWatchedFolder
+import com.inkvault.core.data.normalizeRemoteFolderPath
 import com.inkvault.core.data.runCatchingCancellable
 import com.inkvault.core.data.settings.AppPrefsSource
 import dagger.hilt.android.lifecycle.HiltViewModel
+import java.util.Optional
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
@@ -60,6 +65,7 @@ internal class LibraryViewModel @Inject constructor(
     // Last, with a default, so callers that never care about scans (every test but one) stay as
     // they were. Hilt ignores the default and injects the app's one ScanStatus.
     private val scanStatus: ScanStatus = ScanStatus(),
+    private val remoteUnreadSync: Optional<RemoteUnreadSyncEngine> = Optional.empty(),
 ) : ViewModel() {
 
     private val _ui = MutableStateFlow(LibraryUiState.Initial.copy(capabilities = feed.capabilities))
@@ -110,6 +116,60 @@ internal class LibraryViewModel @Inject constructor(
         viewModelScope.launch {
             feed.observeFavoriteFolders().collect { favFolders ->
                 _ui.update { it.copy(favoriteFolders = favFolders) }
+            }
+        }
+        viewModelScope.launch {
+            combine(
+                feed.observeRemoteArrivals(),
+                feed.observeProgressKeys(),
+                feed.observePinnedFolders(),
+                feed.observeFavoriteFolders(),
+            ) { arrivals, progressKeys, pinned, favs ->
+                val mergedFolders = mergeQuickFolders(pinned, favs)
+                val watchedKeys = mergedFolders.map { WatchedFolderKey(it.serverId, it.path) }
+                val folderInfoByKey = mergedFolders.associateBy {
+                    it.serverId to normalizeRemoteFolderPath(it.path)
+                }
+                arrivals.mapNotNull { item ->
+                    if (item.contentKey in progressKeys) return@mapNotNull null
+                    val attr = attributeToDeepestWatchedFolder(item.serverId, item.path, watchedKeys)
+                        ?: return@mapNotNull null
+                    val info = folderInfoByKey[attr.serverId to attr.normalizedPath]
+                    val ext = item.name.substringAfterLast('.', "").lowercase()
+                    RemoteArrivalUi(
+                        serverId = item.serverId,
+                        path = item.path,
+                        readerUri = item.readerUri,
+                        contentKey = item.contentKey,
+                        displayName = RoomLibraryFeed.stripKnownContainerExtension(item.name),
+                        format = ext,
+                        sizeBytes = item.sizeBytes,
+                        discoveredAtMs = item.discoveredAtMs,
+                        folderPath = attr.normalizedPath,
+                        folderLabel = info?.displayName
+                            ?: attr.normalizedPath.substringAfterLast('/').ifEmpty { "/" },
+                        serverLabel = info?.serverLabel.orEmpty(),
+                    )
+                }
+            }.collect { mapped ->
+                _ui.update { state ->
+                    val validKeys = mapped.mapTo(HashSet()) { it.folderKey }
+                    val keptFilter = state.selectedArrivalFolderKey?.takeIf { it in validKeys }
+                    state.copy(
+                        remoteArrivals = mapped,
+                        selectedArrivalFolderKey = keptFilter,
+                    )
+                }
+            }
+        }
+        remoteUnreadSync.orElse(null)?.let { engine ->
+            viewModelScope.launch {
+                engine.state.collect { syncState ->
+                    _ui.update { it.copy(unreadSync = syncState) }
+                }
+            }
+            viewModelScope.launch {
+                runCatchingCancellable { engine.refreshIfStale(force = false) }
             }
         }
         viewModelScope.launch {
@@ -217,6 +277,59 @@ internal class LibraryViewModel @Inject constructor(
 
     fun onFavoriteTypeFilterChange(filter: FavoriteTypeFilter) =
         _ui.update { it.copy(favoriteTypeFilter = filter) }
+
+    fun onShelfGroupModeChange(mode: ShelfGroupMode) =
+        _ui.update { it.copy(shelfGroupMode = mode) }
+
+    fun onRefreshRemoteUpdates(force: Boolean = true) {
+        val engine = remoteUnreadSync.orElse(null) ?: return
+        viewModelScope.launch {
+            runCatchingCancellable { engine.refreshIfStale(force = force) }
+        }
+    }
+
+    fun onSelectArrivalFolder(folderKey: String?) {
+        _ui.update { it.copy(selectedArrivalFolderKey = folderKey) }
+    }
+
+    fun onDismissArrival(serverId: String, path: String) {
+        val engine = remoteUnreadSync.orElse(null) ?: return
+        viewModelScope.launch {
+            runCatchingCancellable { engine.dismissArrival(serverId, path) }
+        }
+    }
+
+    fun onDismissAllArrivals() {
+        val engine = remoteUnreadSync.orElse(null) ?: return
+        viewModelScope.launch {
+            runCatchingCancellable { engine.dismissAllArrivals() }
+        }
+    }
+
+    fun onToggleFavoriteBook(path: String, currentlyFavorite: Boolean) {
+        viewModelScope.launch {
+            runCatchingCancellable { feed.setFavorite(setOf(path), favorite = !currentlyFavorite) }
+        }
+    }
+
+    fun onMarkBookRead(path: String, read: Boolean) {
+        viewModelScope.launch {
+            runCatchingCancellable { feed.setRead(setOf(path), read = read) }
+        }
+    }
+
+    fun onClearHistory(finishedOnly: Boolean) {
+        val targets = everything
+            .inSection(HomeSection.RECENT)
+            .filter { !finishedOnly || it.readState == ReadState.FINISHED }
+            .mapTo(LinkedHashSet()) { it.path }
+        if (targets.isEmpty()) return
+        viewModelScope.launch {
+            val notice = runCatchingCancellable { feed.setRead(targets, read = false) }
+                .getOrElse { LibraryNotice.BatchFailed }
+            _ui.update { it.copy(message = notice) }
+        }
+    }
 
     fun onUnpinFolder(serverId: String, path: String) {
         viewModelScope.launch { runCatchingCancellable { feed.unpinRemoteFolder(serverId, path) } }

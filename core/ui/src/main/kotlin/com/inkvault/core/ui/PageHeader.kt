@@ -1,7 +1,9 @@
 package com.inkvault.core.ui
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -12,6 +14,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
@@ -44,19 +48,35 @@ fun PageTitle(
 @Composable
 fun PageHeader(
     modifier: Modifier = Modifier,
+    showDivider: Boolean = false,
     navigation: @Composable () -> Unit = {},
     actions: @Composable RowScope.() -> Unit = {},
     title: @Composable () -> Unit,
 ) {
-    Row(
-        modifier = modifier.fillMaxWidth().height(HEADER_HEIGHT).padding(horizontal = 16.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        navigation()
-        Box(Modifier.weight(1f).padding(end = 8.dp), contentAlignment = Alignment.CenterStart) { title() }
-        actions()
+    val glass = LocalInkGlass.current
+    Column(modifier = modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier.fillMaxWidth().height(HEADER_HEIGHT).padding(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            navigation()
+            Box(Modifier.weight(1f).padding(end = 8.dp), contentAlignment = Alignment.CenterStart) { title() }
+            actions()
+        }
+        if (showDivider) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(InkDefaults.HairlineWidth)
+                    .background(
+                        Brush.horizontalGradient(
+                            colors = listOf(Color.Transparent, glass.divider, glass.divider, Color.Transparent),
+                        ),
+                    ),
+            )
+        }
     }
 }
 
-private val HEADER_HEIGHT = 56.dp
+private val HEADER_HEIGHT = 60.dp

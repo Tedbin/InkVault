@@ -19,7 +19,11 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.foundation.gestures.snapping.SnapPosition
 import com.inkvault.core.ui.AbsxHeroContinueCarousel
+import com.inkvault.core.ui.GlassSectionHeader
+import com.inkvault.core.ui.InkRadius
+import com.inkvault.core.ui.LocalInkGlass
 import com.inkvault.core.ui.rememberHaptics
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.compose.ui.semantics.semantics
@@ -81,25 +85,22 @@ internal fun ContinueReadingStrip(
     val shown = books.filter { isShown(it, hidden) }
     // Everything taken off: no header over an empty strip.
     if (shown.isEmpty()) return
-    Column(modifier.padding(bottom = Space.Row)) {
-        // One line on one baseline, flush with the grid's edges: a quiet label and a plain link.
-        // The TextButton's own padding pushed "See all" in from the edge and off the label's line.
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                stringResource(R.string.library_continue_reading).uppercase(),
-                style = MaterialTheme.typography.labelLarge.copy(letterSpacing = 1.2.sp),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.weight(1f),
-            )
-            Text(
-                stringResource(R.string.library_see_all),
-                style = MaterialTheme.typography.labelLarge,
-                modifier = Modifier
-                    .clip(CircleShape)
-                    .clickable(role = Role.Button, onClick = onSeeAll)
-                    .padding(vertical = Space.Gap, horizontal = Space.Tight),
-            )
-        }
+    Column(modifier.padding(bottom = Space.Row), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        val glass = LocalInkGlass.current
+        GlassSectionHeader(
+            title = stringResource(R.string.library_continue_reading),
+            trailing = {
+                Text(
+                    stringResource(R.string.library_see_all),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = glass.accentIce,
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .clickable(role = Role.Button, onClick = onSeeAll)
+                        .padding(vertical = Space.Tight, horizontal = Space.Gap),
+                )
+            },
+        )
         val booksByPath = remember(shown) { shown.associateBy { it.path } }
         val subtitles = shown.associate { book ->
             val progress = book.progressLabel() ?: book.positionLabel()
@@ -121,7 +122,7 @@ internal fun ContinueReadingStrip(
                 onItemClick = { item -> booksByPath[item.id]?.let(context.onOpen) },
             ) { item ->
                 val book = booksByPath[item.id] ?: return@AbsxHeroContinueCarousel
-                BookCover(book, Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.small)
+                BookCover(book, Modifier.fillMaxWidth(), shape = RoundedCornerShape(InkRadius.Poster))
             }
         }
     }

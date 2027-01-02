@@ -80,14 +80,17 @@ fun AbsxSignalDot(
     )
 }
 
-/** Low-contrast dark OLED shimmer surface (`#141414 <-> #1F1F1F`). */
+/** Theme-aware shimmer surface driven by [LocalInkGlass]. */
 @Composable
 fun AbsxShimmerPlaceholder(
     modifier: Modifier = Modifier,
 ) {
+    val glass = LocalInkGlass.current
+    val base = glass.cardFill
+    val highlight = glass.pillActiveFill
     Box(
         modifier = modifier.background(
-            Brush.linearGradient(listOf(Ink.ShimmerBase, Ink.ShimmerHighlight, Ink.ShimmerBase)),
+            Brush.linearGradient(listOf(base, highlight, base)),
         ),
     )
 }
@@ -126,8 +129,8 @@ fun AbsxNetworkRatePill(
 }
 
 /**
- * Unified 2:3 editorial cover card shared between `:feature:library` and `:feature:remote`.
- * Covers subscribe independently inside [coverContent] so one cover landing never recomposes a grid.
+ * Unified 2:3 poster cover card shared between `:feature:library` and `:feature:remote`.
+ * Adapts seamlessly across Nocturne Glass, True Black OLED, and Warm Paper light themes.
  */
 @Composable
 fun AbsxBookCard(
@@ -140,9 +143,11 @@ fun AbsxBookCard(
     modifier: Modifier = Modifier,
     coverContent: @Composable BoxScope.() -> Unit,
 ) {
+    val glass = LocalInkGlass.current
+    val coverShape = RoundedCornerShape(InkRadius.Poster)
     Column(
         modifier = modifier
-            .clip(RoundedCornerShape(10.dp))
+            .clip(coverShape)
             .clickable(onClick = onClick)
             .padding(bottom = 4.dp),
     ) {
@@ -150,9 +155,9 @@ fun AbsxBookCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(2f / 3f)
-                .clip(RoundedCornerShape(10.dp))
-                .background(Ink.Panel)
-                .border(1.dp, Ink.Hairline, RoundedCornerShape(10.dp)),
+                .clip(coverShape)
+                .background(glass.coverPlaceholderFill)
+                .border(InkDefaults.HairlineWidth, glass.coverRim, coverShape),
         ) {
             coverContent()
 
@@ -161,15 +166,15 @@ fun AbsxBookCard(
                     modifier = Modifier
                         .align(Alignment.TopEnd)
                         .padding(6.dp),
-                    color = Ink.ScrimSolid,
+                    color = glass.elevatedFill,
                     shape = RoundedCornerShape(6.dp),
-                    border = BorderStroke(1.dp, Ink.Hairline),
+                    border = BorderStroke(InkDefaults.HairlineWidth, glass.elevatedBorder),
                 ) {
                     Text(
                         text = formatBadge,
                         style = MaterialTheme.typography.labelSmall.tabular(),
-                        color = Ink.Paper,
-                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp),
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                         maxLines = 1,
                     )
                 }
@@ -180,39 +185,26 @@ fun AbsxBookCard(
                     modifier = Modifier
                         .align(Alignment.TopStart)
                         .padding(6.dp),
-                    color = Ink.ScrimSolid,
+                    color = glass.elevatedFill,
                     shape = CircleShape,
-                    border = BorderStroke(1.dp, Ink.Hairline),
+                    border = BorderStroke(InkDefaults.HairlineWidth, glass.elevatedBorder),
                 ) {
                     Box(modifier = Modifier.padding(4.dp)) {
                         AbsxSignalDot(kind = signal)
                     }
                 }
             }
+        }
 
-            if (progressFraction != null && progressFraction > 0f) {
-                val clamped = progressFraction.coerceIn(0f, 1f)
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.BottomStart)
-                        .fillMaxWidth()
-                        .height(2.dp)
-                        .background(Ink.ScrimSolid),
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth(clamped)
-                            .height(2.dp)
-                            .background(Ink.Accent),
-                    )
-                }
-            }
+        if (progressFraction != null && progressFraction > 0f) {
+            Spacer(Modifier.height(6.dp))
+            GlassProgressBar(progress = progressFraction, height = 3.dp)
         }
 
         Spacer(Modifier.height(6.dp))
         Text(
             text = title,
-            style = MaterialTheme.typography.bodySmall,
+            style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onBackground,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
@@ -229,7 +221,7 @@ fun AbsxBookCard(
     }
 }
 
-/** Unified list row with guaranteed `>= 48dp` touch target and tabular metadata. */
+/** Unified glass list row with guaranteed `>= 48dp` touch target and tabular metadata. */
 @Composable
 fun AbsxBookRow(
     title: String,
@@ -240,22 +232,20 @@ fun AbsxBookRow(
     leading: @Composable (() -> Unit)? = null,
     trailing: @Composable (() -> Unit)? = null,
 ) {
-    Surface(
+    GlassSurface(
         modifier = modifier
             .fillMaxWidth()
-            .heightIn(min = 56.dp)
+            .heightIn(min = 60.dp)
+            .clip(RoundedCornerShape(InkRadius.Card))
             .clickable(onClick = onClick),
-        color = Ink.Panel,
-        shape = RoundedCornerShape(10.dp),
-        border = BorderStroke(1.dp, Ink.Hairline),
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             leading?.invoke()
-            Column(modifier = Modifier.weight(1f)) {
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -265,7 +255,7 @@ fun AbsxBookRow(
                     }
                     Text(
                         text = title,
-                        style = MaterialTheme.typography.bodyMedium,
+                        style = MaterialTheme.typography.titleSmall,
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -315,8 +305,8 @@ data class AbsxHeroItem(
 )
 
 /**
- * Immersive continue-reading hero carousel with static deterministic Ambient Cover Glow
- * (`alpha = 0.16` radial wash feathered into `#000000`).
+ * Versa-inspired vertical glass-framed poster carousel for Continue Reading.
+ * 100% theme-adaptive via [LocalInkGlass] — zero hardcoded dark bricks in light mode.
  */
 @Composable
 fun AbsxHeroContinueCarousel(
@@ -326,52 +316,41 @@ fun AbsxHeroContinueCarousel(
     coverContent: @Composable BoxScope.(AbsxHeroItem) -> Unit,
 ) {
     if (items.isEmpty()) return
+    val glass = LocalInkGlass.current
     LazyRow(
         modifier = modifier.fillMaxWidth(),
         contentPadding = PaddingValues(horizontal = 16.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         items(items, key = { it.id }) { item ->
-            val shape = RoundedCornerShape(14.dp)
-            Box(
+            val cardShape = RoundedCornerShape(InkRadius.Card)
+            val coverShape = RoundedCornerShape(InkRadius.Poster)
+            GlassSurface(
+                shape = cardShape,
                 modifier = Modifier
-                    .width(292.dp)
-                    .heightIn(min = 128.dp)
-                    .clip(shape)
-                    .background(Ink.Panel)
-                    .background(
-                        Brush.radialGradient(
-                            colors = listOf(
-                                item.glowColor.copy(alpha = Ink.AmbientGlowAlpha),
-                                Ink.Black.copy(alpha = 0f),
-                            ),
-                        ),
-                    )
-                    .border(1.dp, Ink.Hairline, shape)
-                    .clickable { onItemClick(item) }
-                    .padding(12.dp),
+                    .width(142.dp)
+                    .clip(cardShape)
+                    .clickable { onItemClick(item) },
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                Column(
+                    modifier = Modifier.padding(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Box(
                         modifier = Modifier
-                            .width(68.dp)
+                            .fillMaxWidth()
                             .aspectRatio(2f / 3f)
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(Ink.PanelRaised)
-                            .border(1.dp, Ink.Hairline, RoundedCornerShape(8.dp)),
+                            .clip(coverShape)
+                            .background(glass.coverPlaceholderFill)
+                            .border(InkDefaults.HairlineWidth, glass.coverRim, coverShape),
                     ) {
                         coverContent(item)
                     }
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
+                    GlassProgressBar(progress = item.progressFraction, height = 3.dp)
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
                         ) {
                             if (item.signal != null) {
                                 AbsxSignalDot(kind = item.signal)
@@ -379,33 +358,18 @@ fun AbsxHeroContinueCarousel(
                             Text(
                                 text = item.title,
                                 style = MaterialTheme.typography.titleSmall,
-                                color = Ink.Paper,
-                                maxLines = 2,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
                         }
                         Text(
                             text = item.subtitle,
                             style = MaterialTheme.typography.labelSmall.tabular(),
-                            color = Ink.PaperDim,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
-                        Spacer(Modifier.height(4.dp))
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(3.dp)
-                                .clip(RoundedCornerShape(999.dp))
-                                .background(Ink.PanelHigh),
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth(item.progressFraction.coerceIn(0f, 1f))
-                                    .height(3.dp)
-                                    .background(Ink.Accent),
-                            )
-                        }
                     }
                 }
             }

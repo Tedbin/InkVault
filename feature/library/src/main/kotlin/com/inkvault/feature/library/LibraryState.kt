@@ -1,5 +1,6 @@
 package com.inkvault.feature.library
 
+import com.inkvault.core.data.RemoteUnreadSyncState
 import com.inkvault.core.scan.SortKey
 import com.inkvault.source.NaturalOrder
 
@@ -12,6 +13,9 @@ import com.inkvault.source.NaturalOrder
  */
 /** Reading-progress filter chip for library browsing (#41). */
 internal enum class ReadStatusFilter { ALL, UNREAD, READING, FINISHED }
+
+/** Scalable organization perspective for the Home shelf below Continue Reading & Favorites. */
+internal enum class ShelfGroupMode { COLLECTIONS, UNREAD, ALL }
 
 /** Item-type filter chips inside unified Favorites (#51). */
 internal enum class FavoriteTypeFilter { ALL, BOOKS, REMOTE_FOLDERS }
@@ -92,6 +96,14 @@ internal data class LibraryUiState(
     val favoriteFolders: List<FavoriteFolderUi> = emptyList(),
     /** Active type filter chip in unified Favorites (#51). */
     val favoriteTypeFilter: FavoriteTypeFilter = FavoriteTypeFilter.ALL,
+    /** Scalable organization perspective for the Home shelf (Collections / Unread / All). */
+    val shelfGroupMode: ShelfGroupMode = ShelfGroupMode.COLLECTIONS,
+    /** Newly added files detected inside watched remote folders (excluding already-read books). */
+    val remoteArrivals: List<RemoteArrivalUi> = emptyList(),
+    /** Live sync state of recursive watched-folder checking. */
+    val unreadSync: RemoteUnreadSyncState = RemoteUnreadSyncState(),
+    /** Optional watched-folder filter (`serverId:folderPath`) for the Home New Arrivals feed. */
+    val selectedArrivalFolderKey: String? = null,
 ) {
 
     val selectionActive: Boolean get() = selected.isNotEmpty()

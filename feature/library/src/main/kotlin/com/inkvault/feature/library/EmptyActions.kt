@@ -20,7 +20,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.shape.RoundedCornerShape
 import com.inkvault.core.ui.InkDefaults
+import com.inkvault.core.ui.InkRadius
+import com.inkvault.core.ui.LocalInkGlass
 
 /**
  * The buttons under an empty state: what would actually change it, and nothing else.
@@ -120,6 +124,8 @@ private fun EmptyButton(
     style: EmptyButtonStyle,
     onClick: () -> Unit,
 ) {
+    val glass = LocalInkGlass.current
+    val shape = RoundedCornerShape(InkRadius.Control)
     val modifier = Modifier.heightIn(min = BigButtonHeight)
     val padding = ButtonDefaults.ButtonWithIconContentPadding
     val content: @Composable () -> Unit = {
@@ -131,14 +137,22 @@ private fun EmptyButton(
         EmptyButtonStyle.PRIMARY -> Button(
             onClick = onClick,
             modifier = modifier,
-            colors = InkDefaults.filledButtonColors(),
+            shape = shape,
+            colors = ButtonDefaults.buttonColors(
+                containerColor = glass.ctaFill,
+                contentColor = glass.ctaContent,
+            ),
             contentPadding = padding,
         ) { content() }
         EmptyButtonStyle.OUTLINED -> OutlinedButton(
             onClick = onClick,
             modifier = modifier,
-            colors = InkDefaults.outlinedButtonColors(),
-            border = InkDefaults.outlinedButtonBorder(),
+            shape = shape,
+            colors = ButtonDefaults.outlinedButtonColors(
+                containerColor = glass.pillFill,
+                contentColor = androidx.compose.material3.MaterialTheme.colorScheme.onSurface,
+            ),
+            border = BorderStroke(InkDefaults.HairlineWidth, glass.cardBorder),
             contentPadding = padding,
         ) { content() }
         EmptyButtonStyle.TEXT -> TextButton(onClick, modifier) { content() }

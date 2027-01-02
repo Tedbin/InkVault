@@ -1,7 +1,10 @@
 package com.inkvault.feature.library
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -16,6 +19,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -29,6 +33,10 @@ import androidx.compose.ui.unit.dp
 import com.inkvault.core.ui.A11y
 import com.inkvault.core.ui.AbsxSignalDot
 import com.inkvault.core.ui.AbsxSignalKind
+import com.inkvault.core.ui.InkDefaults
+import com.inkvault.core.ui.InkRadius
+import com.inkvault.core.ui.LocalInkGlass
+import com.inkvault.core.ui.Motion
 import com.inkvault.core.ui.rememberHaptics
 import com.inkvault.core.ui.tabular
 
@@ -99,21 +107,40 @@ private fun SourceFilterChip(
     active: Boolean,
     onClick: () -> Unit,
 ) {
+    val glass = LocalInkGlass.current
     val colors = MaterialTheme.colorScheme
-    val shape = RoundedCornerShape(999.dp)
+    val shape = RoundedCornerShape(InkRadius.Control)
+    val bg by animateColorAsState(
+        targetValue = if (active) glass.pillActiveFill else glass.pillFill,
+        animationSpec = tween(Motion.CHROME_MS, easing = Motion.Emphasized),
+        label = "sourceChipBg",
+    )
+    val borderColor by animateColorAsState(
+        targetValue = if (active) glass.pillActiveBorder else glass.cardBorder,
+        animationSpec = tween(Motion.CHROME_MS, easing = Motion.Emphasized),
+        label = "sourceChipBorder",
+    )
+    val textColor by animateColorAsState(
+        targetValue = if (active) glass.accentIce else colors.onSurfaceVariant,
+        animationSpec = tween(Motion.CHROME_MS, easing = Motion.Emphasized),
+        label = "sourceChipText",
+    )
+    val interactionSource = remember { MutableInteractionSource() }
     Surface(
         modifier = Modifier
             .heightIn(min = A11y.MinTouchTarget)
             .widthIn(max = ChipMaxWidth)
             .clip(shape)
             .semantics { selected = active }
-            .clickable(role = Role.Tab, onClick = onClick),
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                role = Role.Tab,
+                onClick = onClick,
+            ),
         shape = shape,
-        color = if (active) colors.primaryContainer else colors.surfaceContainerLow,
-        border = BorderStroke(
-            width = 1.dp,
-            color = if (active) colors.primary.copy(alpha = 0.45f) else colors.outlineVariant,
-        ),
+        color = bg,
+        border = BorderStroke(InkDefaults.HairlineWidth, borderColor),
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
@@ -126,7 +153,7 @@ private fun SourceFilterChip(
             Text(
                 text = stringResource(R.string.library_source_filter_count, label, count),
                 style = MaterialTheme.typography.labelLarge.tabular(),
-                color = if (active) colors.onPrimaryContainer else colors.onSurfaceVariant,
+                color = textColor,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )

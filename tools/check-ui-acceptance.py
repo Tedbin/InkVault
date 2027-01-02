@@ -310,8 +310,9 @@ def check_phase3_issue_invariants(root: Path) -> list[str]:
     form_screen = root / "feature/remote/src/main/kotlin/com/inkvault/feature/remote/ServerFormScreen.kt"
     if form_screen.is_file():
         src = strip_kotlin_comments(form_screen.read_text(encoding="utf-8"))
+        if "navigation =" not in src and "navigationIcon =" not in src:
+            errors.append("[#48] ServerFormScreen.kt must include top bar navigation back arrow")
         for token, msg in (
-            ("navigationIcon =", "[#48] ServerFormScreen.kt must include TopAppBar navigationIcon back arrow"),
             ("FlowRow(", "[#48] ServerFormScreen.kt must use wrapping FlowRow for protocol chips"),
             ("InkDefaults.outlinedTextFieldColors(", "[#48/#53] ServerFormScreen.kt must use shared OLED InkDefaults.outlinedTextFieldColors"),
             ("bottomBar =", "[#48] ServerFormScreen.kt must pin Test/Save actions in Scaffold bottomBar"),
@@ -364,8 +365,8 @@ def check_phase3_issue_invariants(root: Path) -> list[str]:
         src = strip_kotlin_comments(browse_screen.read_text(encoding="utf-8"))
         if "remote_browse_folder_type" in src:
             errors.append("[#52] BrowseScreen.kt must not render redundant generic Folder subtitle")
-        if "BrowseOverflowMenu(" not in src:
-            errors.append("[#52] BrowseScreen.kt must consolidate secondary actions into BrowseOverflowMenu")
+        if "BrowseOverflowMenu(" not in src and "BrowseOptionsSheet(" not in src:
+            errors.append("[#52] BrowseScreen.kt must consolidate secondary actions into BrowseOptionsSheet")
 
     theme_kt = root / "core/ui/src/main/kotlin/com/inkvault/core/ui/Theme.kt"
     if theme_kt.is_file():

@@ -18,7 +18,7 @@ internal enum class BrowseLayout { SIMPLE_LIST, DETAILED_LIST, GRID }
  * The home tabs, in the order they matter: comics first (this is a comic reader), then what was
  * read lately and favourites, and documents — PDFs and text EPUBs — last (§5.1).
  */
-internal enum class HomeSection { COMICS, RECENT, FAVORITES }
+enum class HomeSection { COMICS, RECENT, FAVORITES }
 
 /** Which sort the browse views are under. [com.inkvault.core.scan.SortKey] names the field. */
 internal data class SortSpec(val key: com.inkvault.core.scan.SortKey, val ascending: Boolean)
@@ -147,3 +147,23 @@ internal data class FavoriteFolderUi(
     val displayName: String,
     val addedAtMs: Long = 0L,
 )
+
+/**
+ * A newly added file detected inside a baselined watched remote folder (or any of its
+ * subdirectories) that has neither been read nor dismissed.
+ */
+internal data class RemoteArrivalUi(
+    val serverId: String,
+    val path: String,
+    val readerUri: String,
+    val contentKey: String,
+    val displayName: String,
+    val format: String,
+    val sizeBytes: Long,
+    val discoveredAtMs: Long,
+    val folderPath: String,
+    val folderLabel: String,
+    val serverLabel: String,
+) {
+    val folderKey: String get() = "$serverId:$folderPath"
+}
