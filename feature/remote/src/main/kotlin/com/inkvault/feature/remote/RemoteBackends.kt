@@ -35,10 +35,9 @@ class SmbBookBackend @Inject constructor(
     constructor(secrets: SyncSecrets) : this(secrets, SmbSessionPool())
 
     fun transportFor(server: SmbServer, path: String): RangeTransport {
-        // Presence check only: the transport retrieves (and zeroes) its own copy later
-        // through smbStore, so this copy must not outlive the check. A live plaintext
-        // password with no bounded lifetime is exactly what a heap dump carries away.
-        if (!server.isGuest) {
+        // Presence check only when no pooled session exists yet: avoids repeating Keystore
+        // decryption 50x per directory during cover fetches while still failing fast on first connect.
+        if (!server.isGuest && !sessionPool.hasActiveSession(server.id)) {
             val password = secrets.loadSmbPassword(server.id)
                 ?: throw IOException("no SMB password for ${server.id}")
             password.fill(Char.MIN_VALUE)
@@ -57,9 +56,7 @@ class SmbBookBackend @Inject constructor(
      * cover fetches and book opens; closing the lease releases only the caller's reference.
      */
     fun listingTransport(server: SmbServer, shareOverride: String? = null): SmbTransport {
-        // Presence check only, same discipline as transportFor above: the transport pulls
-        // (and zeroes) its own copy later, so this copy dies with the check.
-        if (!server.isGuest) {
+        if (!server.isGuest && !sessionPool.hasActiveSession(server.id)) {
             val password = secrets.loadSmbPassword(server.id)
                 ?: throw IOException("no SMB password for ${server.id}")
             password.fill(Char.MIN_VALUE)

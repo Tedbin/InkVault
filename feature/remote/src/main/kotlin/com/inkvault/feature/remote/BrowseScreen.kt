@@ -5,8 +5,6 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
@@ -16,6 +14,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
@@ -37,15 +38,12 @@ import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.outlined.Sort
+import androidx.compose.material.icons.automirrored.outlined.ExitToApp
 import androidx.compose.material.icons.automirrored.outlined.ViewList
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.LibraryAddCheck
@@ -56,7 +54,7 @@ import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.LibraryAdd
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.rounded.Collections
 import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.CloudDownload
@@ -65,7 +63,6 @@ import androidx.compose.material.icons.rounded.MenuBook
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -73,8 +70,6 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -83,6 +78,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -90,10 +87,12 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -101,12 +100,27 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.inkvault.core.ui.AbsxShimmerPlaceholder
+import com.inkvault.core.ui.BreadcrumbItem
+import com.inkvault.core.ui.GlassBottomSheet
+import com.inkvault.core.ui.GlassChoicePill
+import com.inkvault.core.ui.GlassChoiceTile
+import com.inkvault.core.ui.GlassCircleBadge
+import com.inkvault.core.ui.GlassDivider
+import com.inkvault.core.ui.GlassGroupCard
+import com.inkvault.core.ui.GlassIconButton
+import com.inkvault.core.ui.GlassSurface
 import com.inkvault.core.ui.Ink
+import com.inkvault.core.ui.InkBackdrop
 import com.inkvault.core.ui.InkDefaults
+import com.inkvault.core.ui.InkRadius
+import com.inkvault.core.ui.LocalInkGlass
 import com.inkvault.core.ui.Motion
+import com.inkvault.core.ui.PageHeader
+import com.inkvault.core.ui.SmartBreadcrumbBar
 import com.inkvault.core.ui.tabular
 import com.inkvault.remote.core.encodeRemoteUri
 import com.inkvault.source.NaturalOrder
+import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -141,36 +155,22 @@ fun BrowseScreen(
     val offlineStates by viewModel.offlineStates.collectAsStateWithLifecycle()
     val folderItemCounts by viewModel.folderItemCounts.collectAsStateWithLifecycle()
     val upLabel = stringResource(R.string.remote_browse_up)
+    val closeLabel = stringResource(R.string.remote_browse_close)
 
-    // UI Spec §4.2: default to compact list view; users can toggle to separated folder + cover grid.
     var gridMode by rememberSaveable { mutableStateOf(false) }
     var sortMode by rememberSaveable { mutableStateOf(BrowseSort.NAME_ASC) }
     var searchActive by rememberSaveable { mutableStateOf(false) }
     var searchQuery by rememberSaveable { mutableStateOf("") }
-    var sortMenuOpen by remember { mutableStateOf(false) }
-    var overflowMenuOpen by remember { mutableStateOf(false) }
+    var optionsSheetOpen by rememberSaveable { mutableStateOf(false) }
     val listStates = remember { mutableMapOf<String, LazyListState>() }
     val gridStates = remember { mutableMapOf<String, LazyGridState>() }
-
-    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
-    val canvasColor = MaterialTheme.colorScheme.background
-    val topBarColor = MaterialTheme.colorScheme.surface
-    val hairlineColor = MaterialTheme.colorScheme.outlineVariant
 
     val currentPath = when (val s = state) {
         is BrowseState.Content -> s.path
         is BrowseState.Failed -> s.path
         BrowseState.Loading -> null
     }
-    var previousPath by remember { mutableStateOf<String?>(null) }
-    var navForward by remember { mutableStateOf(true) }
     LaunchedEffect(currentPath) {
-        if (currentPath != null && previousPath != null && currentPath != previousPath) {
-            val prevDepth = previousPath!!.trimEnd('/').count { it == '/' }
-            val nextDepth = currentPath.trimEnd('/').count { it == '/' }
-            navForward = nextDepth >= prevDepth
-        }
-        if (currentPath != null) previousPath = currentPath
         if (searchActive) {
             searchQuery = ""
             searchActive = false
@@ -189,29 +189,28 @@ fun BrowseScreen(
         }
     }
 
-    Scaffold(
-        containerColor = canvasColor,
-        topBar = {
-            Column {
-                TopAppBar(
-                    colors = InkDefaults.topAppBarColors(),
-                    title = {
-                        if (searchActive) {
-                            SearchInputField(
-                                query = searchQuery,
-                                onQueryChange = { searchQuery = it },
-                                placeholder = stringResource(R.string.remote_browse_search_hint),
-                            )
-                        } else {
-                            Text(
-                                text = titleFor(state),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                    },
-                    navigationIcon = {
-                        IconButton(
+    val searchLabel = stringResource(R.string.remote_browse_search)
+    val optionsLabel = stringResource(R.string.remote_browse_more)
+    val headerSummary = (state as? BrowseState.Content)?.let { content ->
+        val fCount = content.entries.count { it.isDirectory }
+        val bCount = content.entries.size - fCount
+        when {
+            fCount > 0 && bCount > 0 -> stringResource(R.string.remote_browse_summary_both, fCount, bCount)
+            fCount > 0 -> stringResource(R.string.remote_browse_summary_folders, fCount)
+            bCount > 0 -> stringResource(R.string.remote_browse_summary_books, bCount)
+            else -> null
+        }
+    }
+
+    InkBackdrop(modifier = Modifier.fillMaxSize()) {
+        Scaffold(
+            containerColor = Color.Transparent,
+            topBar = {
+                PageHeader(
+                    modifier = Modifier.statusBarsPadding(),
+                    showDivider = true,
+                    navigation = {
+                        GlassIconButton(
                             onClick = {
                                 if (searchActive) {
                                     searchQuery = ""
@@ -220,164 +219,183 @@ fun BrowseScreen(
                                     onBack()
                                 }
                             },
-                            modifier = Modifier.semantics { contentDescription = upLabel },
+                            contentDescription = upLabel,
                         ) {
                             Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null)
                         }
                     },
                     actions = {
                         if (searchActive) {
-                            if (searchQuery.isNotEmpty()) {
-                                IconButton(onClick = { searchQuery = "" }) {
-                                    Icon(Icons.Filled.Close, contentDescription = null)
-                                }
+                            GlassIconButton(
+                                onClick = {
+                                    if (searchQuery.isNotEmpty()) {
+                                        searchQuery = ""
+                                    } else {
+                                        searchActive = false
+                                    }
+                                },
+                                contentDescription = closeLabel,
+                            ) {
+                                Icon(Icons.Filled.Close, contentDescription = null)
                             }
                         } else {
-                            IconButton(onClick = { searchActive = true }) {
-                                Icon(
-                                    Icons.Outlined.Search,
-                                    contentDescription = stringResource(R.string.remote_browse_search),
-                                )
+                            GlassIconButton(
+                                onClick = { searchActive = true },
+                                contentDescription = searchLabel,
+                            ) {
+                                Icon(Icons.Outlined.Search, contentDescription = null)
                             }
-                            Box {
-                                IconButton(onClick = { sortMenuOpen = true }) {
-                                    Icon(
-                                        Icons.AutoMirrored.Outlined.Sort,
-                                        contentDescription = stringResource(R.string.remote_browse_sort),
-                                    )
-                                }
-                                SortDropdownMenu(
-                                    expanded = sortMenuOpen,
-                                    current = sortMode,
-                                    onSelect = { selected ->
-                                        sortMode = selected
-                                        sortMenuOpen = false
-                                        viewModel.setSortOrder(selected.order, selected.ascending)
-                                    },
-                                    onDismiss = { sortMenuOpen = false },
-                                )
-                            }
-                            Box {
-                                IconButton(onClick = { overflowMenuOpen = true }) {
-                                    Icon(
-                                        Icons.Filled.MoreVert,
-                                        contentDescription = stringResource(R.string.remote_browse_more),
-                                    )
-                                }
-                                BrowseOverflowMenu(
-                                    expanded = overflowMenuOpen,
-                                    gridMode = gridMode,
-                                    hasCurrentPath = currentPath != null,
-                                    isPinned = currentPath != null && currentPath in pinnedDirs,
-                                    isFavorited = currentPath != null && currentPath in favoriteDirs,
-                                    isMounted = currentPath != null && currentPath in mountedDirs,
-                                    onToggleView = {
-                                        overflowMenuOpen = false
-                                        gridMode = !gridMode
-                                    },
-                                    onTogglePin = {
-                                        overflowMenuOpen = false
-                                        viewModel.togglePinCurrent()
-                                    },
-                                    onToggleFavorite = {
-                                        overflowMenuOpen = false
-                                        viewModel.toggleFavoriteCurrent()
-                                    },
-                                    onToggleMount = {
-                                        overflowMenuOpen = false
-                                        viewModel.toggleMountCurrent()
-                                    },
-                                    onDismiss = { overflowMenuOpen = false },
-                                )
+                            GlassIconButton(
+                                onClick = { optionsSheetOpen = true },
+                                contentDescription = optionsLabel,
+                            ) {
+                                Icon(Icons.Outlined.Tune, contentDescription = null)
                             }
                         }
                     },
-                )
-                HorizontalDivider(thickness = 1.dp, color = hairlineColor)
-            }
-        },
-    ) { padding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(canvasColor)
-                .padding(padding),
-        ) {
-            if (state is BrowseState.Content) {
-                val content = state as BrowseState.Content
-                BreadcrumbBar(
-                    path = content.path,
-                    rootPath = content.rootPath,
-                    serverTitle = content.serverTitle,
-                    onSelectPath = viewModel::openDir,
-                )
-                if (pinnedDirs.isNotEmpty()) {
-                    PinnedFoldersRow(
-                        pinnedDirs = pinnedDirs.sorted(),
-                        currentPath = content.path,
+                ) {
+                    if (searchActive) {
+                        SearchInputField(
+                            query = searchQuery,
+                            onQueryChange = { searchQuery = it },
+                            placeholder = stringResource(R.string.remote_browse_search_hint),
+                        )
+                    } else {
+                        Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                            Text(
+                                text = serverTitleFor(state, viewModel.initialServerTitle),
+                                style = MaterialTheme.typography.titleLarge,
+                                color = MaterialTheme.colorScheme.onBackground,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            if (headerSummary != null) {
+                                Text(
+                                    text = headerSummary,
+                                    style = MaterialTheme.typography.labelSmall.tabular(),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+        ) { padding ->
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(padding),
+            ) {
+                if (state is BrowseState.Content) {
+                    val content = state as BrowseState.Content
+                    BreadcrumbBar(
+                        path = content.path,
+                        rootPath = content.rootPath,
+                        serverTitle = content.serverTitle,
                         onSelectPath = viewModel::openDir,
+                    )
+                    if (pinnedDirs.isNotEmpty()) {
+                        PinnedFoldersRow(
+                            pinnedDirs = pinnedDirs.sorted(),
+                            currentPath = content.path,
+                            onSelectPath = viewModel::openDir,
+                        )
+                    }
+                }
+                AnimatedContent(
+                    targetState = state,
+                    contentKey = { s ->
+                        when (s) {
+                            is BrowseState.Content -> "c:${s.path}"
+                            is BrowseState.Failed -> "f:${s.path}"
+                            BrowseState.Loading -> "loading"
+                        }
+                    },
+                    transitionSpec = {
+                        if (initialState is BrowseState.Loading || targetState is BrowseState.Loading) {
+                            fadeIn(Motion.tabCrossfade()) togetherWith fadeOut(Motion.tabCrossfade())
+                        } else {
+                            val forward = isForwardDirectoryTransition(initialState, targetState)
+                            Motion.directoryTransition(forward = forward)
+                        }
+                    },
+                    modifier = Modifier.weight(1f),
+                    label = "browseDirectory",
+                ) { shownState ->
+                    BrowseBody(
+                        state = shownState,
+                        covers = covers,
+                        listStates = listStates,
+                        gridStates = gridStates,
+                        gridMode = gridMode,
+                        sortMode = sortMode,
+                        searchQuery = searchQuery,
+                        onFolder = viewModel::openDir,
+                        onOpenScatterFolder = { path ->
+                            val folderEntry = RemoteEntry(
+                                name = path.substringAfterLast('/').ifEmpty { path },
+                                path = path,
+                                isDirectory = false,
+                                sizeBytes = 0L,
+                            )
+                            onOpenBook(viewModel.readerUriFor(folderEntry))
+                        },
+                        onBookTap = { entry, orderedBooks ->
+                            viewModel.onEntryTap(entry, onOpenBook, orderedBooks)
+                        },
+                        onRefresh = viewModel::refreshCurrent,
+                        onRetry = viewModel::retry,
+                        serverId = viewModel.serverId,
+                        offlineStates = offlineStates,
+                        pinnedDirs = pinnedDirs,
+                        favoriteDirs = favoriteDirs,
+                        mountedDirs = mountedDirs,
+                        folderItemCounts = folderItemCounts,
+                        onTogglePinFolder = viewModel::togglePinDir,
+                        onToggleFavoriteFolder = { entry -> viewModel.toggleFavoriteDir(entry.path, entry.name) },
+                        onToggleMountFolder = viewModel::toggleMountDir,
+                        onDownloadOffline = viewModel::queueOfflineDownload,
+                        onVisibleBooksChanged = viewModel::onVisibleBooksChanged,
+                        modifier = Modifier.fillMaxSize(),
                     )
                 }
             }
-            AnimatedContent(
-                targetState = state,
-                contentKey = { s ->
-                    when (s) {
-                        is BrowseState.Content -> "c:${s.path}"
-                        is BrowseState.Failed -> "f:${s.path}"
-                        BrowseState.Loading -> "loading"
-                    }
-                },
-                transitionSpec = {
-                    val dir = if (navForward) 1 else -1
-                    (slideInHorizontally(Motion.sharedAxisSlide()) { (it * DIR_ENTER_FRACTION * dir).toInt() } +
-                        fadeIn(Motion.sharedAxisFadeIn())) togetherWith
-                        (slideOutHorizontally(Motion.sharedAxisSlide()) { (-it * DIR_EXIT_FRACTION * dir).toInt() } +
-                            fadeOut(Motion.sharedAxisFadeOut()))
-                },
-                modifier = Modifier.weight(1f),
-                label = "browseDirectory",
-            ) { shownState ->
-                BrowseBody(
-                    state = shownState,
-                    covers = covers,
-                    listStates = listStates,
-                    gridStates = gridStates,
-                    gridMode = gridMode,
-                    sortMode = sortMode,
-                    searchQuery = searchQuery,
-                    onFolder = { path ->
-                        navForward = true
-                        viewModel.openDir(path)
-                    },
-                    onOpenScatterFolder = { path ->
-                        val folderEntry = RemoteEntry(
-                            name = path.substringAfterLast('/').ifEmpty { path },
-                            path = path,
-                            isDirectory = false,
-                            sizeBytes = 0L,
-                        )
-                        onOpenBook(viewModel.readerUriFor(folderEntry))
-                    },
-                    onBookTap = { entry, orderedBooks ->
-                        viewModel.onEntryTap(entry, onOpenBook, orderedBooks)
-                    },
-                    onRefresh = viewModel::refreshCurrent,
-                    onRetry = viewModel::retry,
-                    serverId = viewModel.serverId,
-                    offlineStates = offlineStates,
-                    pinnedDirs = pinnedDirs,
-                    favoriteDirs = favoriteDirs,
-                    mountedDirs = mountedDirs,
-                    folderItemCounts = folderItemCounts,
-                    onTogglePinFolder = viewModel::togglePinDir,
-                    onToggleFavoriteFolder = { entry -> viewModel.toggleFavoriteDir(entry.path, entry.name) },
-                    onToggleMountFolder = viewModel::toggleMountDir,
-                    onDownloadOffline = viewModel::queueOfflineDownload,
-                    modifier = Modifier.fillMaxSize(),
-                )
-            }
         }
+    }
+
+    if (optionsSheetOpen) {
+        BrowseOptionsSheet(
+            gridMode = gridMode,
+            sortMode = sortMode,
+            hasCurrentPath = currentPath != null,
+            isPinned = currentPath != null && currentPath in pinnedDirs,
+            isFavorited = currentPath != null && currentPath in favoriteDirs,
+            isMounted = currentPath != null && currentPath in mountedDirs,
+            onSetGridMode = { gridMode = it },
+            onSelectSort = { selected ->
+                sortMode = selected
+                viewModel.setSortOrder(selected.order, selected.ascending)
+            },
+            onTogglePin = {
+                optionsSheetOpen = false
+                viewModel.togglePinCurrent()
+            },
+            onToggleFavorite = {
+                optionsSheetOpen = false
+                viewModel.toggleFavoriteCurrent()
+            },
+            onToggleMount = {
+                optionsSheetOpen = false
+                viewModel.toggleMountCurrent()
+            },
+            onCloseBrowser = {
+                optionsSheetOpen = false
+                onBack()
+            },
+            onDismiss = { optionsSheetOpen = false },
+        )
     }
 }
 
@@ -411,15 +429,60 @@ private fun SearchInputField(
     )
 }
 
+@OptIn(ExperimentalLayoutApi::class)
+@Suppress("LongMethod", "LongParameterList")
 @Composable
-private fun SortDropdownMenu(
-    expanded: Boolean,
-    current: BrowseSort,
-    onSelect: (BrowseSort) -> Unit,
+private fun BrowseOptionsSheet(
+    gridMode: Boolean,
+    sortMode: BrowseSort,
+    hasCurrentPath: Boolean,
+    isPinned: Boolean,
+    isFavorited: Boolean,
+    isMounted: Boolean,
+    onSetGridMode: (Boolean) -> Unit,
+    onSelectSort: (BrowseSort) -> Unit,
+    onTogglePin: () -> Unit,
+    onToggleFavorite: () -> Unit,
+    onToggleMount: () -> Unit,
+    onCloseBrowser: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
-        val options = listOf(
+    val glass = LocalInkGlass.current
+    GlassBottomSheet(
+        onDismissRequest = onDismiss,
+        title = stringResource(R.string.remote_browse_options_title),
+    ) {
+        Text(
+            text = stringResource(R.string.remote_browse_options_view),
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            GlassChoiceTile(
+                icon = Icons.AutoMirrored.Outlined.ViewList,
+                label = stringResource(R.string.remote_browse_view_list),
+                selected = !gridMode,
+                onClick = { onSetGridMode(false) },
+                modifier = Modifier.weight(1f),
+            )
+            GlassChoiceTile(
+                icon = Icons.Outlined.GridView,
+                label = stringResource(R.string.remote_browse_view_grid),
+                selected = gridMode,
+                onClick = { onSetGridMode(true) },
+                modifier = Modifier.weight(1f),
+            )
+        }
+
+        Text(
+            text = stringResource(R.string.remote_browse_options_sort),
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        val sortOptions = listOf(
             BrowseSort.NAME_ASC to R.string.remote_browse_sort_name_asc,
             BrowseSort.NAME_DESC to R.string.remote_browse_sort_name_desc,
             BrowseSort.MTIME_DESC to R.string.remote_browse_sort_mtime_desc,
@@ -427,110 +490,91 @@ private fun SortDropdownMenu(
             BrowseSort.SIZE_DESC to R.string.remote_browse_sort_size_desc,
             BrowseSort.SIZE_ASC to R.string.remote_browse_sort_size_asc,
         )
-        options.forEach { (mode, labelRes) ->
-            DropdownMenuItem(
-                text = { Text(stringResource(labelRes)) },
-                trailingIcon = if (mode == current) {
-                    { Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(18.dp)) }
-                } else {
-                    null
-                },
-                onClick = { onSelect(mode) },
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            sortOptions.forEach { (mode, labelRes) ->
+                GlassChoicePill(
+                    label = stringResource(labelRes),
+                    selected = mode == sortMode,
+                    onClick = { onSelectSort(mode) },
+                )
+            }
+        }
+
+        if (hasCurrentPath) {
+            Text(
+                text = stringResource(R.string.remote_browse_options_folder),
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            GlassGroupCard {
+                BrowseSheetActionRow(
+                    icon = if (isPinned) Icons.Filled.PushPin else Icons.Outlined.PushPin,
+                    label = stringResource(if (isPinned) R.string.remote_unpin_folder else R.string.remote_pin_folder),
+                    active = isPinned,
+                    onClick = onTogglePin,
+                )
+                GlassDivider(startIndent = 52.dp)
+                BrowseSheetActionRow(
+                    icon = if (isFavorited) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
+                    label = stringResource(
+                        if (isFavorited) R.string.remote_unfavorite_folder else R.string.remote_favorite_folder,
+                    ),
+                    active = isFavorited,
+                    onClick = onToggleFavorite,
+                )
+                GlassDivider(startIndent = 52.dp)
+                BrowseSheetActionRow(
+                    icon = if (isMounted) Icons.Filled.LibraryAddCheck else Icons.Outlined.LibraryAdd,
+                    label = stringResource(
+                        if (isMounted) R.string.remote_unmount_folder else R.string.remote_mount_folder,
+                    ),
+                    active = isMounted,
+                    onClick = onToggleMount,
+                )
+                GlassDivider(startIndent = 52.dp)
+                BrowseSheetActionRow(
+                    icon = Icons.AutoMirrored.Outlined.ExitToApp,
+                    label = stringResource(R.string.remote_browse_close),
+                    active = false,
+                    onClick = onCloseBrowser,
+                )
+            }
         }
     }
 }
 
-
-@Suppress("LongMethod")
 @Composable
-private fun BrowseOverflowMenu(
-    expanded: Boolean,
-    gridMode: Boolean,
-    hasCurrentPath: Boolean,
-    isPinned: Boolean,
-    isFavorited: Boolean,
-    isMounted: Boolean,
-    onToggleView: () -> Unit,
-    onTogglePin: () -> Unit,
-    onToggleFavorite: () -> Unit,
-    onToggleMount: () -> Unit,
-    onDismiss: () -> Unit,
+private fun BrowseSheetActionRow(
+    icon: ImageVector,
+    label: String,
+    active: Boolean,
+    onClick: () -> Unit,
 ) {
-    DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
-        DropdownMenuItem(
-            text = {
-                Text(
-                    stringResource(
-                        if (gridMode) R.string.remote_browse_view_list else R.string.remote_browse_view_grid,
-                    ),
-                )
-            },
-            leadingIcon = {
-                Icon(
-                    imageVector = if (gridMode) Icons.AutoMirrored.Outlined.ViewList else Icons.Outlined.GridView,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp),
-                )
-            },
-            onClick = onToggleView,
+    val glass = LocalInkGlass.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 50.dp)
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = if (active) glass.accentIce else MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(20.dp),
         )
-        if (hasCurrentPath) {
-            DropdownMenuItem(
-                text = {
-                    Text(
-                        stringResource(
-                            if (isPinned) R.string.remote_unpin_folder else R.string.remote_pin_folder,
-                        ),
-                    )
-                },
-                leadingIcon = {
-                    Icon(
-                        imageVector = if (isPinned) Icons.Filled.PushPin else Icons.Outlined.PushPin,
-                        contentDescription = null,
-                        tint = if (isPinned) Ink.Accent else MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(18.dp),
-                    )
-                },
-                onClick = onTogglePin,
-            )
-            DropdownMenuItem(
-                text = {
-                    Text(
-                        stringResource(
-                            if (isFavorited) R.string.remote_unfavorite_folder else R.string.remote_favorite_folder,
-                        ),
-                    )
-                },
-                leadingIcon = {
-                    Icon(
-                        imageVector = if (isFavorited) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
-                        contentDescription = null,
-                        tint = if (isFavorited) Ink.Accent else MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(18.dp),
-                    )
-                },
-                onClick = onToggleFavorite,
-            )
-            DropdownMenuItem(
-                text = {
-                    Text(
-                        stringResource(
-                            if (isMounted) R.string.remote_unmount_folder else R.string.remote_mount_folder,
-                        ),
-                    )
-                },
-                leadingIcon = {
-                    Icon(
-                        imageVector = if (isMounted) Icons.Filled.LibraryAddCheck else Icons.Outlined.LibraryAdd,
-                        contentDescription = null,
-                        tint = if (isMounted) Ink.Accent else MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(18.dp),
-                    )
-                },
-                onClick = onToggleMount,
-            )
-        }
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyMedium,
+            color = if (active) glass.accentIce else MaterialTheme.colorScheme.onSurface,
+        )
     }
 }
 
@@ -543,76 +587,17 @@ private fun BreadcrumbBar(
 ) {
     val rootLabel = serverTitle.ifBlank { stringResource(R.string.remote_browse_root) }
     val crumbs = remember(path, rootPath, rootLabel) { buildBreadcrumbs(path, rootPath, rootLabel) }
-    val rowState = rememberLazyListState()
-    LaunchedEffect(crumbs.size) {
-        if (crumbs.isNotEmpty()) rowState.animateScrollToItem(crumbs.lastIndex)
-    }
-    val colors = MaterialTheme.colorScheme
-    Column(modifier = Modifier.background(colors.surface)) {
-        LazyRow(
-            state = rowState,
-            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 48.dp),
-        ) {
-            itemsIndexed(crumbs) { index, crumb ->
-                val isLast = index == crumbs.lastIndex
-                val chipShape = RoundedCornerShape(999.dp)
-                val chipBg = if (isLast) colors.primaryContainer else Color.Transparent
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .heightIn(min = 48.dp)
-                        .widthIn(min = 48.dp)
-                        .clip(chipShape)
-                        .clickable(enabled = !isLast) { onSelectPath(crumb.path) },
-                ) {
-                    Surface(
-                        shape = chipShape,
-                        color = chipBg,
-                        modifier = Modifier.heightIn(min = 32.dp),
-                    ) {
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                        ) {
-                            Text(
-                                text = crumb.label,
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = if (isLast) FontWeight.SemiBold else FontWeight.Normal,
-                                color = if (isLast) {
-                                    colors.onPrimaryContainer
-                                } else {
-                                    colors.onSurfaceVariant
-                                },
-                                maxLines = 1,
-                            )
-                        }
-                    }
-                }
-                if (!isLast) {
-                    Icon(
-                        imageVector = Icons.Rounded.ChevronRight,
-                        contentDescription = null,
-                        tint = colors.onSurfaceVariant.copy(alpha = 0.6f),
-                        modifier = Modifier.size(16.dp),
-                    )
-                }
-            }
-        }
-        HorizontalDivider(thickness = 1.dp, color = colors.outlineVariant)
-    }
+    SmartBreadcrumbBar(
+        items = crumbs,
+        ellipsisContentDescription = stringResource(R.string.remote_browse_breadcrumb_more),
+        onSelect = onSelectPath,
+    )
 }
 
-private data class Breadcrumb(val label: String, val path: String)
-
-private fun buildBreadcrumbs(path: String, rootPath: String, rootLabel: String): List<Breadcrumb> {
+private fun buildBreadcrumbs(path: String, rootPath: String, rootLabel: String): List<BreadcrumbItem> {
     val cleanRoot = if (rootPath == "/") "/" else rootPath.trimEnd('/')
     val cleanPath = if (path == "/") "/" else path.trimEnd('/')
-    val result = mutableListOf(Breadcrumb(cleanRoot.substringAfterLast('/').ifEmpty { rootLabel }, cleanRoot))
+    val result = mutableListOf(BreadcrumbItem(cleanRoot.substringAfterLast('/').ifEmpty { rootLabel }, cleanRoot))
     if (cleanPath == cleanRoot) return result
     val relative = if (cleanRoot == "/") {
         cleanPath.removePrefix("/")
@@ -622,22 +607,18 @@ private fun buildBreadcrumbs(path: String, rootPath: String, rootLabel: String):
     var acc = cleanRoot
     relative.split('/').filter { it.isNotEmpty() }.forEach { seg ->
         acc = if (acc == "/") "/$seg" else "$acc/$seg"
-        result.add(Breadcrumb(seg, acc))
+        result.add(BreadcrumbItem(seg, acc))
     }
     return result
 }
 
 @Composable
-private fun titleFor(state: BrowseState): String {
-    val fallback = stringResource(R.string.remote_browse_title)
+private fun serverTitleFor(state: BrowseState, fallbackTitle: String = ""): String {
+    val fallback = fallbackTitle.ifBlank { stringResource(R.string.remote_browse_title) }
     return when (state) {
         BrowseState.Loading -> fallback
-        is BrowseState.Content -> state.path.substringAfterLast('/').ifEmpty {
-            state.serverTitle.ifEmpty { fallback }
-        }
-        is BrowseState.Failed -> state.path.substringAfterLast('/').ifEmpty {
-            state.serverTitle.ifEmpty { fallback }
-        }
+        is BrowseState.Content -> state.serverTitle.ifBlank { fallback }
+        is BrowseState.Failed -> state.serverTitle.ifBlank { fallback }
     }
 }
 
@@ -666,10 +647,11 @@ private fun BrowseBody(
     onToggleFavoriteFolder: (RemoteEntry) -> Unit = {},
     onToggleMountFolder: (String) -> Unit = {},
     onDownloadOffline: ((RemoteEntry) -> Unit)? = null,
+    onVisibleBooksChanged: (List<String>) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     when (state) {
-        BrowseState.Loading -> LoadingPane(modifier)
+        BrowseState.Loading -> DelayedBrowseLoadingPane(modifier)
         is BrowseState.Failed -> FailedPane(onRetry = onRetry, modifier = modifier)
         is BrowseState.Content -> {
             val displayed = remember(state.entries, sortMode, searchQuery) {
@@ -723,7 +705,6 @@ private fun BrowseBody(
                             )
                         }
                         if (displayed.isNotEmpty()) {
-                            DirectorySummaryBar(folderCount = folderCount, bookCount = bookCount)
                             if (gridMode) {
                                 val gridState = remember(state.path) {
                                     gridStates.getOrPut(state.path) { LazyGridState() }
@@ -734,6 +715,7 @@ private fun BrowseBody(
                                     gridState = gridState,
                                     onFolder = onFolder,
                                     onBookTap = { entry -> onBookTap(entry, orderedBooks) },
+                                    onVisibleBooksChanged = onVisibleBooksChanged,
                                     modifier = Modifier.weight(1f),
                                 )
                             } else {
@@ -756,6 +738,7 @@ private fun BrowseBody(
                                     onToggleMountFolder = onToggleMountFolder,
                                     onBookTap = { entry -> onBookTap(entry, orderedBooks) },
                                     onDownloadOffline = onDownloadOffline,
+                                    onVisibleBooksChanged = onVisibleBooksChanged,
                                     modifier = Modifier.weight(1f),
                                 )
                             }
@@ -773,10 +756,8 @@ private fun ScatterImageBanner(
     onOpenAsComic: () -> Unit,
 ) {
     val actionLabel = stringResource(R.string.remote_browse_scatter_action)
-    Surface(
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        shape = RoundedCornerShape(10.dp),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    GlassSurface(
+        shape = RoundedCornerShape(InkRadius.Control),
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 12.dp, vertical = 8.dp),
@@ -815,19 +796,20 @@ private fun ScatterImageBanner(
 }
 
 @Composable
-private fun DirectorySummaryBar(folderCount: Int, bookCount: Int) {
-    val text = when {
-        folderCount > 0 && bookCount > 0 -> stringResource(R.string.remote_browse_summary_both, folderCount, bookCount)
-        folderCount > 0 -> stringResource(R.string.remote_browse_summary_folders, folderCount)
-        else -> stringResource(R.string.remote_browse_summary_books, bookCount)
+private fun DelayedBrowseLoadingPane(modifier: Modifier = Modifier) {
+    var visible by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        delay(BROWSE_LOADING_GRACE_MS)
+        visible = true
     }
-    Text(
-        text = text,
-        style = MaterialTheme.typography.labelMedium.tabular(),
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
-    )
+    if (visible) {
+        LoadingPane(modifier)
+    } else {
+        Box(modifier.fillMaxSize())
+    }
 }
+
+private const val BROWSE_LOADING_GRACE_MS = 200L
 
 @Composable
 private fun LoadingPane(modifier: Modifier = Modifier) {
@@ -908,11 +890,21 @@ private fun EntryGrid(
     gridState: LazyGridState,
     onFolder: (String) -> Unit,
     onBookTap: (RemoteEntry) -> Unit,
+    onVisibleBooksChanged: (List<String>) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val folders = remember(entries) { entries.filter { it.isDirectory } }
     val books = remember(entries) { entries.filter { !it.isDirectory } }
     val folderPairs = remember(folders) { folders.chunked(2) }
+    val bookPathSet = remember(books) { books.mapTo(HashSet()) { it.path } }
+
+    LaunchedEffect(gridState, bookPathSet) {
+        snapshotFlow {
+            gridState.layoutInfo.visibleItemsInfo.mapNotNull { item ->
+                (item.key as? String)?.takeIf { it in bookPathSet }
+            }
+        }.distinctUntilChanged().collect(onVisibleBooksChanged)
+    }
 
     LazyVerticalGrid(
         state = gridState,
@@ -972,8 +964,19 @@ private fun EntryList(
     onToggleMountFolder: (String) -> Unit = {},
     onBookTap: (RemoteEntry) -> Unit,
     onDownloadOffline: ((RemoteEntry) -> Unit)? = null,
+    onVisibleBooksChanged: (List<String>) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
+    val bookPathSet = remember(entries) {
+        entries.asSequence().filter { !it.isDirectory }.mapTo(HashSet()) { it.path }
+    }
+    LaunchedEffect(listState, bookPathSet) {
+        snapshotFlow {
+            listState.layoutInfo.visibleItemsInfo.mapNotNull { item ->
+                (item.key as? String)?.takeIf { it in bookPathSet }
+            }
+        }.distinctUntilChanged().collect(onVisibleBooksChanged)
+    }
     LazyColumn(
         state = listState,
         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
@@ -1023,15 +1026,14 @@ private fun FolderGridCard(
     modifier: Modifier = Modifier,
 ) {
     val label = stringResource(R.string.remote_browse_folder, entry.name)
-    val colors = MaterialTheme.colorScheme
-    Surface(
-        color = colors.surfaceContainerLow,
-        shape = RoundedCornerShape(12.dp),
-        border = BorderStroke(1.dp, colors.outlineVariant),
+    val glass = LocalInkGlass.current
+    val shape = RoundedCornerShape(InkRadius.Control)
+    GlassSurface(
+        shape = shape,
         modifier = modifier
             .heightIn(min = 56.dp)
             .semantics { contentDescription = label }
-            .clip(RoundedCornerShape(12.dp))
+            .clip(shape)
             .clickable { onOpen() },
     ) {
         Row(
@@ -1042,14 +1044,14 @@ private fun FolderGridCard(
             Icon(
                 imageVector = Icons.Rounded.Folder,
                 contentDescription = null,
-                tint = colors.primary,
-                modifier = Modifier.size(24.dp),
+                tint = glass.accentIce,
+                modifier = Modifier.size(22.dp),
             )
             Text(
                 text = entry.name,
                 style = MaterialTheme.typography.bodyMedium,
                 fontWeight = FontWeight.Medium,
-                color = colors.onSurface,
+                color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
@@ -1153,34 +1155,25 @@ private fun FolderListRow(
     val metadata = listOfNotNull(itemCountText, modifiedText, favBadge, pinnedBadge)
         .filter { it.isNotBlank() }
         .joinToString(" · ")
-    Surface(
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        shape = RoundedCornerShape(InkDefaults.CompactCardCornerRadius),
-        border = InkDefaults.cardBorder(),
+    val glass = LocalInkGlass.current
+    val rowShape = RoundedCornerShape(InkRadius.Card)
+    GlassSurface(
+        shape = rowShape,
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 56.dp)
+            .heightIn(min = 60.dp)
             .semantics { contentDescription = label }
+            .clip(rowShape)
             .clickable { onOpen() },
     ) {
         Row(
-            modifier = Modifier.padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+            modifier = Modifier.padding(start = 12.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(
-                modifier = Modifier
-                    .size(40.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(MaterialTheme.colorScheme.secondaryContainer),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Folder,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                    modifier = Modifier.size(22.dp),
-                )
-            }
+            GlassCircleBadge(
+                icon = Icons.Rounded.Folder,
+                tint = glass.accentIce,
+            )
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(
@@ -1305,14 +1298,14 @@ private fun BookListRow(
     val ext = remember(entry.name) { fileExtensionBadge(entry.name) }
     val sizeText = remember(entry.sizeBytes) { formatBytes(entry.sizeBytes) }
     val meta = listOf(ext, sizeText).filter { it.isNotEmpty() }.joinToString(" · ")
-    Surface(
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        shape = RoundedCornerShape(10.dp),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    val rowShape = RoundedCornerShape(InkRadius.Card)
+    GlassSurface(
+        shape = rowShape,
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 68.dp)
             .semantics { contentDescription = entry.name }
+            .clip(rowShape)
             .clickable { onOpen() },
     ) {
         Row(
@@ -1438,9 +1431,13 @@ private const val GRID_CELL_WIDTH_DP = 116
 private const val CELL_LABEL_LINES = 2
 private const val COVER_ASPECT = 2f / 3f
 
-private const val DIR_SLIDE_DIVISOR = 6
-private const val DIR_ENTER_FRACTION = 0.14f
-private const val DIR_EXIT_FRACTION = 0.10f
+private fun isForwardDirectoryTransition(from: BrowseState, to: BrowseState): Boolean {
+    val fromPath = (from as? BrowseState.Content)?.path ?: (from as? BrowseState.Failed)?.path ?: return true
+    val toPath = (to as? BrowseState.Content)?.path ?: (to as? BrowseState.Failed)?.path ?: return true
+    val fromDepth = fromPath.trimEnd('/').count { it == '/' }
+    val toDepth = toPath.trimEnd('/').count { it == '/' }
+    return toDepth >= fromDepth
+}
 
 @Composable
 private fun PinnedFoldersRow(

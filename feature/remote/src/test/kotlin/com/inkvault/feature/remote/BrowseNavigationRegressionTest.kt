@@ -133,4 +133,54 @@ class BrowseNavigationRegressionTest {
         val afterRefreshFail = vm.state.value as BrowseState.Content
         assertEquals("/", afterRefreshFail.path)
     }
+
+    @Test fun `openDir into fast uncached subfolder does not flash BrowseState Loading`() = runBlocking {
+        val childGate = CompletableDeferred<Unit>()
+        val browser = object : RemoteBrowser {
+            override suspend fun rootPath(serverId: String): String = "/"
+            override suspend fun listDir(serverId: String, path: String): List<RemoteEntry> = when (path) {
+                "/" -> listOf(RemoteEntry("Manga", "/Manga", isDirectory = true, sizeBytes = 0L))
+                "/Manga" -> {
+                    childGate.await()
+                    listOf(RemoteEntry("Vol01.cbz", "/Manga/Vol01.cbz", isDirectory = false, sizeBytes = 1024L))
+                }
+                else -> emptyList()
+            }
+        }
+        val covers = TransportCoverFetcher { _, _ ->
+            object : RangeTransport {
+                override fun sizeBytes(): Long = 0L
+                override fun readAt(offset: Long, length: Int): ByteArray = ByteArray(0)
+                override fun close() = Unit
+            }
+        }
+        val history = BrowseHistoryStore(
+            PreferenceDataStoreFactory.create(
+                scope = CoroutineScope(Dispatchers.IO + Job()),
+                produceFile = { File(temp.root, "browse_no_flash.preferences_pb") },
+            ),
+        )
+        val vm = BrowseViewModel(
+            savedStateHandle = SavedStateHandle(mapOf("serverId" to "nas1")),
+            browser = browser,
+            covers = covers,
+            history = history,
+            thumbnails = ThumbnailPipeline(temp.newFolder("thumbs_no_flash")),
+        )
+        withTimeout(5_000) { vm.state.first { it is BrowseState.Content && it.path == "/" } }
+
+        // Open uncached subfolder: parent Content must remain visible during the grace window.
+        vm.openDir("/Manga")
+        assertTrue(
+            "Opening uncached subfolder must not immediately flash Loading",
+            vm.state.value is BrowseState.Content && (vm.state.value as BrowseState.Content).path == "/",
+        )
+
+        // Complete fast LAN listing: transitions directly to /Manga Content without Loading flash.
+        childGate.complete(Unit)
+        val child = withTimeout(5_000) {
+            vm.state.first { it is BrowseState.Content && it.path == "/Manga" } as BrowseState.Content
+        }
+        assertEquals("/Manga", child.path)
+    }
 }

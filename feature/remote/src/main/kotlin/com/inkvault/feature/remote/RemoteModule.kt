@@ -3,19 +3,24 @@ package com.inkvault.feature.remote
 import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
+import com.inkvault.core.data.RemoteUnreadSyncEngine
 import com.inkvault.core.decode.DecodeDispatchers
 import com.inkvault.core.thumbnails.ThumbnailPipeline
 import com.inkvault.remote.core.RemoteBookOpener
 import com.inkvault.remote.core.RemoteOpenResult
+import com.inkvault.remote.core.RemotePdfCoverRenderer
 import com.inkvault.remote.core.TransportBookOpener
 import com.inkvault.remote.core.TransportCoverFetcher
 import com.inkvault.remote.smb.SmbSessionPool
+import dagger.Binds
+import dagger.BindsOptionalOf
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
 import java.io.File
+import java.util.Optional
 import javax.inject.Singleton
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
@@ -45,8 +50,11 @@ object RemoteModule {
      */
     @Provides
     @Singleton
-    fun coverFetcher(resolver: RemoteBackendResolver): TransportCoverFetcher =
-        TransportCoverFetcher(resolver::transportFor)
+    fun coverFetcher(
+        resolver: RemoteBackendResolver,
+        pdfCoverRenderer: Optional<RemotePdfCoverRenderer>,
+    ): TransportCoverFetcher =
+        TransportCoverFetcher(resolver::transportFor, pdfCoverRenderer.orElse(null))
 
     /** Last-folder-per-server store for the browser's cross-launch memory. */
     @Provides
@@ -66,6 +74,11 @@ object RemoteModule {
     @Singleton
     fun remoteThumbnailPipeline(@ApplicationContext context: Context): ThumbnailPipeline =
         ThumbnailPipeline(File(context.cacheDir, "remote_thumbs"))
+
+    @Provides
+    @Singleton
+    fun browseSnapshotCache(@ApplicationContext context: Context): BrowseSnapshotCache =
+        BrowseSnapshotCache(File(context.cacheDir, "browse_dir_snapshots.json"))
 
     /**
      * Network-change monitor: one callback for the app, watched per book (see
@@ -124,4 +137,15 @@ object RemoteModule {
             }
         }
     }
+}
+
+@Module
+@InstallIn(SingletonComponent::class)
+interface RemotePdfCoverOptionalModule {
+    @BindsOptionalOf
+    fun remotePdfCoverRenderer(): RemotePdfCoverRenderer
+
+    @Binds
+    @Singleton
+    fun remoteUnreadSyncEngine(impl: DefaultRemoteUnreadSyncEngine): RemoteUnreadSyncEngine
 }

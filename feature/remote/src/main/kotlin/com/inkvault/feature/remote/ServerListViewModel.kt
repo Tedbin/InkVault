@@ -13,9 +13,11 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import java.util.WeakHashMap
 import javax.inject.Inject
 
 /** Server-list states: loading, content (possibly empty), or a store failure. */
@@ -41,10 +43,16 @@ class ServerListViewModel @Inject constructor(
 
     val state: StateFlow<ServerListState> = reloadTick
         .flatMapLatest {
-            servers.servers.map<_, ServerListState> { ServerListState.Ready(it) }
+            servers.servers
+                .onEach { list -> cacheServers(servers, list) }
+                .map<_, ServerListState> { ServerListState.Ready(it) }
         }
         .catch { emit(ServerListState.Failed) }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ServerListState.Loading)
+        .stateIn(
+            viewModelScope,
+            SharingStarted.WhileSubscribed(5_000),
+            cachedServers(servers)?.let { ServerListState.Ready(it) } ?: ServerListState.Loading,
+        )
 
     private val _refreshing = MutableStateFlow(false)
 
@@ -68,5 +76,15 @@ class ServerListViewModel @Inject constructor(
                 _refreshing.value = false
             }
         }
+    }
+
+    private companion object {
+        private val sessionCache = WeakHashMap<RemoteServers, List<RemoteServer>>()
+
+        private fun cachedServers(source: RemoteServers): List<RemoteServer>? =
+            synchronized(sessionCache) { sessionCache[source] }
+
+        private fun cacheServers(source: RemoteServers, list: List<RemoteServer>) =
+            synchronized(sessionCache) { sessionCache[source] = list }
     }
 }

@@ -289,6 +289,26 @@ class BrowseViewModelTest {
         assertEquals(listOf("a.cbz"), content.entries.map { it.name })
     }
 
+    @Test fun `favorite folder launch does not pollute Remote tab initial cached path`() = runBrowseTest {
+        val browser = FakeBrowser(
+            tree = mapOf(
+                "/books" to dir("/books", "sub"),
+                "/books/sub" to dir("/books/sub", "a.cbz"),
+            ),
+        )
+        val store = history()
+        val favVm = viewModel(handle(path = "/books/sub"), browser, store = store)
+        contentAt(favVm, "/books/sub")
+
+        // Next launch from Remote tab (no explicit path) must NOT seed /books/sub before settling on /books.
+        val remoteVm = viewModel(handle(), browser, store = store)
+        assertTrue(
+            "Remote tab launch must not seed Favorite shortcut path /books/sub",
+            (remoteVm.state.value as? BrowseState.Content)?.path != "/books/sub",
+        )
+        assertEquals("/books", contentAt(remoteVm, "/books").path)
+    }
+
     @Test fun `first launch falls back to history then the record root`() = runBrowseTest {
         val browser = FakeBrowser(
             tree = mapOf(

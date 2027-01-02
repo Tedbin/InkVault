@@ -1,6 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="remote_title">远程服务器</string>
+    <string name="remote_section_local">本地来源</string>
+    <string name="remote_section_servers">远程服务器</string>
+    <string name="remote_open_local_file">打开本地文件</string>
+    <string name="remote_open_local_file_desc">直接打开漫画、PDF 或 EPUB</string>
+    <string name="remote_add_local_folder">添加本地目录</string>
+    <string name="remote_add_local_folder_desc">扫描文件夹并纳入书架</string>
+    <string name="remote_browse_options_title">目录选项</string>
+    <string name="remote_browse_options_view">显示方式</string>
+    <string name="remote_browse_options_sort">排序方式</string>
+    <string name="remote_browse_options_folder">当前目录操作</string>
+    <string name="remote_browse_breadcrumb_more">查看隐藏的上级目录</string>
+    <string name="remote_open_settings">设置</string>
     <string name="remote_empty">尚未添加服务器。添加 NAS 或漫画服务器即可远程浏览与同步。</string>
     <string name="remote_add_server">添加服务器</string>
     <string name="remote_loading">正在加载服务器…</string>
@@ -49,6 +61,7 @@
     <string name="remote_browse_empty">此文件夹为空。</string>
     <string name="remote_browse_failed">无法读取此文件夹。</string>
     <string name="remote_browse_up">返回上一级</string>
+    <string name="remote_browse_close">关闭浏览</string>
     <string name="remote_browse_folder">文件夹：%1$s</string>
     <string name="remote_browse_no_cover">%1$s 暂无封面</string>
     <string name="remote_browse_search">筛选当前目录</string>

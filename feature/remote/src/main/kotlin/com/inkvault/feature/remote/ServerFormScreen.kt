@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
@@ -71,8 +72,16 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.inkvault.core.ui.AbsxSignalDot
 import com.inkvault.core.ui.AbsxSignalKind
+import com.inkvault.core.ui.GlassIconButton
+import com.inkvault.core.ui.GlassPrimaryButton
+import com.inkvault.core.ui.GlassSurface
 import com.inkvault.core.ui.Ink
+import com.inkvault.core.ui.InkBackdrop
 import com.inkvault.core.ui.InkDefaults
+import com.inkvault.core.ui.InkRadius
+import com.inkvault.core.ui.LocalInkGlass
+import com.inkvault.core.ui.PageHeader
+import com.inkvault.core.ui.PageTitle
 import com.inkvault.remote.sync.ConnectionResult
 import com.inkvault.remote.sync.RemoteKind
 
@@ -103,78 +112,69 @@ fun ServerFormScreen(
         LaunchedEffect(Unit) { onDone() }
     }
 
-    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
-    val canvasColor = if (isDark) Ink.Black else MaterialTheme.colorScheme.background
-    val topBarColor = if (isDark) Ink.ScrimSolid else MaterialTheme.colorScheme.surface
-    val hairlineColor = if (isDark) Ink.Hairline else MaterialTheme.colorScheme.outlineVariant
+    val isDark = LocalInkGlass.current.isDark
     val titleRes = if (form.serverId == null) R.string.remote_add_server else R.string.remote_edit
     val backLabel = stringResource(R.string.remote_browse_up)
 
-    Scaffold(
-        containerColor = canvasColor,
-        topBar = {
-            Column {
-                TopAppBar(
-                    colors = InkDefaults.topAppBarColors(),
-                    navigationIcon = {
-                        IconButton(
-                            onClick = onDone,
-                            modifier = Modifier.semantics { contentDescription = backLabel },
-                        ) {
+    InkBackdrop(modifier = Modifier.fillMaxSize()) {
+        Scaffold(
+            containerColor = Color.Transparent,
+            topBar = {
+                PageHeader(
+                    modifier = Modifier.statusBarsPadding(),
+                    showDivider = true,
+                    navigation = {
+                        GlassIconButton(onClick = onDone, contentDescription = backLabel) {
                             Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null)
                         }
                     },
-                    title = { Text(stringResource(titleRes)) },
+                ) {
+                    PageTitle(stringResource(titleRes))
+                }
+            },
+            bottomBar = {
+                FormActionBar(
+                    status = status,
+                    onTest = viewModel::testConnection,
+                    onSave = viewModel::save,
                 )
-                HorizontalDivider(thickness = 1.dp, color = hairlineColor)
-            }
-        },
-        bottomBar = {
-            FormActionBar(
-                status = status,
-                isDark = isDark,
-                topBarColor = topBarColor,
-                hairlineColor = hairlineColor,
-                onTest = viewModel::testConnection,
-                onSave = viewModel::save,
-            )
-        },
-    ) { padding ->
-        Column(
-            Modifier
-                .fillMaxSize()
-                .background(canvasColor)
-                .padding(padding)
-                .padding(horizontal = 16.dp, vertical = 14.dp)
-                .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            FormSectionCard(
-                title = stringResource(R.string.remote_section_connection),
-                isDark = isDark,
+            },
+        ) { padding ->
+            Column(
+                Modifier
+                    .fillMaxSize()
+                    .padding(padding)
+                    .padding(horizontal = 16.dp, vertical = 14.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                KindPicker(
-                    kind = form.kind,
-                    enabled = form.serverId == null,
+                FormSectionCard(
+                    title = stringResource(R.string.remote_section_connection),
                     isDark = isDark,
-                    onKind = { viewModel.update(form.copy(kind = it)) },
+                ) {
+                    KindPicker(
+                        kind = form.kind,
+                        enabled = form.serverId == null,
+                        isDark = isDark,
+                        onKind = { viewModel.update(form.copy(kind = it)) },
+                    )
+                    ConnectionFields(form = form, status = status, isDark = isDark, onUpdate = viewModel::update)
+                }
+
+                FormSectionCard(
+                    title = stringResource(R.string.remote_section_credentials),
+                    isDark = isDark,
+                ) {
+                    CredentialFields(form = form, status = status, isDark = isDark, onUpdate = viewModel::update)
+                }
+
+                AdvancedSectionCard(
+                    form = form,
+                    status = status,
+                    isDark = isDark,
+                    onUpdate = viewModel::update,
                 )
-                ConnectionFields(form = form, status = status, isDark = isDark, onUpdate = viewModel::update)
             }
-
-            FormSectionCard(
-                title = stringResource(R.string.remote_section_credentials),
-                isDark = isDark,
-            ) {
-                CredentialFields(form = form, status = status, isDark = isDark, onUpdate = viewModel::update)
-            }
-
-            AdvancedSectionCard(
-                form = form,
-                status = status,
-                isDark = isDark,
-                onUpdate = viewModel::update,
-            )
         }
     }
 }
@@ -185,24 +185,17 @@ private fun FormSectionCard(
     @Suppress("UnusedParameter") isDark: Boolean,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val panelColor = if (isDark) Ink.Panel else MaterialTheme.colorScheme.surfaceContainerLow
-    val borderColor = if (isDark) Ink.Hairline else MaterialTheme.colorScheme.outlineVariant
-    Surface(
-        color = panelColor,
-        shape = RoundedCornerShape(14.dp),
-        border = BorderStroke(1.dp, borderColor),
-        modifier = Modifier.fillMaxWidth(),
-    ) {
+    GlassSurface(modifier = Modifier.fillMaxWidth()) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(14.dp),
+                .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Text(
                 text = title,
                 style = MaterialTheme.typography.titleSmall,
-                color = if (isDark) Ink.Paper else MaterialTheme.colorScheme.onSurface,
+                color = MaterialTheme.colorScheme.onSurface,
             )
             content()
         }
@@ -350,16 +343,7 @@ private fun AdvancedSectionCard(
         if (hasAdvancedValue) expanded = true
     }
 
-    val panelColor = if (isDark) Ink.Panel else MaterialTheme.colorScheme.surfaceContainerLow
-    val borderColor = if (isDark) Ink.Hairline else MaterialTheme.colorScheme.outlineVariant
-    val titleColor = if (isDark) Ink.Paper else MaterialTheme.colorScheme.onSurface
-
-    Surface(
-        color = panelColor,
-        shape = RoundedCornerShape(14.dp),
-        border = BorderStroke(1.dp, borderColor),
-        modifier = Modifier.fillMaxWidth(),
-    ) {
+    GlassSurface(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.fillMaxWidth()) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -367,25 +351,25 @@ private fun AdvancedSectionCard(
                     .fillMaxWidth()
                     .heightIn(min = 48.dp)
                     .clickable { expanded = !expanded }
-                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
             ) {
                 Text(
                     text = stringResource(R.string.remote_section_advanced),
                     style = MaterialTheme.typography.titleSmall,
-                    color = titleColor,
+                    color = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.weight(1f),
                 )
                 Icon(
                     imageVector = if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
                     contentDescription = null,
-                    tint = if (isDark) OledFieldLabel else MaterialTheme.colorScheme.onSurfaceVariant,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
             AnimatedVisibility(visible = expanded) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(start = 14.dp, end = 14.dp, bottom = 14.dp),
+                        .padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     AdvancedFields(form = form, status = status, isDark = isDark, onUpdate = onUpdate)
@@ -614,21 +598,19 @@ private fun CheckRow(
 @Composable
 private fun FormActionBar(
     status: ServerFormStatus,
-    isDark: Boolean,
-    topBarColor: Color,
-    hairlineColor: Color,
     onTest: () -> Unit,
     onSave: () -> Unit,
 ) {
+    val glass = LocalInkGlass.current
     Surface(
-        color = topBarColor,
+        color = glass.elevatedFill,
         modifier = Modifier
             .fillMaxWidth()
             .navigationBarsPadding()
             .imePadding(),
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
-            HorizontalDivider(thickness = 1.dp, color = hairlineColor)
+            HorizontalDivider(thickness = 1.dp, color = glass.elevatedBorder)
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -645,7 +627,6 @@ private fun FormActionBar(
                 }
                 FormActionButtons(
                     testing = status.testing,
-                    isDark = isDark,
                     onTest = onTest,
                     onSave = onSave,
                 )
@@ -657,10 +638,10 @@ private fun FormActionBar(
 @Composable
 private fun FormActionButtons(
     testing: Boolean,
-    isDark: Boolean,
     onTest: () -> Unit,
     onSave: () -> Unit,
 ) {
+    val glass = LocalInkGlass.current
     val testLabel = stringResource(R.string.remote_test_connection)
     val saveLabel = stringResource(R.string.remote_save)
     Row(
@@ -670,9 +651,11 @@ private fun FormActionButtons(
         OutlinedButton(
             onClick = onTest,
             enabled = !testing,
-            border = BorderStroke(1.dp, if (isDark) OledFieldBorder else MaterialTheme.colorScheme.outline),
+            shape = RoundedCornerShape(InkRadius.Control),
+            border = BorderStroke(InkDefaults.HairlineWidth, glass.cardBorder),
             colors = ButtonDefaults.outlinedButtonColors(
-                contentColor = if (isDark) Ink.Paper else MaterialTheme.colorScheme.primary,
+                containerColor = glass.pillFill,
+                contentColor = MaterialTheme.colorScheme.onSurface,
             ),
             modifier = Modifier
                 .weight(1f)
@@ -685,25 +668,19 @@ private fun FormActionButtons(
                         .size(20.dp)
                         .semantics { contentDescription = testLabel },
                     strokeWidth = 2.dp,
-                    color = MaterialTheme.colorScheme.primary,
+                    color = glass.accentIce,
                 )
             } else {
                 Text(testLabel)
             }
         }
-        Button(
+        GlassPrimaryButton(
+            text = saveLabel,
             onClick = onSave,
-            colors = ButtonDefaults.buttonColors(
-                containerColor = MaterialTheme.colorScheme.primary,
-                contentColor = MaterialTheme.colorScheme.onPrimary,
-            ),
             modifier = Modifier
                 .weight(1f)
-                .heightIn(min = 48.dp)
                 .semantics { contentDescription = saveLabel },
-        ) {
-            Text(saveLabel)
-        }
+        )
     }
 }
 

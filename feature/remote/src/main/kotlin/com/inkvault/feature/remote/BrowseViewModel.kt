@@ -7,21 +7,29 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.inkvault.core.data.OfflineCopyDao
-import com.inkvault.core.data.RemoteFolderBookmarksStore
 import com.inkvault.core.data.OfflineCopyEntity
+import com.inkvault.core.data.RemoteDirSnapshotDao
+import com.inkvault.core.data.RemoteDirSnapshotEntity
+import com.inkvault.core.data.RemoteFolderBookmarksStore
 import com.inkvault.core.data.StorageLocationDao
+import org.json.JSONArray
+import org.json.JSONObject
 import com.inkvault.core.data.StorageLocationEntity
 import com.inkvault.core.data.runCatchingCancellable
 import com.inkvault.core.thumbnails.ThumbRequest
 import com.inkvault.core.thumbnails.ThumbnailPipeline
+import com.inkvault.model.RemotePerfConfig
+import com.inkvault.model.RemotePerfRuntime
 import com.inkvault.remote.core.TransportCoverFetcher
 import com.inkvault.remote.core.RemoteReadingQueue
 import com.inkvault.remote.core.encodeRemoteUri
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -35,6 +43,7 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import java.io.IOException
+import java.util.WeakHashMap
 import javax.inject.Inject
 
 /** Folder browser states: loading, content, or a listing failure with its path for retry. */
@@ -87,6 +96,8 @@ class BrowseViewModel private constructor(
     private val storageLocations: StorageLocationDao?,
     private val offlineCopies: OfflineCopyDao?,
     private val folderBookmarks: RemoteFolderBookmarksStore?,
+    private val dirSnapshots: RemoteDirSnapshotDao?,
+    private val snapshotCache: BrowseSnapshotCache?,
     @Suppress("UNUSED_PARAMETER") unusedMarker: Unit,
 ) : ViewModel() {
 
@@ -99,9 +110,11 @@ class BrowseViewModel private constructor(
         storageLocations: StorageLocationDao,
         offlineCopies: OfflineCopyDao,
         folderBookmarks: RemoteFolderBookmarksStore,
+        dirSnapshots: RemoteDirSnapshotDao,
+        snapshotCache: BrowseSnapshotCache,
     ) : this(
         savedStateHandle, browser, covers, history, thumbnails,
-        storageLocations, offlineCopies, folderBookmarks, Unit,
+        storageLocations, offlineCopies, folderBookmarks, dirSnapshots, snapshotCache, Unit,
     )
 
     internal constructor(
@@ -111,13 +124,44 @@ class BrowseViewModel private constructor(
         history: BrowseHistoryStore,
         thumbnails: ThumbnailPipeline,
         folderBookmarks: RemoteFolderBookmarksStore? = null,
-    ) : this(savedStateHandle, browser, covers, history, thumbnails, null, null, folderBookmarks, Unit)
+        snapshotCache: BrowseSnapshotCache? = null,
+    ) : this(
+        savedStateHandle, browser, covers, history, thumbnails,
+        null, null, folderBookmarks, null, snapshotCache, Unit,
+    )
 
     val serverId: String = requireNotNull(savedStateHandle[KEY_SERVER_ID]) {
         "browse needs a server id"
     }
 
-    private val _state = MutableStateFlow<BrowseState>(BrowseState.Loading)
+    /** Initial path argument (e.g. when opened from a Favorite folder), used to avoid title flash. */
+    val initialPath: String? = savedStateHandle.get<String>(KEY_PATH)?.let(Uri::decode)
+
+    /** Cached server title known at Frame 0 so even uncached first visits never flash a generic title. */
+    val initialServerTitle: String = snapshotCache?.serverTitle(serverId).orEmpty()
+
+    private val initialCachedPath: String? =
+        initialPath ?: snapshotCache?.lastPath(serverId) ?: lastSessionPath(browser, serverId)
+
+    private val initialSnapshot: BrowseDirSnapshot? = initialCachedPath?.let { path ->
+        snapshotCache?.get(serverId, path)
+            ?: cachedSessionSnapshot(browser, serverId, path)?.let {
+                BrowseDirSnapshot(it.rootPath, it.serverTitle, it.entries)
+            }
+    }
+
+    private val _state = MutableStateFlow<BrowseState>(
+        if (initialCachedPath != null && initialSnapshot != null) {
+            BrowseState.Content(
+                path = initialCachedPath,
+                rootPath = initialSnapshot.rootPath,
+                entries = initialSnapshot.entries,
+                serverTitle = initialSnapshot.serverTitle,
+            )
+        } else {
+            BrowseState.Loading
+        },
+    )
     val state: StateFlow<BrowseState> = _state
 
     private val _covers = MutableStateFlow<Map<String, CoverState>>(emptyMap())
@@ -172,6 +216,7 @@ class BrowseViewModel private constructor(
 
     private var listJob: Job? = null
     private var coverJob: Job? = null
+    @Volatile private var visibleBookPaths: List<String> = emptyList()
     private var rootCache: String? = null
     private var resolvedServerTitle: String = ""
     private val dirCache = LinkedHashMap<String, List<RemoteEntry>>(MAX_DIR_CACHE, 0.75f, true)
@@ -179,8 +224,16 @@ class BrowseViewModel private constructor(
     private var currentSortAscending: Boolean = true
 
     init {
+        if (initialCachedPath != null && initialSnapshot != null) {
+            rootCache = initialSnapshot.rootPath
+            resolvedServerTitle = initialSnapshot.serverTitle
+            dirCache[initialCachedPath] = initialSnapshot.entries
+            startCovers(initialSnapshot.entries)
+        } else if (initialServerTitle.isNotEmpty()) {
+            resolvedServerTitle = initialServerTitle
+        }
         viewModelScope.launch {
-            start(restored = savedStateHandle.get<String>(KEY_PATH)?.let(Uri::decode))
+            start(restored = initialPath)
         }
     }
 
@@ -330,18 +383,28 @@ class BrowseViewModel private constructor(
     fun readerUriFor(entry: RemoteEntry): String =
         encodeRemoteUri(serverId, entry.path)
 
+    @Suppress("LongMethod", "CyclomaticComplexMethod")
     private fun load(path: String, persist: Boolean = false, useCache: Boolean = true) {
         listJob?.cancel()
-        coverJob?.cancel()
-        _covers.value = emptyMap()
         val cachedEntries = if (useCache) dirCache[path] else null
         val cachedRoot = rootCache
-        if (cachedEntries != null && cachedRoot != null) {
+        val currentContent = _state.value as? BrowseState.Content
+        val hasVisibleContent = currentContent != null
+        val alreadyShowingCached = cachedEntries != null &&
+            currentContent != null &&
+            currentContent.path == path &&
+            currentContent.entries == cachedEntries
+        if (!alreadyShowingCached) {
+            coverJob?.cancel()
+        }
+        if (cachedEntries != null && cachedRoot != null && !alreadyShowingCached) {
             publishContent(path, cachedRoot, cachedEntries)
-        } else {
+        } else if (!hasVisibleContent) {
+            _covers.value = emptyMap()
             _state.value = BrowseState.Loading
         }
         listJob = viewModelScope.launch {
+            val loadingFallback = scheduleLoadingFallback(cachedEntries == null && hasVisibleContent)
             if (persist) {
                 try {
                     history.saveDir(serverId, path)
@@ -358,17 +421,46 @@ class BrowseViewModel private constructor(
                         withContext(Dispatchers.IO) { browser.serverTitle(serverId) }
                     }.getOrDefault("")
                 }
+                // Cold-start stale-while-revalidate: hydrate from snapshotCache or Room if init
+                // missed (e.g. first visit to a deep path or process restore before warmUp finished).
+                var hydratedFromDisk = cachedEntries != null
+                if (!hydratedFromDisk && useCache) {
+                    val diskEntries = withContext(Dispatchers.IO) {
+                        snapshotCache?.warmUp()
+                        snapshotCache?.get(serverId, path)?.entries
+                            ?: dirSnapshots?.let { dao ->
+                                runCatchingCancellable { dao.get(serverId, path) }
+                                    .getOrNull()
+                                    ?.let { decodePersistedEntries(it.entriesJson) }
+                            }
+                    }
+                    if (diskEntries != null) {
+                        loadingFallback?.cancel()
+                        hydratedFromDisk = true
+                        dirCache[path] = diskEntries
+                        publishContent(path, root, diskEntries)
+                    }
+                }
                 val entries = withContext(Dispatchers.IO) {
                     browser.listDir(serverId, path)
                 }
-                cacheDir(path, entries)
-                publishContent(path, root, entries)
+                loadingFallback?.cancel()
+                val unchanged = hydratedFromDisk && dirCache[path] == entries
+                cacheDir(path, entries, persist)
+                if (!unchanged || _state.value !is BrowseState.Content) {
+                    publishContent(path, root, entries)
+                }
             } catch (e: CancellationException) {
+                loadingFallback?.cancel()
                 throw e
-            } catch (_: IOException) {
+            } catch (e: IOException) {
+                loadingFallback?.cancel()
+                Log.w(TAG, "listDir failed for server=$serverId path=$path cached=${cachedEntries != null}", e)
                 // If a cached snapshot is already on screen for this path, keep it visible rather
                 // than replacing it with a full-screen error on a transient refresh hiccup (#26).
-                if (cachedEntries == null) {
+                val showingThisPath = (_state.value as? BrowseState.Content)?.path == path
+                if (cachedEntries == null && !showingThisPath) {
+                    _covers.value = emptyMap()
                     _state.value = BrowseState.Failed(path, resolvedServerTitle)
                 }
             }
@@ -376,7 +468,20 @@ class BrowseViewModel private constructor(
     }
 
 
+    private fun CoroutineScope.scheduleLoadingFallback(enabled: Boolean): Job? {
+        if (!enabled) return null
+        return launch {
+            delay(LOADING_GRACE_MS)
+            _covers.value = emptyMap()
+            _state.value = BrowseState.Loading
+        }
+    }
+
     private fun publishContent(path: String, rootPath: String, entries: List<RemoteEntry>) {
+        val previousPath = (_state.value as? BrowseState.Content)?.path
+        if (previousPath != path) {
+            _covers.value = emptyMap()
+        }
         val ordered = if (currentSortOrder == BrowseSortOrder.NAME && currentSortAscending) {
             entries
         } else {
@@ -393,50 +498,137 @@ class BrowseViewModel private constructor(
         startCovers(ordered)
     }
 
-    private fun cacheDir(path: String, entries: List<RemoteEntry>) {
+    private fun cacheDir(path: String, entries: List<RemoteEntry>, persist: Boolean = false) {
         dirCache[path] = entries
         _folderItemCounts.update { it + (path to entries.size) }
         if (dirCache.size > MAX_DIR_CACHE) {
             val eldest = dirCache.entries.iterator().next().key
             dirCache.remove(eldest)
         }
+        rootCache?.let { root ->
+            val recordLast = persist || initialPath == null
+            putSessionSnapshot(
+                browser = browser,
+                serverId = serverId,
+                path = path,
+                snapshot = SessionDirSnapshot(root, resolvedServerTitle, entries),
+                recordAsLastPath = recordLast,
+            )
+            snapshotCache?.put(
+                serverId = serverId,
+                path = path,
+                snapshot = BrowseDirSnapshot(root, resolvedServerTitle, entries),
+                recordAsLastPath = recordLast,
+            )
+        }
+        dirSnapshots?.let { dao ->
+            val now = System.currentTimeMillis()
+            val encoded = encodePersistedEntries(entries)
+            viewModelScope.launch(Dispatchers.IO) {
+                runCatchingCancellable {
+                    dao.upsert(
+                        RemoteDirSnapshotEntity(
+                            serverId = serverId,
+                            path = path,
+                            lastModifiedMs = entries.maxOfOrNull { it.lastModifiedMs } ?: 0L,
+                            entryCount = entries.size,
+                            entriesJson = encoded,
+                            syncedAtMs = now,
+                        ),
+                    )
+                }
+            }
+        }
+    }
+
+    /** Reports currently visible book paths from the grid/list viewport so covers fetch on-screen items first. */
+    fun onVisibleBooksChanged(paths: List<String>) {
+        visibleBookPaths = paths
     }
 
     /**
-     * Cover pass over the listed books: bounded concurrency, one transport per book that
-     * [TransportCoverFetcher] owns and closes, failures recorded per path so the tile
-     * falls back without ever blocking the list. Cancelled by the next navigation.
+     * Two-stage viewport-first cover pass:
+     * 1. Instantly hydrate every cover already cached in memory or disk (zero network throttling).
+     * 2. Fetch remaining uncached covers with bounded concurrency from [RemotePerfRuntime],
+     *    always picking visible viewport books first before offscreen entries.
      */
     private fun startCovers(entries: List<RemoteEntry>) {
         coverJob?.cancel()
         val books = entries.filter { !it.isDirectory }.take(MAX_COVERS_PER_FOLDER)
         if (books.isEmpty()) return
         coverJob = viewModelScope.launch {
-            val semaphore = Semaphore(COVER_CONCURRENCY)
-            books.map { entry ->
-                async(Dispatchers.IO) {
-                    semaphore.withPermit {
-                        val request = ThumbRequest.of(
-                            sourceId = readerUriFor(entry),
-                            pageIndex = 0,
-                            width = ThumbRequest.BUCKET_SMALL,
-                        )
-                        val fetched = runCatchingCancellable {
-                            thumbnails.load(request, Bitmap.Config.ARGB_8888) {
-                                covers.coverBytes(serverId, entry.path)
-                            }
-                        }.getOrNull()
-                        ensureActive()
-                        val cover = if (fetched != null) {
-                            CoverState.Ready(fetched)
-                        } else {
-                            CoverState.Failed
-                        }
-                        _covers.update { current -> current + (entry.path to cover) }
-                    }
-                }
-            }.joinAll()
+            val requestByPath = books.associate { entry ->
+                entry.path to ThumbRequest.of(
+                    sourceId = readerUriFor(entry),
+                    pageIndex = 0,
+                    width = ThumbRequest.BUCKET_SMALL,
+                )
+            }
+            val cachedHits = hydrateCachedCovers(books, requestByPath)
+            if (cachedHits.isNotEmpty()) {
+                _covers.update { current -> current + cachedHits }
+            }
+            val uncached = books.filter { it.path !in cachedHits }
+            if (uncached.isNotEmpty()) {
+                fetchUncachedCovers(this, uncached, requestByPath)
+            }
         }
+    }
+
+    private suspend fun hydrateCachedCovers(
+        books: List<RemoteEntry>,
+        requestByPath: Map<String, ThumbRequest>,
+    ): Map<String, CoverState> = withContext(Dispatchers.IO) {
+        val hits = LinkedHashMap<String, CoverState>()
+        for (entry in books) {
+            ensureActive()
+            val req = requestByPath.getValue(entry.path)
+            val bmp = runCatchingCancellable {
+                thumbnails.cached(req, Bitmap.Config.ARGB_8888)
+            }.getOrNull()
+            if (bmp != null) hits[entry.path] = CoverState.Ready(bmp)
+        }
+        hits
+    }
+
+    private suspend fun fetchUncachedCovers(
+        scope: CoroutineScope,
+        uncached: List<RemoteEntry>,
+        requestByPath: Map<String, ThumbRequest>,
+    ) {
+        val pending = LinkedHashMap<String, RemoteEntry>(uncached.size)
+        for (entry in uncached) pending[entry.path] = entry
+        val pendingLock = Any()
+        val workerCount = RemotePerfRuntime.current.coverConcurrency
+            .coerceIn(RemotePerfConfig.MIN_COVER_CONCURRENCY, RemotePerfConfig.MAX_COVER_CONCURRENCY)
+        (0 until workerCount).map {
+            scope.async(Dispatchers.IO) {
+                while (true) {
+                    ensureActive()
+                    val entry = takeNextPendingCover(pending, pendingLock) ?: break
+                    val fetched = runCatchingCancellable {
+                        thumbnails.load(requestByPath.getValue(entry.path), Bitmap.Config.ARGB_8888) {
+                            covers.coverBytes(serverId, entry.path)
+                        }
+                    }.getOrNull()
+                    ensureActive()
+                    val cover = if (fetched != null) CoverState.Ready(fetched) else CoverState.Failed
+                    _covers.update { current -> current + (entry.path to cover) }
+                }
+            }
+        }.joinAll()
+    }
+
+    private fun takeNextPendingCover(
+        pending: LinkedHashMap<String, RemoteEntry>,
+        lock: Any,
+    ): RemoteEntry? = synchronized(lock) {
+        if (pending.isEmpty()) return null
+        for (visPath in visibleBookPaths) {
+            pending.remove(visPath)?.let { return it }
+        }
+        val firstKey = pending.keys.firstOrNull() ?: return null
+        pending.remove(firstKey)
     }
 
     /**
@@ -460,8 +652,10 @@ class BrowseViewModel private constructor(
     }
 
     private suspend fun rootOrNull(): String? =
-        com.inkvault.core.data.runCatchingCancellable {
+        runCatchingCancellable {
             withContext(Dispatchers.IO) { browser.rootPath(serverId) }
+        }.onFailure { e ->
+            Log.w(TAG, "rootPath failed for server=$serverId", e)
         }.getOrNull()
 
     /**
@@ -486,20 +680,100 @@ class BrowseViewModel private constructor(
         const val KEY_PATH = "path"
         const val TAG = "Browse"
 
-        /** Simultaneous cover fetches: one transport each, and servers cap connections. */
-        const val COVER_CONCURRENCY = 3
-
         /** Cover pass ceiling per folder: a huge drop lists first, depicts later. */
         const val MAX_COVERS_PER_FOLDER = 200
 
         /** Bounded LRU snapshot cache for instant parent/breadcrumb directory transitions (#26). */
         const val MAX_DIR_CACHE = 32
 
+        /** Grace period before showing Loading shimmer on subfolder navigation, avoiding LAN flicker. */
+        const val LOADING_GRACE_MS = 250L
+
+        /**
+         * In-memory session snapshot cache scoped by [RemoteBrowser] instance so re-opening a
+         * Favorite SMB folder avoids Loading flash while keeping isolated test browsers clean.
+         */
+        private val sessionCache = WeakHashMap<RemoteBrowser, LinkedHashMap<Pair<String, String>, SessionDirSnapshot>>()
+        private val sessionLastPaths = WeakHashMap<RemoteBrowser, MutableMap<String, String>>()
+
+        private fun lastSessionPath(browser: RemoteBrowser, serverId: String): String? =
+            synchronized(sessionCache) { sessionLastPaths[browser]?.get(serverId) }
+
+        private fun cachedSessionSnapshot(
+            browser: RemoteBrowser,
+            serverId: String,
+            path: String,
+        ): SessionDirSnapshot? = synchronized(sessionCache) {
+            sessionCache[browser]?.get(serverId to path)
+        }
+
+        private fun putSessionSnapshot(
+            browser: RemoteBrowser,
+            serverId: String,
+            path: String,
+            snapshot: SessionDirSnapshot,
+            recordAsLastPath: Boolean,
+        ) = synchronized(sessionCache) {
+            val map = sessionCache.getOrPut(browser) {
+                LinkedHashMap(MAX_DIR_CACHE, 0.75f, true)
+            }
+            map[serverId to path] = snapshot
+            if (recordAsLastPath) {
+                sessionLastPaths.getOrPut(browser) { mutableMapOf() }[serverId] = path
+            }
+            if (map.size > MAX_DIR_CACHE) {
+                val eldestKey = map.entries.iterator().next().key
+                map.remove(eldestKey)
+            }
+        }
+
+        private data class SessionDirSnapshot(
+            val rootPath: String,
+            val serverTitle: String,
+            val entries: List<RemoteEntry>,
+        )
+
         fun parentOf(path: String): String? {
             if (path == ROOT_PATH) return null
             val parent = path.trimEnd('/').substringBeforeLast('/', ROOT_PATH)
             if (parent == path || parent.isEmpty()) return ROOT_PATH
             return parent
+        }
+
+        fun encodePersistedEntries(entries: List<RemoteEntry>): String {
+            val arr = JSONArray()
+            entries.forEach { e ->
+                arr.put(
+                    JSONObject()
+                        .put("n", e.name)
+                        .put("p", e.path)
+                        .put("d", e.isDirectory)
+                        .put("s", e.sizeBytes)
+                        .put("m", e.lastModifiedMs),
+                )
+            }
+            return arr.toString()
+        }
+
+        fun decodePersistedEntries(raw: String): List<RemoteEntry>? = runCatching {
+            val arr = JSONArray(raw)
+            buildList(arr.length()) {
+                for (i in 0 until arr.length()) {
+                    arr.optJSONObject(i)?.let(::decodePersistedEntry)?.let(::add)
+                }
+            }
+        }.getOrNull()
+
+        private fun decodePersistedEntry(obj: JSONObject): RemoteEntry? {
+            val name = obj.optString("n").takeIf { it.isNotBlank() } ?: return null
+            val path = obj.optString("p").takeIf { it.isNotBlank() } ?: return null
+            return RemoteEntry(
+                name = name,
+                path = path,
+                isDirectory = obj.optBoolean("d", false),
+                sizeBytes = obj.optLong("s", 0L),
+                lastModifiedMs = obj.optLong("m", 0L),
+            )
         }
     }
 }

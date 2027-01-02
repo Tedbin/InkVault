@@ -1,15 +1,10 @@
 package com.inkvault.feature.remote
 
 import android.net.Uri
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavType
 import androidx.navigation.compose.composable
 import androidx.navigation.navArgument
-import com.inkvault.core.ui.Motion
 
 /** Server list entry point the lead attaches to the app graph; MainActivity stays lead-owned. */
 const val REMOTE_LIST_ROUTE = "remote"
@@ -59,7 +54,7 @@ fun NavGraphBuilder.remoteDestination(
     onOpenBook: (String) -> Unit = {},
     onBrowseBack: () -> Unit = {},
     onListBack: (() -> Unit)? = null,
-    paused: Boolean = false,
+    paused: () -> Boolean = { false },
 ) {
     composable(REMOTE_LIST_ROUTE) {
         ServerListScreen(
@@ -73,19 +68,6 @@ fun NavGraphBuilder.remoteDestination(
     composable(
         REMOTE_FORM_ROUTE,
         arguments = remoteFormArguments(),
-        enterTransition = {
-            slideInVertically(Motion.sharedAxisSlide()) { it / MODAL_SLIDE_DIVISOR } + fadeIn(Motion.sharedAxisFadeIn())
-        },
-        exitTransition = {
-            fadeOut(Motion.sharedAxisFadeOut())
-        },
-        popEnterTransition = {
-            fadeIn(Motion.sharedAxisFadeIn())
-        },
-        popExitTransition = {
-            slideOutVertically(Motion.sharedAxisSlide()) { it / MODAL_SLIDE_DIVISOR } +
-                fadeOut(Motion.sharedAxisFadeOut())
-        },
     ) {
         ServerFormScreen(onDone = onFormDone)
     }
@@ -101,7 +83,7 @@ fun NavGraphBuilder.remoteDestination(
         ),
     ) {
         BrowseScreen(
-            paused = paused,
+            paused = paused(),
             onOpenBook = onOpenBook,
             onBack = onBrowseBack,
         )
@@ -115,5 +97,3 @@ private fun remoteFormArguments() = listOf("serverId", "host", "label").map { na
         defaultValue = null
     }
 }
-
-private const val MODAL_SLIDE_DIVISOR = 5

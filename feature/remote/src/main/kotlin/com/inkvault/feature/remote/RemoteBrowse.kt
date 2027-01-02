@@ -42,6 +42,15 @@ interface RemoteBrowser {
     /** Display rows for [path]: subfolders plus book files, folders first, sorted by name. */
     @Throws(IOException::class)
     suspend fun listDir(serverId: String, path: String): List<RemoteEntry>
+
+    /**
+     * Runs [block] with a reusable directory-listing function bound to one resolved server session,
+     * avoiding per-subdirectory server lookups and transport churn during recursive scans.
+     */
+    suspend fun <T> withListingSession(
+        serverId: String,
+        block: suspend (listDir: suspend (String) -> List<RemoteEntry>) -> T,
+    ): T = block { path -> listDir(serverId, path) }
 }
 
 /**
@@ -78,6 +87,23 @@ class RemoteListingResolver @Inject constructor(
             is KavitaServer,
             -> throw IOException("sync servers hold no files: $serverId")
         }
+
+    override suspend fun <T> withListingSession(
+        serverId: String,
+        block: suspend (listDir: suspend (String) -> List<RemoteEntry>) -> T,
+    ): T {
+        val server = current(serverId)
+        return if (server is SmbServer && server.share.isNotBlank()) {
+            smb.listingTransport(server).use { transport ->
+                block { path ->
+                    rejectEscape(path)
+                    transport.listDir(path).map { it.toEntry(path) }.toDisplayRows()
+                }
+            }
+        } else {
+            block { path -> listDir(serverId, path) }
+        }
+    }
 
     override suspend fun listDir(serverId: String, path: String): List<RemoteEntry> {
         rejectEscape(path)

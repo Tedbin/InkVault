@@ -306,6 +306,7 @@ class RemoteSnapshotTest {
                 BrowseScreen(viewModel = vm)
             }
         }
+        compose.mainClock.advanceTimeBy(250L)
         compose.mainClock.advanceTimeByFrame()
         compose.assertUiHealth()
         compose.onRoot().captureRoboImage(roborazziOptions = STRICT_ROBORAZZI_OPTIONS)
